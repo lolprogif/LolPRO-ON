@@ -1,6 +1,6 @@
 extends Node
 
-const SKILL_ICONS := ["🔥","☄","❄","🧊","⚡","🌩"]
+const SKILL_ICONS := ["✦","☄","❄","◆","⚡","✧"]
 var world: Node3D
 var status: Label
 var address: LineEdit
