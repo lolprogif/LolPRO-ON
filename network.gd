@@ -313,7 +313,7 @@ func cloud_done(result: int, code: int, _headers: PackedStringArray, body: Packe
 		world.get_children().filter(func(n): return n is CanvasLayer)[0].mana_bar.value = skill_mana
 		var catalog: Array = preload("res://class_skills.gd").skills_for("Secret Agent" if world.using_agent else skill_class)
 		for i in range(6):
-			skill_buttons[i].disabled = skill_level < [5,8,10,12,15,20][i] or float(skill_cooldowns[i]) > 0 or skill_mana < 10+i*3
+			skill_buttons[i].disabled = float(skill_cooldowns[i]) > 0 or skill_mana < 10+i*3
 			skill_buttons[i].tooltip_text = str(catalog[i][0]) if catalog.size()>i else ""
 			skill_buttons[i].text = str(i+1) if float(skill_cooldowns[i]) <= 0 else str(ceili(float(skill_cooldowns[i])))
 		if own.get("skill_ack","") == skill_seq: skill_seq = ""
