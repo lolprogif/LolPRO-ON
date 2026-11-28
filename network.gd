@@ -308,7 +308,7 @@ func update_remote(id,pos: Vector3,angle: float,state: String,display_name: Stri
 	var aps = model.find_children("*","AnimationPlayer",true,false)
 	if not aps.is_empty():
 		var ap: AnimationPlayer = aps[0]
-		var wanted := {"Idle":["idle loop","idle","standing","stand","wait"],"Walking":["walk loop","walking","walk"],"Running":["run loop","running","run"],"Jumping":["jump","jumping","jump loop"]}.get(motion,["idle loop","idle"])
+		var wanted: Array = {"Idle":["idle loop","idle","standing","stand","wait"],"Walking":["walk loop","walking","walk"],"Running":["run loop","running","run"],"Jumping":["jump","jumping","jump loop"]}.get(motion,["idle loop","idle"])
 		var chosen := ""
 		for candidate in wanted:
 			for clip in ap.get_animation_list():
