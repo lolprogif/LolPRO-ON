@@ -179,7 +179,7 @@ class Handler(BaseHTTPRequestHandler):
      char=db.execute('SELECT name FROM characters WHERE username=? AND slot=?',(row[0],slot)).fetchone()
      if not char: raise ValueError('Select character')
      row=(row[0],char[0])
-     player_key=row[0]+':'+str(slot)
+     player_key=row[0]
      pos=d.get('pos')
      angle=d.get('angle')
      state=d.get('state')
@@ -264,8 +264,7 @@ class Handler(BaseHTTPRequestHandler):
       if seq and seq!=me['attack_seq']:
        me['attack_seq']=seq
        target_id=str(d.get('target_id',''))[:64]
-       if me['hp']>0 and target_id and now-me['last_attack']>=0.6:
-        me['last_attack']=now
+       if me['hp']>0 and target_id and target_id!=player_key and now-me['last_attack']>=0.55:
         for key,target in players.items():
          if key==player_key or target['hp']<=0 or target.get('map_id','valoria')!=map_id: continue
          if target_id and key!=target_id: continue
@@ -273,8 +272,10 @@ class Handler(BaseHTTPRequestHandler):
          dist=math.sqrt(dx*dx+dy*dy+dz*dz)
          in_range=dist<=3.0 if target_id else dist<=2.0
          facing=(dx*math.sin(angle)+dz*math.cos(angle))/max(dist,0.001)
-         if 0.01<dist and in_range and (bool(target_id) or facing>0.3):
+         if in_range and (bool(target_id) or facing>0.3):
           damage=max(1,10+pa-pet_bonuses(target.get('pet',{}))[1]+(5+max(1,ranks.get('weapon',1))-1)*me['weapon']-(3+max(1,target.get('ranks',{}).get('armor',1))-1)*target.get('armor',0))
+          me['last_attack']=now
+          me['attack_event']=seq
           target['hp']=max(0,target['hp']-damage)
           if target['hp']==0:
            target['respawn_at']=now+3
@@ -313,12 +314,14 @@ class Handler(BaseHTTPRequestHandler):
       others=[{k:item[k] for k in ('id','name','pos','angle','state','hp','attack_seq','weapon','armor','gear','ranks','chat_text','chat_seq')} for key,item in players.items() if key!=player_key and item.get('map_id','valoria')==map_id]
       for item in others:
        source=players[item['id']]
+       item['attack_event']=source.get('attack_event','')
        item['pet']=source.get('pet',{})
        item['avatar']=source.get('avatar','whiteclown')
        item.update(class_name=source.get('class','Guerreiro'),skill_event=source.get('skill_event',''),skill_index=source.get('skill_index',-1))
       updated=tuple(me[k] for k in ('level','xp','coins','potions','weapon','armor'))
       if updated!=saved: db.execute('UPDATE progress SET level=?,xp=?,coins=?,potions=?,weapon=?,armor=? WHERE username=? AND slot=?',(*updated,row[0],slot))
       own={k:me[k] for k in ('hp','generation','potions','attack_seq','potion_seq','level','xp','coins','weapon','armor')}
+      own['attack_event']=me.get('attack_event','')
       own['class'],own['gender']=profile
       own.update(mana=int(me['mana']),skill_ack=me.get('skill_ack',''),skill_event=me.get('skill_event',''),skill_index=me.get('skill_index',-1),cooldowns=[max(0,cooldowns.get(i,0)-now) for i in range(6)])
       own['max_hp']=me['max_hp']
