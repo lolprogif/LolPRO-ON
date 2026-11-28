@@ -195,7 +195,10 @@ func _ready():
 		if i < quick_buttons.size():
 			quick_buttons[i].text = skill_icons[i]
 			quick_buttons[i].tooltip_text = "%s — %s" % [str(i+1),skill_name]
-			quick_buttons[i].pressed.connect(func(): activate_hud_skill(skill_index))
+			quick_buttons[i].text = skill_icons[i]
+			quick_buttons[i].add_theme_color_override("font_color",Color(1.0,0.88,0.55))
+			quick_buttons[i].add_theme_font_size_override("font_size",20)
+			quick_buttons[i].z_index = 10
 
 	var settings_shortcut := button(root,"⚙ Opções",func(): toggle("Opções"))
 	settings_shortcut.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
