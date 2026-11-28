@@ -199,7 +199,7 @@ func submit(pos: Vector3, angle: float, state: String):
 func broadcast(id: int,pos: Vector3,angle: float,state: String):
 	if id != multiplayer.get_unique_id(): update_remote(id,pos,angle,state)
 func update_remote(id,pos: Vector3,angle: float,state: String,display_name: String = "", avatar: String = "whiteclown", chat_text: String = "", chat_seq: String = ""):
-	if not state in ["Idle","Walking","Running","Jumping","CrouchIdle","CrouchWalk"]: return
+	if not state in ["Idle","Walking","Running","Jumping","CrouchIdle","CrouchWalk","Attack1","Attack2"]: return
 	if not remotes.has(id):
 		var n := Node3D.new()
 		world.add_child(n)
@@ -248,7 +248,7 @@ func update_remote(id,pos: Vector3,angle: float,state: String,display_name: Stri
 				world.play_damage_reaction(r.model,"Hit_Chest",state)
 			r.hp = new_hp
 	if r.state == state and r.get("avatar","") == avatar: return
-	var motion: String = "Idle" if state == "CrouchIdle" else ("Walking" if state == "CrouchWalk" else state)
+	var motion: String = "Idle" if state in ["CrouchIdle","Attack1","Attack2"] else ("Walking" if state == "CrouchWalk" else state)
 	var model_path: String = str({"sura":"res://sura_male_novice.glb","warrior_m":"res://warrior_m_4-1.glb","secret_agent":"res://assets/The_Secret_Agent.glb","erika_archer":"res://assets/erika_archer.fbx","maria":"res://assets/maria.fbx"}.get(avatar,"res://assets/"+("Idle" if motion == "Jumping" else motion)+".fbx"))
 	if state == "Jumping" and r.get("avatar","") == avatar and is_instance_valid(r.model):
 		model_path = str(r.get("model_path",model_path))
@@ -379,8 +379,10 @@ func cloud_done(result: int, code: int, _headers: PackedStringArray, body: Packe
 			show_skill_event(id,node,item,str(item.get("class_name","Guerreiro")))
 			for child in node.get_children():
 				if child is Label3D and child.name != "RemoteChatBubble": child.text = str(item["name"])+" • "+str(item.get("hp",100))+" HP"
-			var seq := str(item.get("attack_seq",""))
-			if remote_attacks.has(id) and remote_attacks[id] != seq and not seq.is_empty(): world.attack_effect(node)
+			var seq := str(item.get("attack_event",item.get("attack_seq","")))
+			if remote_attacks.has(id) and remote_attacks[id] != seq and not seq.is_empty() and int(item.get("hp",100)) > 0:
+				world.attack_effect(node)
+				world.punch_pose(node)
 			remote_attacks[id] = seq
 	for id in remotes.keys():
 		if not seen.has(id): remove_remote(id)
@@ -455,6 +457,7 @@ func set_death_pose(actor: Node3D, dead: bool):
 		actor.set_meta("is_dead",true)
 		world.play_death_animation(actor)
 	else:
+		if not bool(actor.get_meta("is_dead",false)): return
 		actor.set_meta("is_dead",false)
 		var aps := actor.find_children("*","AnimationPlayer",true,false)
 		if not aps.is_empty():

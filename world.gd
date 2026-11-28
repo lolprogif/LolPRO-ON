@@ -762,19 +762,27 @@ func attack(manual: bool = true):
 	attack_cooldown = 0.60
 	if using_brute or using_agent:
 		brute_attack_index += 1
+		admin_animation_until = 0
+		current = ""
 		animate("Attack1" if brute_attack_index % 2 == 1 else "Attack2")
 		admin_animation_until = Time.get_ticks_msec() + 580
 		attack_anim_until = admin_animation_until
-	attack_effect(player)
-	if not is_instance_valid(target): return
-	if target.global_position.distance_to(player.global_position) > 2.15: return
-	if target.has_method("take_damage"):
-		target.take_damage(30)
-	elif free_combat and is_instance_valid(net) and net.cloud_active:
-		for id in net.remotes:
-			if net.remotes[id].get("node") == target:
-				net.request_attack(str(id))
-				break
+	var hit_map := current_map
+	var hit_generation: int = net.generation if is_instance_valid(net) and net.cloud_active else -1
+	get_tree().create_timer(0.18).timeout.connect(func():
+		if current_map != hit_map or not is_instance_valid(player): return
+		if is_instance_valid(net) and net.cloud_active and (net.health <= 0 or net.generation != hit_generation): return
+		attack_effect(player)
+		if not is_instance_valid(target) or not target_is_alive(target): return
+		if target.global_position.distance_to(player.global_position) > 2.15: return
+		if target.has_method("take_damage"):
+			target.take_damage(30)
+		elif free_combat and is_instance_valid(net) and net.cloud_active:
+			for id in net.remotes:
+				if net.remotes[id].get("node") == target:
+					net.request_attack(str(id))
+					break
+	)
 
 func attack_effect(actor: Node3D):
 	# Não sobrepor os clipes FBX de espada com a pose procedural de soco:

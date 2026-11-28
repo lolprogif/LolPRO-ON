@@ -189,7 +189,7 @@ class Handler(BaseHTTPRequestHandler):
      map_id=str(d.get('map_id','valoria'))
      if map_id not in ('valoria','bosses'): raise ValueError('Invalid map')
      position_limit = 1250 if map_id == 'bosses' else 150
-     if not isinstance(pos,list) or len(pos)!=3 or not all(type(v) in (int,float) and math.isfinite(v) and abs(v)<=position_limit for v in pos) or type(angle) not in (int,float) or not math.isfinite(angle) or state not in ('Idle','Walking','Running','Jumping'): raise ValueError('Invalid movement')
+     if not isinstance(pos,list) or len(pos)!=3 or not all(type(v) in (int,float) and math.isfinite(v) and abs(v)<=position_limit for v in pos) or type(angle) not in (int,float) or not math.isfinite(angle) or state not in ('Idle','Walking','Running','Jumping','Attack1','Attack2','CrouchIdle','CrouchWalk'): raise ValueError('Invalid movement')
      # Shared presence is stored in the account database so clients served by
      # different web workers still see the same online world.
      now=time.time()
@@ -264,10 +264,13 @@ class Handler(BaseHTTPRequestHandler):
       me['pet'].update(attack=pa,defense=pd,life=ph)
       me.update(name=row[1],pos=pos,angle=angle,state=state,seen=now,map_id=map_id,free_combat=d.get('free_combat') is True,chat_text=str(d.get('chat','')).strip()[:80],chat_seq=str(d.get('chat_seq',''))[:80])
       seq=str(d.get('attack',''))[:80]
-      if seq and seq!=me['attack_seq']:
+      recent_attacks=me.setdefault('recent_attacks',[])
+      if seq and seq!=me['attack_seq'] and seq not in recent_attacks:
+       recent_attacks.append(seq)
+       del recent_attacks[:-64]
        me['attack_seq']=seq
        target_id=str(d.get('target_id',''))[:64]
-       if me['hp']>0 and target_id and target_id!=player_key and now-me['last_attack']>=0.55:
+       if me['hp']>0 and d.get('generation',0)==me['generation'] and me.get('free_combat',False) and target_id and target_id!=player_key and now-me['last_attack']>=0.45:
         for key,target in players.items():
          if key==player_key or target['hp']<=0 or target.get('map_id','valoria')!=map_id: continue
          if target_id and key!=target_id: continue
@@ -279,6 +282,7 @@ class Handler(BaseHTTPRequestHandler):
           damage=max(1,10+pa-pet_bonuses(target.get('pet',{}))[1]+(5+max(1,ranks.get('weapon',1))-1)*me['weapon']-(3+max(1,target.get('ranks',{}).get('armor',1))-1)*target.get('armor',0))
           me['last_attack']=now
           me['attack_event']=seq
+          me['attack_motion']=state if state in ('Attack1','Attack2') else ('Attack2' if me.get('attack_motion')=='Attack1' else 'Attack1')
           target['hp']=max(0,target['hp']-damage)
           if target['hp']==0:
            target['respawn_at']=now+3
@@ -318,6 +322,7 @@ class Handler(BaseHTTPRequestHandler):
       for item in others:
        source=players[item['id']]
        item['attack_event']=source.get('attack_event','')
+       item['attack_motion']=source.get('attack_motion','Attack1')
        item['pet']=source.get('pet',{})
        item['avatar']=source.get('avatar','whiteclown')
        item.update(class_name=source.get('class','Guerreiro'),skill_event=source.get('skill_event',''),skill_index=source.get('skill_index',-1))
