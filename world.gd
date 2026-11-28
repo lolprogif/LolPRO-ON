@@ -1059,15 +1059,7 @@ void fragment() {
 		add_child(cliff)
 		cliff.position = Vector3(side*23.0,6.0,-101.0)
 		cliff.scale = Vector3(13.0,13.0,9.0)
-	# Ponte de pedra sobre o canal, mantendo uma passagem seca.
-	map_box("ValoriaRiverBridge",Vector3(0,0.48,-48),Vector3(18,0.8,3.8),Color("66594a"))
-	map_box("ValoriaBridgeRail",Vector3(-8.2,1.25,-48),Vector3(0.45,1.2,3.8),Color("66594a"),false)
-	map_box("ValoriaBridgeRail",Vector3(8.2,1.25,-48),Vector3(0.45,1.2,3.8),Color("66594a"),false)
-	var sign := Label3D.new()
-	sign.text = "Cachoeira de Valoria"
-	sign.position = Vector3(12,2.2,-43)
-	sign.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	add_child(sign)
+	# Mantém o rio e a queda d'água livres, sem a ponte/estrutura marrom e sem letreiro.
 
 func create_valoria():
 	create_river_landscape()

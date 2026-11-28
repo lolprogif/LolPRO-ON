@@ -50,6 +50,14 @@ var preview_fx: Node3D
 var preview_rank := 9
 var preview_visible := true
 var preview_time := 0.0
+var update_req := HTTPRequest.new()
+var update_download_req := HTTPRequest.new()
+var update_download_path := ""
+var update_latest := ""
+var update_download_active := false
+var update_status: Label
+var update_progress: ProgressBar
+const UPDATE_MANIFEST := "https://raw.githubusercontent.com/lolprogif/LolPRO-ON/main/latest.json"
 func style(bg: Color, border: Color) -> StyleBoxFlat:
 	var s := StyleBoxFlat.new()
 	s.bg_color = bg
@@ -62,6 +70,12 @@ func style(bg: Color, border: Color) -> StyleBoxFlat:
 	s.content_margin_bottom = 4
 	return s
 func _ready():
+	add_child(update_req)
+	update_req.timeout = 20
+	update_req.request_completed.connect(update_manifest_done)
+	add_child(update_download_req)
+	update_download_req.timeout = 300
+	update_download_req.request_completed.connect(update_download_done)
 	root = Control.new()
 	add_child(root)
 	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -209,6 +223,16 @@ func _ready():
 	settings_shortcut.offset_top = 218
 	settings_shortcut.offset_bottom = 250
 
+	# Botão de atualização sempre acessível no HUD, logo abaixo de MAPA/OPÇÕES.
+	var update_shortcut := button(root,"ATUALIZAR",open_update_panel)
+	update_shortcut.tooltip_text = "Verificar e instalar atualização do jogo"
+	update_shortcut.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	update_shortcut.offset_left = -124
+	update_shortcut.offset_right = -12
+	update_shortcut.offset_top = 254
+	update_shortcut.offset_bottom = 286
+	update_shortcut.add_theme_font_size_override("font_size",11)
+
 	var attack_button := Button.new()
 	attack_button.text = "⚔ ATACAR" if OS.has_feature("mobile") else "⚔ ATACAR"
 	attack_button.tooltip_text = "Ataque básico"
@@ -335,6 +359,15 @@ func _ready():
 	opt_window.add_child(graphics)
 	graphics.select(world.graphics_quality)
 	graphics.item_selected.connect(func(index: int): world.apply_graphics(index))
+	update_status = label(opt_window,"Atualização: aguardando verificação.")
+	update_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	update_progress = ProgressBar.new()
+	update_progress.min_value = 0
+	update_progress.max_value = 100
+	update_progress.value = 0
+	update_progress.show_percentage = true
+	update_progress.visible = false
+	opt_window.add_child(update_progress)
 	var free := CheckButton.new()
 	free.text = "Modo de combate livre"
 	opt_window.add_child(free)
@@ -368,6 +401,106 @@ func _ready():
 		world.player.position = Vector3(0,0.1,0)
 		world.player.velocity = Vector3.ZERO)
 	label(tp,"Outros mapas e NPC físico: pendentes")
+func open_update_panel() -> void:
+	if windows.has("Opções"):
+		windows["Opções"].show()
+		windows["Opções"].move_to_front()
+	check_for_updates()
+
+func check_for_updates() -> void:
+	if update_req.get_http_client_status() != HTTPClient.STATUS_DISCONNECTED or update_download_active:
+		return
+	if is_instance_valid(update_status):
+		update_status.text = "Verificando atualizações..."
+	var err := update_req.request(UPDATE_MANIFEST, ["Cache-Control: no-cache"])
+	if err != OK and is_instance_valid(update_status):
+		update_status.text = "Não foi possível consultar as atualizações."
+
+func update_manifest_done(result: int, code: int, _headers: PackedStringArray, body: PackedByteArray) -> void:
+	if not is_instance_valid(update_status):
+		return
+	if result != HTTPRequest.RESULT_SUCCESS or code != 200:
+		update_status.text = "Falha ao consultar a versão. Tente novamente."
+		return
+	var manifest = JSON.parse_string(body.get_string_from_utf8())
+	if not manifest is Dictionary:
+		update_status.text = "Manifesto de atualização inválido."
+		return
+	var latest := str(manifest.get("version", ""))
+	if latest.is_empty() or str(manifest.get("status", "")) != "published":
+		update_status.text = "Nenhuma atualização publicada no momento."
+		return
+	var current_version := str(ProjectSettings.get_setting("application/config/version", "0.9.0"))
+	if latest == current_version:
+		update_status.text = "Seu jogo já está atualizado (v%s)." % current_version
+		return
+	var download_url := str(manifest.get("windows_url" if OS.get_name() == "Windows" else "android_url", ""))
+	if download_url.is_empty():
+		update_status.text = "A versão %s foi encontrada, mas o pacote ainda não foi publicado." % latest
+		return
+	if OS.get_name() == "Windows":
+		start_windows_update(download_url, latest)
+	elif OS.has_feature("android"):
+		update_status.text = "Versão %s encontrada. Abrindo o APK; confirme a instalação." % latest
+		OS.shell_open(download_url)
+	else:
+		update_status.text = "Versão %s encontrada. Abrindo a página de download." % latest
+		OS.shell_open("https://lolprogif.github.io/LolPRO-ON/")
+
+func start_windows_update(download_url: String, latest: String) -> void:
+	if update_download_active:
+		return
+	update_latest = latest
+	update_download_path = OS.get_user_data_dir().path_join("LolPRO-ON-update.zip")
+	if FileAccess.file_exists(update_download_path):
+		DirAccess.remove_absolute(update_download_path)
+	if is_instance_valid(update_progress):
+		update_progress.visible = true
+		update_progress.value = 0
+	if is_instance_valid(update_status):
+		update_status.text = "Baixando a versão %s... 0%%" % latest
+	update_download_active = true
+	update_download_req.download_file = update_download_path
+	var err := update_download_req.request(download_url, ["Cache-Control: no-cache"])
+	if err != OK:
+		update_download_active = false
+		update_download_req.download_file = ""
+		if is_instance_valid(update_status):
+			update_status.text = "Não foi possível iniciar o download."
+
+func update_download_done(result: int, code: int, _headers: PackedStringArray, _body: PackedByteArray) -> void:
+	update_download_active = false
+	update_download_req.download_file = ""
+	if result != HTTPRequest.RESULT_SUCCESS or code != 200 or not FileAccess.file_exists(update_download_path):
+		if is_instance_valid(update_status):
+			update_status.text = "Falha no download. O jogo continua aberto."
+		return
+	var file := FileAccess.open(update_download_path, FileAccess.READ)
+	if file == null or file.get_length() < 1024:
+		if is_instance_valid(update_status):
+			update_status.text = "Pacote incompleto ou inválido. O jogo continua aberto."
+		return
+	file.close()
+	if is_instance_valid(update_progress):
+		update_progress.value = 100
+	if is_instance_valid(update_status):
+		update_status.text = "Download concluído. Aplicando atualização e reiniciando..."
+	var exe_path := OS.get_executable_path()
+	var install_dir := exe_path.get_base_dir()
+	var exe_name := exe_path.get_file()
+	var updater := install_dir.path_join("update_windows.ps1")
+	if not FileAccess.file_exists(updater):
+		if is_instance_valid(update_status):
+			update_status.text = "Atualizador não encontrado. Baixe o pacote completo."
+		return
+	var args := ["-NoProfile", "-WindowStyle", "Hidden", "-ExecutionPolicy", "Bypass", "-File", updater, "-ZipPath", update_download_path, "-InstallDir", install_dir, "-ExeName", exe_name]
+	var pid := OS.create_process("powershell.exe", args)
+	if pid <= 0:
+		if is_instance_valid(update_status):
+			update_status.text = "Não foi possível iniciar o atualizador."
+		return
+	get_tree().quit()
+
 func activate_hud_skill(index: int) -> void:
 	if is_instance_valid(world.net) and world.net.has_method("request_skill"):
 		world.net.request_skill(index)
@@ -592,6 +725,15 @@ func use_potion():
 		refresh()
 func _process(_delta):
 	update_monster_target()
+	if update_download_active:
+		var total := update_download_req.get_body_size()
+		var received := update_download_req.get_downloaded_bytes()
+		if total > 0:
+			var percent := clampf(float(received) / float(total) * 100.0, 0.0, 99.0)
+			if is_instance_valid(update_progress):
+				update_progress.value = percent
+			if is_instance_valid(update_status):
+				update_status.text = "Baixando a versão %s... %d%%" % [update_latest, int(percent)]
 	if is_instance_valid(pet_model) and pet_model.visible:
 		var target: Vector3 = world.player.global_position + world.player.global_transform.basis * Vector3(1.2,1.0,1.0)
 		if pet_model.global_position.distance_to(target) > 12.0:
