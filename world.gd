@@ -369,6 +369,7 @@ func _notification(what: int):
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
 func _unhandled_input(event):
+	if is_instance_valid(net) and net.cloud_active and net.health <= 0: return
 	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_RIGHT:
 		if select_remote_at(event.position):
 			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
@@ -549,6 +550,7 @@ func target_is_alive(target: Node3D) -> bool:
 	return true
 
 func attack():
+	if is_instance_valid(net) and net.cloud_active and net.health <= 0: return
 	if attack_cooldown > 0.0 or get_viewport().gui_get_focus_owner() is LineEdit:
 		return
 	if is_instance_valid(net) and net.cloud_active and net.health <= 0:
@@ -1107,6 +1109,7 @@ func create_boss_return_guard() -> void:
 	boss_return_guard.add_child(tag)
 
 func try_guard_click(screen_pos: Vector2) -> bool:
+	if is_instance_valid(net) and net.cloud_active and net.health <= 0: return true
 	var chosen: Node3D = null
 	var destination := ""
 	var best_distance := 30.0 if OS.get_name() == "Android" else 105.0
@@ -1139,6 +1142,7 @@ func try_guard_click(screen_pos: Vector2) -> bool:
 	return true
 
 func travel_to_map(destination: String) -> void:
+	if is_instance_valid(net) and net.cloud_active and net.health <= 0: return
 	var next_map := "bosses" if destination == "bosses" else "valoria"
 	if next_map == current_map:
 		return
@@ -1163,6 +1167,7 @@ func travel_to_map(destination: String) -> void:
 		net.map_changed()
 
 func click_world(screen_pos: Vector2, allow_ground: bool = true):
+	if is_instance_valid(net) and net.cloud_active and net.health <= 0: return
 	var origin := camera.project_ray_origin(screen_pos)
 	var end := origin+camera.project_ray_normal(screen_pos)*300.0
 	var query := PhysicsRayQueryParameters3D.create(origin,end)
