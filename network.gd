@@ -127,10 +127,10 @@ func remove_remote(id):
 func _process(delta):
 	for r in remotes.values():
 		var predicted: Vector3 = r.target
-		if cloud_active and r.state in ["Walking","Running"]:
-			var age := clampf(float(Time.get_ticks_msec()-int(r.get("sample_ms",Time.get_ticks_msec())))/1000.0,0.0,0.45)
+		if cloud_active and r.state in ["Walking","Running","Jumping"]:
+			var age := clampf(float(Time.get_ticks_msec()-int(r.get("sample_ms",Time.get_ticks_msec())))/1000.0,0.0,0.32)
 			predicted += r.get("remote_velocity",Vector3.ZERO)*age
-		var smoothing := 7.0 if cloud_active else 10.0
+		var smoothing := 11.0 if cloud_active else 10.0
 		r.node.position = r.node.position.lerp(predicted, 1.0-exp(-smoothing*delta))
 		if Time.get_ticks_msec() >= int(r.get("chat_until",0)):
 			var speech: Label3D = r.get("chat_bubble")
@@ -187,10 +187,10 @@ func update_remote(id,pos: Vector3,angle: float,state: String,display_name: Stri
 	var now := Time.get_ticks_msec()
 	var sample_dt := float(now-int(r.get("sample_ms",now)))/1000.0
 	var displacement: Vector3 = pos-r.target
-	if sample_dt > 0.02 and sample_dt < 1.0 and displacement.length() < 4.0 and state in ["Walking","Running"]:
+	if sample_dt > 0.02 and sample_dt < 1.0 and displacement.length() < 4.0 and state in ["Walking","Running","Jumping"]:
 		var measured := (displacement/sample_dt).limit_length(12.0)
 		var previous: Vector3 = r.get("remote_velocity",Vector3.ZERO)
-		r.remote_velocity = previous.lerp(measured,0.35) if r.state in ["Walking","Running"] else measured
+		r.remote_velocity = previous.lerp(measured,0.55) if r.state in ["Walking","Running","Jumping"] else measured
 	else:
 		r.remote_velocity = Vector3.ZERO
 	r.sample_ms = now
@@ -209,7 +209,9 @@ func update_remote(id,pos: Vector3,angle: float,state: String,display_name: Stri
 		if hp_text.is_valid_int():
 			r.hp = int(hp_text)
 	if r.state == state and r.get("avatar","") == avatar: return
-	var model_path: String = str({"sura":"res://sura_male_novice.glb","warrior_m":"res://warrior_m_4-1.glb","secret_agent":"res://assets/The_Secret_Agent.glb","erika_archer":"res://assets/erika_archer.fbx","maria":"res://assets/maria.fbx"}.get(avatar,"res://assets/"+state+".fbx"))
+	var model_path: String = str({"sura":"res://sura_male_novice.glb","warrior_m":"res://warrior_m_4-1.glb","secret_agent":"res://assets/The_Secret_Agent.glb","erika_archer":"res://assets/erika_archer.fbx","maria":"res://assets/maria.fbx"}.get(avatar,"res://assets/"+("Idle" if state == "Jumping" else state)+".fbx"))
+	if state == "Jumping" and r.get("avatar","") == avatar and is_instance_valid(r.model):
+		model_path = str(r.get("model_path",model_path))
 	var model: Node3D = r.model
 	if not is_instance_valid(model) or r.get("model_path","") != model_path:
 		var packed = load(model_path)
@@ -218,7 +220,9 @@ func update_remote(id,pos: Vector3,angle: float,state: String,display_name: Stri
 			return
 		var replacement := packed.instantiate() as Node3D
 		if replacement == null: return
-		if is_instance_valid(model): model.queue_free()
+		if is_instance_valid(model):
+			model.hide()
+			model.queue_free()
 		model = replacement
 		r.node.add_child(model)
 		r.model = model
@@ -228,7 +232,7 @@ func update_remote(id,pos: Vector3,angle: float,state: String,display_name: Stri
 	var aps = model.find_children("*","AnimationPlayer",true,false)
 	if not aps.is_empty():
 		var ap: AnimationPlayer = aps[0]
-		var wanted := {"Idle":["idle loop","idle","standing","stand","wait"],"Walking":["walk loop","walking","walk"],"Running":["run loop","running","run"],"Jumping":["jump"]}.get(state,["idle loop","idle"])
+		var wanted := {"Idle":["idle loop","idle","standing","stand","wait"],"Walking":["walk loop","walking","walk"],"Running":["run loop","running","run"],"Jumping":["jump","jumping","jump loop"]}.get(state,["idle loop","idle"])
 		var chosen := ""
 		for candidate in wanted:
 			for clip in ap.get_animation_list():
@@ -237,6 +241,8 @@ func update_remote(id,pos: Vector3,angle: float,state: String,display_name: Stri
 					chosen = String(clip)
 					break
 			if not chosen.is_empty(): break
+		if chosen.is_empty() and state == "Jumping":
+			return
 		if chosen.is_empty() and avatar == "secret_agent":
 			for clip in ap.get_animation_list():
 				var clip_name := String(clip).to_lower().replace("_"," ").replace("-"," ").strip_edges()
