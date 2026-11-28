@@ -295,10 +295,13 @@ func setup_agent_external_animations():
 		if not source_scene is PackedScene: continue
 		var source_root: Node = source_scene.instantiate()
 		var source_players := source_root.find_children("*", "AnimationPlayer", true, false)
-		if source_players.is_empty():
+		var source_skeletons := source_root.find_children("*", "Skeleton3D", true, false)
+		if source_players.is_empty() or source_skeletons.is_empty():
+			push_warning("Clip GLB sem AnimationPlayer/Skeleton3D: " + str(sources[clip_name]))
 			source_root.free()
 			continue
 		var source_ap: AnimationPlayer = source_players[0]
+		var source_skeleton: Skeleton3D = source_skeletons[0]
 		var source_clip: Animation = null
 		for source_name in source_ap.get_animation_list():
 			if source_name != "RESET":
@@ -316,13 +319,37 @@ func setup_agent_external_animations():
 			var path: NodePath = source_clip.track_get_path(track)
 			if path.get_subname_count() < 1: continue
 			var source_bone_name := String(path.get_subname(path.get_subname_count()-1))
+			var source_bone_index := source_skeleton.find_bone(source_bone_name)
 			var target_bone_index := find_compatible_bone(target_skeleton, source_bone_name)
-			if target_bone_index < 0: continue
+			if source_bone_index < 0 or target_bone_index < 0: continue
 			var target_bone_name := String(target_skeleton.get_bone_name(target_bone_index))
+			var source_rest: Transform3D = source_skeleton.get_bone_rest(source_bone_index)
+			var target_rest: Transform3D = target_skeleton.get_bone_rest(target_bone_index)
+			var rotation_correction: Basis = target_rest.basis * source_rest.basis.inverse()
 			var new_track := transferred.add_track(track_type)
 			transferred.track_set_path(new_track, NodePath(str(target_root.get_path_to(target_skeleton))+":"+target_bone_name))
 			for key in range(source_clip.track_get_key_count(track)):
-				transferred.track_insert_key(new_track, source_clip.track_get_key_time(track,key), source_clip.track_get_key_value(track,key))
+				var key_time := source_clip.track_get_key_time(track,key)
+				var key_value = source_clip.track_get_key_value(track,key)
+				if track_type == Animation.TYPE_ROTATION_3D:
+					var source_rotation: Quaternion = key_value
+					var delta_rotation := source_rest.basis.get_rotation_quaternion().inverse() * source_rotation
+					var target_rotation := target_rest.basis.get_rotation_quaternion() * delta_rotation
+					transferred.track_insert_key(new_track,key_time,target_rotation.normalized())
+				elif track_type == Animation.TYPE_POSITION_3D:
+					var source_position: Vector3 = key_value
+					var delta_position := source_position - source_rest.origin
+					transferred.track_insert_key(new_track,key_time,target_rest.origin + rotation_correction * delta_position)
+				elif track_type == Animation.TYPE_SCALE_3D:
+					var source_scale: Vector3 = key_value
+					var source_rest_scale := source_rest.basis.get_scale()
+					var target_rest_scale := target_rest.basis.get_scale()
+					var ratio := Vector3(
+						source_scale.x / maxf(absf(source_rest_scale.x),0.0001),
+						source_scale.y / maxf(absf(source_rest_scale.y),0.0001),
+						source_scale.z / maxf(absf(source_rest_scale.z),0.0001)
+					)
+					transferred.track_insert_key(new_track,key_time,target_rest_scale * ratio)
 		if transferred.get_track_count() > 0:
 			library.add_animation(clip_name, transferred)
 			imported += 1
@@ -330,7 +357,7 @@ func setup_agent_external_animations():
 	if imported > 0:
 		if target_ap.has_animation_library("agent_external"): target_ap.remove_animation_library("agent_external")
 		target_ap.add_animation_library("agent_external", library)
-		print("Animações externas do Agente integradas: ", imported, "/3")
+		print("Animações externas do Agente retargetizadas pela pose-base: ", imported, "/5")
 	else:
 		push_warning("Nenhuma trilha compatível nas animações GLB do Agente")
 
