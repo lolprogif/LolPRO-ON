@@ -16,14 +16,22 @@ try {
     throw "O pacote baixado esta vazio ou incompleto."
   }
 
-  # Se o jogo estiver em Program Files, solicita elevacao do Windows.
+  # Solicita elevacao apenas se a pasta realmente nao permitir escrita.
+  $needsElevation = $false
+  $probe = Join-Path $InstallDir (".update-write-test-" + [Guid]::NewGuid().ToString("N"))
+  try {
+    [IO.File]::WriteAllText($probe, "")
+    Remove-Item -LiteralPath $probe -Force
+  } catch [System.UnauthorizedAccessException] {
+    $needsElevation = $true
+  }
   $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
   $principal = [Security.Principal.WindowsPrincipal]::new($identity)
-  if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
+  if ($needsElevation -and -not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
     # Start-Process rejeita itens vazios em ArgumentList. ZipUrl e ZipPath
     # são opcionais: só os encaminha quando têm valor.
     $elevatedArgs = @(
-      "-NoProfile",
+      "-NoProfile", "-WindowStyle", "Hidden",
       "-ExecutionPolicy", "Bypass",
       "-File", ('"{0}"' -f $PSCommandPath)
     )
@@ -37,7 +45,7 @@ try {
       "-InstallDir", ('"{0}"' -f $InstallDir),
       "-ExeName", ('"{0}"' -f $ExeName)
     )
-    $elevated = Start-Process -FilePath "powershell.exe" -ArgumentList $elevatedArgs -Verb RunAs -PassThru
+    $elevated = Start-Process -FilePath "powershell.exe" -ArgumentList $elevatedArgs -Verb RunAs -WindowStyle Hidden -PassThru
     exit 0
   }
 
@@ -64,9 +72,17 @@ try {
   }
 
   Remove-Item $zip -Force -ErrorAction SilentlyContinue
-  Start-Process (Join-Path $InstallDir $ExeName)
+  Start-Process -FilePath (Join-Path $InstallDir $ExeName) -WorkingDirectory $InstallDir
 } catch {
   Add-Content -Path $log -Value ("{0} - {1}" -f (Get-Date -Format o), $_)
-  try { Start-Process "notepad.exe" -ArgumentList $log } catch {}
+  # Abre um console visivel somente em caso de falha no atualizador.
+  try {
+    $escapedLog = $log.Replace("'", "''")
+    $errorCommand = "Write-Host 'Falha ao atualizar LolPRO-ON' -ForegroundColor Red; Get-Content -LiteralPath '$escapedLog' -Tail 15; Write-Host 'Feche esta janela apos conferir o erro.'"
+    $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($errorCommand))
+    Start-Process -FilePath "powershell.exe" -ArgumentList @("-NoProfile", "-NoExit", "-EncodedCommand", $encoded) -WindowStyle Normal
+  } catch {
+    try { Start-Process "notepad.exe" -ArgumentList ('"{0}"' -f $log) } catch {}
+  }
   exit 1
 }

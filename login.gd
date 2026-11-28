@@ -362,7 +362,7 @@ func update_download_done(result: int, code: int, _headers: PackedStringArray, _
 		update_progress_label.text = "Atualizador não encontrado."
 		status.text = "Atualizador não encontrado. Baixe o pacote completo."
 		return
-	var args := ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", updater, "-ZipPath", update_download_path, "-InstallDir", install_dir, "-ExeName", exe_name]
+	var args := ["-NoProfile", "-WindowStyle", "Hidden", "-ExecutionPolicy", "Bypass", "-File", updater, "-ZipPath", update_download_path, "-InstallDir", install_dir, "-ExeName", exe_name]
 	var pid := OS.create_process("powershell.exe", args)
 	if pid <= 0:
 		update_progress_label.text = "Não foi possível aplicar."

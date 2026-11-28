@@ -16,3 +16,7 @@ window/handheld/orientation=0
 
 [audio]
 driver/enable_input=true
+
+[debug]
+file_logging/enable_file_logging=true
+file_logging/log_path="user://logs/godot.log"
