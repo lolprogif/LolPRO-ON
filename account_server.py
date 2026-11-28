@@ -158,17 +158,20 @@ class Handler(BaseHTTPRequestHandler):
       for key in list(voice_queues):
        if key not in players or now-players[key]['seen']>15:
         voice_queues.pop(key,None); voice_last.pop(key,None)
-      me=players.get(player_key)
+      # /world stores the active player under the account username (uid), not
+      # username:slot. Use the same key here or the sender is never found.
+      me=players.get(uid)
       if not me or now-me['seen']>15: return self.reply({'ok':True,'packets':[]})
-      if now-voice_last.get(player_key,-100)<0.04: return self.reply({'ok':True,'packets':[]})
-      voice_last[player_key]=now
+      if now-voice_last.get(uid,-100)<0.04: return self.reply({'ok':True,'packets':[]})
+      voice_last[uid]=now
       if raw:
        for key,target in players.items():
-        if key==player_key or now-target['seen']>15 or now-voice_last.get(key,-100)>3: continue
+        # A listener does not need to have their own microphone transmitting.
+        if key==uid or now-target['seen']>15: continue
         if me.get('map_id','valoria')==target.get('map_id','valoria') and math.dist(me['pos'],target['pos'])<=20:
          q=voice_queues.setdefault(key,[])
-         q.append({'id':player_key,'name':me['name'],'audio':audio,'time':now})
-         del q[:-12]
+         q.append({'id':uid,'name':me['name'],'audio':audio,'time':now})
+         del q[:-24]
       packets=[{k:v for k,v in item.items() if k!='time'} for item in voice_queues.pop(uid,[]) if now-item['time']<1.5]
      return self.reply({'ok':True,'packets':packets})
     elif self.path=='/world':
