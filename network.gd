@@ -30,7 +30,8 @@ var skill_mana := 100
 var skill_cooldowns := [0,0,0,0,0,0]
 func _ready():
 	add_child(cloud_request)
-	cloud_request.timeout = 90
+	cloud_request.timeout = 15
+	cloud_request.use_threads = true
 	cloud_request.request_completed.connect(cloud_done)
 	multiplayer.peer_disconnected.connect(remove_remote)
 	multiplayer.connected_to_server.connect(func(): status.text = "Conectado")
@@ -127,16 +128,16 @@ func _process(delta):
 	for r in remotes.values():
 		var predicted: Vector3 = r.target
 		if cloud_active and r.state in ["Walking","Running"]:
-			var age := clampf(float(Time.get_ticks_msec()-int(r.get("sample_ms",Time.get_ticks_msec())))/1000.0,0.0,0.22)
+			var age := clampf(float(Time.get_ticks_msec()-int(r.get("sample_ms",Time.get_ticks_msec())))/1000.0,0.0,0.30)
 			predicted += r.get("remote_velocity",Vector3.ZERO)*age
-		var smoothing := 8.0 if cloud_active else 10.0
+		var smoothing := 10.0 if cloud_active else 10.0
 		r.node.position = r.node.position.lerp(predicted, 1.0-exp(-smoothing*delta))
 		if Time.get_ticks_msec() >= int(r.get("chat_until",0)):
 			var speech: Label3D = r.get("chat_bubble")
 			if is_instance_valid(speech): speech.visible = false
 		r.node.rotation.y = lerp_angle(r.node.rotation.y,r.angle,minf(1.0,delta*15.0))
 	elapsed += delta
-	if elapsed < (0.125 if cloud_active else 0.05): return
+	if elapsed < (0.09 if cloud_active else 0.05): return
 	elapsed = 0.0
 	if cloud_active:
 		if cloud_request.get_http_client_status() == HTTPClient.STATUS_DISCONNECTED:
@@ -188,7 +189,7 @@ func update_remote(id,pos: Vector3,angle: float,state: String,display_name: Stri
 	if sample_dt > 0.02 and sample_dt < 1.0 and displacement.length() < 4.0 and state in ["Walking","Running"]:
 		var measured := (displacement/sample_dt).limit_length(12.0)
 		var previous: Vector3 = r.get("remote_velocity",Vector3.ZERO)
-		r.remote_velocity = previous.lerp(measured,0.65) if r.state in ["Walking","Running"] else measured
+		r.remote_velocity = previous.lerp(measured,0.35) if r.state in ["Walking","Running"] else measured
 	else:
 		r.remote_velocity = Vector3.ZERO
 	r.sample_ms = now
