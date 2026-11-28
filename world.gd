@@ -242,12 +242,37 @@ func ensure_brute_motion(state: String) -> bool:
 
 # Importa caminhada e golpes GLB para o AnimationPlayer do Agente.
 # Resolve bone names even when an exported GLB changes case or separators.
+func normalize_bone_label(value: String) -> String:
+	var label := value.to_lower().strip_edges()
+	# GLB exporters commonly prefix bone names with a rig namespace.
+	if ":" in label:
+		label = label.get_slice(":", label.get_slice_count(":") - 1)
+	for prefix in ["mixamorig", "armature", "root_"]:
+		if label.begins_with(prefix):
+			label = label.trim_prefix(prefix)
+	return label.replace("_","").replace(".","").replace("-","").replace(" ","")
+
 func find_compatible_bone(skeleton: Skeleton3D, source_name: String) -> int:
-	var wanted := source_name.to_lower().replace("_","").replace(".","").replace("-","").replace(" ","")
+	var wanted := normalize_bone_label(source_name)
 	for index in range(skeleton.get_bone_count()):
-		var candidate := String(skeleton.get_bone_name(index)).to_lower().replace("_","").replace(".","").replace("-","").replace(" ","")
+		var candidate := normalize_bone_label(String(skeleton.get_bone_name(index)))
 		if candidate == wanted:
 			return index
+	# Accept equivalent exporter labels such as upperarm_l / leftupperarm.
+	var aliases := {
+		"leftupperarm":["upperarml","leftarm","arml"],
+		"rightupperarm":["upperarmr","rightarm","armr"],
+		"leftlowerarm":["forearml","leftforearm","lowerarml"],
+		"rightlowerarm":["forearmr","rightforearm","lowerarmr"],
+		"lefthand":["handl","lefthand"],
+		"righthand":["handr","righthand"]
+	}
+	for role in aliases:
+		if wanted == role or wanted in aliases[role]:
+			for index in range(skeleton.get_bone_count()):
+				var candidate := normalize_bone_label(String(skeleton.get_bone_name(index)))
+				if candidate == role or candidate in aliases[role]:
+					return index
 	return -1
 
 func setup_agent_external_animations():
@@ -309,6 +334,31 @@ func setup_agent_external_animations():
 	else:
 		push_warning("Nenhuma trilha compatível nas animações GLB do Agente")
 
+
+# Safe one-arm fallback while an external GLB clip is unavailable.
+func play_agent_procedural_punch(actor: Node3D, use_right_arm: bool) -> void:
+	if not is_instance_valid(actor):
+		return
+	for candidate in actor.find_children("*", "Skeleton3D", true, false):
+		var sk := candidate as Skeleton3D
+		var upper := -1
+		var fore := -1
+		for index in range(sk.get_bone_count()):
+			var bone := normalize_bone_label(String(sk.get_bone_name(index)))
+			if use_right_arm and bone in ["rightarm","upperarmr","rightupperarm","armr"]:
+				upper = index
+			elif not use_right_arm and bone in ["leftarm","upperarml","leftupperarm","arml"]:
+				upper = index
+			if use_right_arm and bone in ["rightforearm","lowerarmr","forearmr"]:
+				fore = index
+			elif not use_right_arm and bone in ["leftforearm","lowerarml","forearml"]:
+				fore = index
+		if upper >= 0 and fore >= 0:
+			var tween := create_tween()
+			tween.tween_method(apply_punch.bind(sk, upper, fore), 0.0, 1.0, 0.12)
+			tween.tween_method(apply_punch.bind(sk, upper, fore), 1.0, 0.0, 0.20)
+			tween.tween_callback(clear_punch.bind(sk, upper, fore))
+			return
 
 # Play the uploaded Jab/Cross clips directly, alternating hands on every hit.
 func play_agent_punch(clip_short_name: String) -> bool:
@@ -840,9 +890,9 @@ func attack(manual: bool = true):
 		admin_animation_until = 0
 		current = ""
 		if not play_agent_punch(punch_clip):
-			animate("Attack1" if brute_attack_index % 2 == 1 else "Attack2")
-		else:
-			current = "Attack1" if brute_attack_index % 2 == 1 else "Attack2"
+			# Never substitute a sword/other attack clip for the requested punch.
+			play_agent_procedural_punch(models.get("Avatar"), brute_attack_index % 2 == 1)
+		current = "Attack1" if brute_attack_index % 2 == 1 else "Attack2"
 		admin_animation_until = Time.get_ticks_msec() + 580
 		attack_anim_until = admin_animation_until
 	elif using_brute:
