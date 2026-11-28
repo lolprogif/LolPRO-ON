@@ -144,7 +144,7 @@ class Handler(BaseHTTPRequestHandler):
     elif self.path=='/voice':
      row=db.execute('SELECT username FROM sessions WHERE token=? AND expires>?',(str(d.get('token','')),int(time.time()))).fetchone()
      if not row: raise ValueError('Invalid session')
-     uid=row[0]; now=time.monotonic()
+     uid=row[0]; now=time.time()
      audio=d.get('audio','')
      if not isinstance(audio,str) or len(audio)>18000: raise ValueError('Invalid audio')
      try: raw=base64.b64decode(audio,validate=True)
@@ -156,12 +156,12 @@ class Handler(BaseHTTPRequestHandler):
         voice_queues.pop(key,None); voice_last.pop(key,None)
       me=players.get(uid)
       if not me or now-me['seen']>15: return self.reply({'ok':True,'packets':[]})
-      if now-voice_last.get(uid,-100)<0.09: return self.reply({'ok':True,'packets':[]})
+      if now-voice_last.get(uid,-100)<0.04: return self.reply({'ok':True,'packets':[]})
       voice_last[uid]=now
       if raw:
        for key,target in players.items():
         if key==uid or now-target['seen']>15 or now-voice_last.get(key,-100)>3: continue
-        if math.dist(me['pos'],target['pos'])<=20:
+        if me.get('map_id','valoria')==target.get('map_id','valoria') and math.dist(me['pos'],target['pos'])<=20:
          q=voice_queues.setdefault(key,[])
          q.append({'id':uid,'name':me['name'],'audio':audio,'time':now})
          del q[:-12]
