@@ -15,6 +15,10 @@ var speakers := {}
 var volume := 0.7
 var bus_index := -1
 var phase := 0.0
+var pending := {}
+var primed := {}
+const PREBUFFER := 3200
+const MAX_PENDING := 12800
 const RATE := 16000
 func _ready():
 	add_to_group("voice_controls")
@@ -34,7 +38,9 @@ func _ready():
 		if not on:
 			for speaker in speakers.values(): speaker.stop()
 			for speaker in speakers.values(): speaker.queue_free()
-			speakers.clear())
+			speakers.clear()
+			pending.clear()
+			primed.clear())
 	var slider := HSlider.new()
 	slider.max_value = 1.0
 	slider.step = 0.05
@@ -68,6 +74,7 @@ func _ready():
 	AudioServer.add_bus()
 	bus_index = AudioServer.bus_count-1
 	AudioServer.set_bus_name(bus_index,"VoiceCapture")
+	capture.buffer_length = 1.0
 	AudioServer.add_bus_effect(bus_index,capture)
 	AudioServer.set_bus_mute(bus_index,false)
 	AudioServer.set_bus_send(bus_index,"Master")
@@ -112,23 +119,25 @@ func _process(delta):
 	if not net.cloud_active:
 		if enabled: stop_mic()
 		return
+	if listening: pump_audio()
 	if not enabled and not listening: return
 	elapsed += delta
-	if elapsed < 0.1 or busy: return
+	if elapsed < 0.11 or busy: return
 	elapsed = 0.0
 	var bytes := PackedByteArray()
 	if enabled:
 		var available := capture.get_frames_available()
 		var frames := capture.get_buffer(available) if available > 0 else PackedVector2Array()
 		var ratio := float(AudioServer.get_mix_rate())/RATE
-		var start := maxi(0,frames.size()-int(AudioServer.get_mix_rate()*0.12))
-		var i := float(start)
+		var start := maxi(0,frames.size()-int(AudioServer.get_mix_rate()*0.38))
+		var i := float(start) + phase
 		while int(i)<frames.size():
 			var sample := frames[int(i)]
 			var val := int(clampf((sample.x+sample.y)*0.5,-1.0,1.0)*32767)
 			bytes.append(val & 255)
 			bytes.append((val >> 8) & 255)
 			i += ratio
+		phase = maxf(0.0,i-frames.size())
 	var payload := {"token":net.cloud_token,"audio":Marshalls.raw_to_base64(bytes) if not bytes.is_empty() else ""}
 	busy = req.request(net.cloud_url+"/voice",["Content-Type: application/json"],HTTPClient.METHOD_POST,JSON.stringify(payload)) == OK
 func received(result: int, code: int, _headers: PackedStringArray, body: PackedByteArray):
@@ -148,20 +157,40 @@ func received(result: int, code: int, _headers: PackedStringArray, body: PackedB
 			var player := AudioStreamPlayer.new()
 			var stream := AudioStreamGenerator.new()
 			stream.mix_rate = RATE
-			stream.buffer_length = 0.35
+			stream.buffer_length = 0.65
 			player.stream = stream
 			add_child(player)
 			player.play()
 			speakers[id] = player
 		var speaker: AudioStreamPlayer = speakers[id]
 		speaker.volume_db = linear_to_db(maxf(volume,0.0001))
+		var raw := Marshalls.base64_to_raw(str(packet.get("audio","")))
+		var queue: PackedByteArray = pending.get(id,PackedByteArray())
+		queue.append_array(raw)
+		if queue.size() > MAX_PENDING*2:
+			queue = queue.slice(queue.size()-MAX_PENDING*2)
+		pending[id] = queue
+		label_status.text = "Falando: "+name_text
+func pump_audio():
+	for id in speakers:
+		var speaker: AudioStreamPlayer = speakers[id]
 		var playback := speaker.get_stream_playback() as AudioStreamGeneratorPlayback
 		if playback == null: continue
-		var raw := Marshalls.base64_to_raw(str(packet.get("audio","")))
-		for i in range(0,mini(raw.size()/2,playback.get_frames_available())):
-			var sample := float(raw.decode_s16(i*2))/32768.0
-			playback.push_frame(Vector2(sample,sample))
-		label_status.text = "Falando: "+name_text
+		var queue: PackedByteArray = pending.get(id,PackedByteArray())
+		if playback.get_frames_available() >= int(RATE*0.64):
+			primed[id] = false
+		if not primed.get(id,false):
+			if queue.size() < PREBUFFER*2: continue
+			primed[id] = true
+		var count := mini(queue.size()/2,maxi(0,playback.get_frames_available()-int(RATE*0.40)))
+		if count <= 0: continue
+		var frames := PackedVector2Array()
+		frames.resize(count)
+		for i in range(count):
+			var sample := float(queue.decode_s16(i*2))/32768.0
+			frames[i] = Vector2(sample,sample)
+		if playback.push_buffer(frames):
+			pending[id] = queue.slice(count*2)
 func _exit_tree():
 	mic.stop()
 	if bus_index >= 0 and bus_index < AudioServer.bus_count:
