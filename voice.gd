@@ -70,7 +70,8 @@ func _ready():
 	layer.add_child(quick_mic)
 	quick_mic.pressed.connect(toggle_mic)
 	refresh_mic_icon()
-	if OS.has_feature("mobile"): quick_mic.hide()
+	# The round mic is supplied by touch.gd on both PC and mobile; hide this duplicate shortcut.
+	quick_mic.hide()
 	AudioServer.add_bus()
 	bus_index = AudioServer.bus_count-1
 	AudioServer.set_bus_name(bus_index,"VoiceCapture")
