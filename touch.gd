@@ -126,6 +126,9 @@ func finish_edit():
 	fingers.clear()
 	toolbar.hide()
 func _input(event):
+	# Android emits synthetic mouse events for touches; process each physical touch once.
+	if is_mobile_platform() and (event is InputEventMouseButton or event is InputEventMouseMotion) and event.device == InputEvent.DEVICE_ID_EMULATION:
+		return
 	if OS.get_name() == "Android" and not editing:
 		if handle_pinch(event):
 			get_viewport().set_input_as_handled()
@@ -189,7 +192,7 @@ func _input(event):
 				world.attack()
 				get_viewport().set_input_as_handled()
 			elif hit == "run": world.touch_run = not world.touch_run
-			elif hit == "mic": get_tree().call_group("voice_controls","toggle_mic")
+			elif hit == "mic": toggle_mobile_mic()
 			get_viewport().set_input_as_handled()
 		elif fingers.has(event.index):
 			var key: String = fingers[event.index][0]
