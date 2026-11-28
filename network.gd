@@ -128,9 +128,9 @@ func _process(delta):
 	for r in remotes.values():
 		var predicted: Vector3 = r.target
 		if cloud_active and r.state in ["Walking","Running"]:
-			var age := clampf(float(Time.get_ticks_msec()-int(r.get("sample_ms",Time.get_ticks_msec())))/1000.0,0.0,0.30)
+			var age := clampf(float(Time.get_ticks_msec()-int(r.get("sample_ms",Time.get_ticks_msec())))/1000.0,0.0,0.45)
 			predicted += r.get("remote_velocity",Vector3.ZERO)*age
-		var smoothing := 10.0 if cloud_active else 10.0
+		var smoothing := 7.0 if cloud_active else 10.0
 		r.node.position = r.node.position.lerp(predicted, 1.0-exp(-smoothing*delta))
 		if Time.get_ticks_msec() >= int(r.get("chat_until",0)):
 			var speech: Label3D = r.get("chat_bubble")
@@ -138,14 +138,15 @@ func _process(delta):
 		r.node.rotation.y = lerp_angle(r.node.rotation.y,r.angle,minf(1.0,delta*15.0))
 	elapsed += delta
 	if elapsed < (0.09 if cloud_active else 0.05): return
-	elapsed = 0.0
 	if cloud_active:
 		if cloud_request.get_http_client_status() == HTTPClient.STATUS_DISCONNECTED:
+			elapsed = 0.0
 			var p: Vector3 = world.player.position
 			var payload := {"token":cloud_token,"map_id":world.current_map,"pos":[p.x,p.y,p.z],"angle":world.player.rotation.y,"state":world.current,"attack":attack_seq,"target_id":attack_target_id,"free_combat":world.free_combat,"potion":potion_seq,"generation":generation,"item":item_seq,"item_action":item_action,"skill_seq":skill_seq,"skill_index":skill_index,"chat":outgoing_chat,"chat_seq":outgoing_chat_seq}
 			var err := cloud_request.request(cloud_url+"/world",["Content-Type: application/json"],HTTPClient.METHOD_POST,JSON.stringify(payload))
 			if err != OK: status.text = "Falha na conexão online"
 		return
+	elapsed = 0.0
 	if not multiplayer.has_multiplayer_peer(): return
 	if multiplayer.multiplayer_peer.get_connection_status() != MultiplayerPeer.CONNECTION_CONNECTED: return
 	if multiplayer.is_server():
