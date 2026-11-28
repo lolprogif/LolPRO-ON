@@ -17,14 +17,14 @@ var bus_index := -1
 var phase := 0.0
 var pending := {}
 var primed := {}
-const PREBUFFER := 4000
+const PREBUFFER := 3200
 const MAX_PENDING := 19200
 const RATE := 16000
 func _ready():
 	add_to_group("voice_controls")
 	add_child(req)
 	req.timeout = 5
-	req.use_threads = true
+	req.use_threads = false
 	req.request_completed.connect(received)
 	var hud = net.world.get_children().filter(func(n): return n is CanvasLayer)[0]
 	var panel: VBoxContainer = hud.window("Voz",Vector2(320,310))
@@ -123,15 +123,14 @@ func _process(delta):
 	if listening: pump_audio()
 	if not enabled and not listening: return
 	elapsed += delta
-	if elapsed < 0.08 or busy: return
+	if elapsed < 0.12 or busy: return
 	elapsed = 0.0
 	var bytes := PackedByteArray()
 	if enabled:
-		var available := mini(capture.get_frames_available(),int(AudioServer.get_mix_rate()*0.38))
+		var available := mini(capture.get_frames_available(),int(AudioServer.get_mix_rate()*0.35))
 		var frames := capture.get_buffer(available) if available > 0 else PackedVector2Array()
 		var ratio := float(AudioServer.get_mix_rate())/RATE
-		var start := 0
-		var i := float(start) + phase
+		var i := phase
 		while int(i)<frames.size():
 			var sample := frames[int(i)]
 			var val := int(clampf((sample.x+sample.y)*0.5,-1.0,1.0)*32767)
@@ -158,7 +157,7 @@ func received(result: int, code: int, _headers: PackedStringArray, body: PackedB
 			var player := AudioStreamPlayer.new()
 			var stream := AudioStreamGenerator.new()
 			stream.mix_rate = RATE
-			stream.buffer_length = 1.0
+			stream.buffer_length = 0.65
 			player.stream = stream
 			add_child(player)
 			player.play()
@@ -178,12 +177,12 @@ func pump_audio():
 		var playback := speaker.get_stream_playback() as AudioStreamGeneratorPlayback
 		if playback == null: continue
 		var queue: PackedByteArray = pending.get(id,PackedByteArray())
-		if playback.get_frames_available() >= int(RATE*0.98):
+		if playback.get_frames_available() >= int(RATE*0.60):
 			primed[id] = false
 		if not primed.get(id,false):
 			if queue.size() < PREBUFFER*2: continue
 			primed[id] = true
-		var count := mini(queue.size()/2,maxi(0,playback.get_frames_available()-int(RATE*0.45)))
+		var count := mini(queue.size()/2,maxi(0,playback.get_frames_available()-int(RATE*0.30)))
 		if count <= 0: continue
 		var frames := PackedVector2Array()
 		frames.resize(count)
