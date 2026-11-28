@@ -597,7 +597,7 @@ func _unhandled_input(event):
 	if event is InputEventMouseButton and event.pressed:
 		if event.button_index == MOUSE_BUTTON_WHEEL_UP: distance = max(2.0,distance-0.5)
 		if event.button_index == MOUSE_BUTTON_WHEEL_DOWN: distance = min(12.0,distance+0.5)
-func select_remote_at(screen_pos: Vector2) -> bool:
+func select_remote_at(screen_pos: Vector2, approach: bool = false) -> bool:
 	if not is_instance_valid(net) or (net.cloud_active and net.health <= 0):
 		return false
 	var best_id := ""
@@ -621,7 +621,8 @@ func select_remote_at(screen_pos: Vector2) -> bool:
 	selected_remote_id = best_id
 	combat_target = best_node
 	auto_attack = false
-	click_moving = false
+	click_destination = best_node.global_position
+	click_moving = approach
 	target_marker.visible = true
 	target_marker.global_position = best_node.global_position + Vector3(0,0.045,0)
 	var hud = get_children().filter(func(n): return n is CanvasLayer)[0]
@@ -631,12 +632,16 @@ func select_remote_at(screen_pos: Vector2) -> bool:
 func _physics_process(delta):
 	attack_cooldown = maxf(0.0, attack_cooldown - delta)
 	if is_instance_valid(target_marker) and target_marker.visible:
-		if is_instance_valid(combat_target):
+		if is_instance_valid(combat_target) and not selected_remote_id.is_empty() and target_is_alive(combat_target):
 			target_marker.global_position = combat_target.global_position + Vector3(0,0.045,0)
 			target_marker.rotate_y(float(delta) * 1.8)
 		else:
 			target_marker.visible = false
 			selected_remote_id = ""
+			if not target_is_alive(combat_target):
+				click_moving = false
+				auto_attack = false
+				combat_target = null
 	if is_instance_valid(net) and net.cloud_active and net.health <= 0:
 		player.velocity = Vector3.ZERO
 		return
@@ -681,9 +686,12 @@ func _physics_process(delta):
 				if attack_cooldown <= 0.0:
 					attack(false)
 	elif click_moving:
+		if not selected_remote_id.is_empty() and is_instance_valid(combat_target):
+			click_destination = combat_target.global_position
 		var offset := click_destination-player.global_position
 		offset.y = 0
-		if offset.length() <= 0.3:
+		var stop_distance: float = 1.6 if not selected_remote_id.is_empty() else 0.3
+		if offset.length() <= stop_distance:
 			click_moving = false
 		else:
 			direction = offset.normalized()
@@ -1456,7 +1464,7 @@ func travel_to_map(destination: String) -> void:
 	if net != null and net.has_method("map_changed"):
 		net.map_changed()
 
-func click_world(screen_pos: Vector2, allow_ground: bool = true):
+func click_world(screen_pos: Vector2, allow_ground: bool = true, mobile_interaction: bool = false):
 	if is_instance_valid(net) and net.cloud_active and net.health <= 0: return
 	var origin := camera.project_ray_origin(screen_pos)
 	var end := origin+camera.project_ray_normal(screen_pos)*300.0
@@ -1464,12 +1472,13 @@ func click_world(screen_pos: Vector2, allow_ground: bool = true):
 	query.exclude = [player.get_rid()]
 	var hit := get_world_3d().direct_space_state.intersect_ray(query)
 	combat_target = null
+	selected_remote_id = ""
 	var candidates := get_tree().get_nodes_in_group("attackable")
-	if free_combat and is_instance_valid(net):
+	if (free_combat or mobile_interaction) and is_instance_valid(net):
 		for entry in net.remotes.values(): candidates.append(entry.node)
 	var nearest := 45.0
 	for candidate in candidates:
-		if not candidate is Node3D or candidate == player: continue
+		if not candidate is Node3D or candidate == player or not target_is_alive(candidate): continue
 		var point: Vector3 = candidate.global_position+Vector3.UP
 		if camera.is_position_behind(point): continue
 		var d := camera.unproject_position(point).distance_to(screen_pos)
@@ -1477,6 +1486,8 @@ func click_world(screen_pos: Vector2, allow_ground: bool = true):
 			nearest = d
 			combat_target = candidate
 	if is_instance_valid(combat_target):
+		if mobile_interaction and not combat_target.is_in_group("attackable"):
+			if select_remote_at(screen_pos,true): return
 		click_destination = combat_target.global_position
 		click_moving = true
 		auto_attack = true

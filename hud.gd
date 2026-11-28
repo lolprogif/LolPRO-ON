@@ -12,6 +12,9 @@ var drag_panel: Control
 var drag_offset := Vector2.ZERO
 var root: Control
 var target_panel: PanelContainer
+var monster_target_panel: PanelContainer
+var monster_target_hp: ProgressBar
+var monster_target_name: Label
 var windows := {}
 var coins := 100
 var level := 1
@@ -371,6 +374,44 @@ func activate_hud_skill(index: int) -> void:
 	else:
 		world.cast_spell(index,world.player,true)
 
+func update_monster_target() -> void:
+	var target: Node3D = world.combat_target
+	var alive: bool = is_instance_valid(target) and target.is_in_group("attackable") and world.target_is_alive(target)
+	if is_instance_valid(target_panel) and world.selected_remote_id.is_empty():
+		target_panel.hide()
+	if not alive:
+		if is_instance_valid(monster_target_panel): monster_target_panel.hide()
+		return
+	if not is_instance_valid(monster_target_panel):
+		monster_target_panel = panel_at(Vector2.ZERO,Vector2(280,64))
+		monster_target_panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
+		monster_target_panel.offset_left = -140
+		monster_target_panel.offset_right = 140
+		monster_target_panel.offset_top = 38
+		monster_target_panel.offset_bottom = 102
+		monster_target_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var stack := VBoxContainer.new()
+		stack.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		monster_target_panel.add_child(stack)
+		monster_target_name = Label.new()
+		monster_target_name.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		monster_target_name.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		stack.add_child(monster_target_name)
+		monster_target_hp = ProgressBar.new()
+		monster_target_hp.custom_minimum_size.y = 18
+		monster_target_hp.show_percentage = false
+		monster_target_hp.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var fill := StyleBoxFlat.new()
+		fill.bg_color = Color(0.72,0.05,0.06)
+		monster_target_hp.add_theme_stylebox_override("fill",fill)
+		stack.add_child(monster_target_hp)
+	var hp: int = int(target.get("health"))
+	var maximum: int = maxi(1,int(target.get("max_health")))
+	monster_target_name.text = "Monstro • %d / %d HP" % [hp,maximum]
+	monster_target_hp.max_value = maximum
+	monster_target_hp.value = hp
+	monster_target_panel.show()
+
 func show_target_menu(target_name: String):
 	if not is_instance_valid(target_panel):
 		target_panel = panel_at(Vector2.ZERO,Vector2(520,92))
@@ -550,6 +591,7 @@ func use_potion():
 		hp = mini(100,hp+20)
 		refresh()
 func _process(_delta):
+	update_monster_target()
 	if is_instance_valid(pet_model) and pet_model.visible:
 		var target: Vector3 = world.player.global_position + world.player.global_transform.basis * Vector3(1.2,1.0,1.0)
 		if pet_model.global_position.distance_to(target) > 12.0:

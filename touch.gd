@@ -233,11 +233,8 @@ func handle_pinch(event: InputEvent) -> bool:
 			if tracked and not was_locked and tap_origins.has(event.index):
 				var start: Vector2 = tap_origins[event.index]
 				if start.distance_to(event.position) < 18.0:
-					var held: bool = Time.get_ticks_msec() - int(tap_started_ms.get(event.index,Time.get_ticks_msec())) >= 450
-					if held:
-						world.select_remote_at(event.position)
-					elif not world.try_guard_click(event.position):
-						world.click_world(event.position, event.position.x < get_viewport_rect().size.x * 0.5)
+					if not world.try_guard_click(event.position):
+						world.click_world(event.position, event.position.x < get_viewport_rect().size.x * 0.5,true)
 			zoom_touches.erase(event.index)
 			tap_origins.erase(event.index)
 			tap_started_ms.erase(event.index)
