@@ -1015,20 +1015,7 @@ void fragment() {
 	splash_material.emission = Color(0.18,0.42,0.52)
 	var splash := map_box("WaterfallFoam",Vector3(0,0.16,-96.8),Vector3(38,0.12,2.8),Color.WHITE,false)
 	splash.material_override = splash_material
-	# Margens rochosas irregulares nos dois lados da lagoa e do canal.
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 281128
-	for side in [-1.0,1.0]:
-		for i in range(18):
-			var rock := MeshInstance3D.new()
-			var rock_mesh := SphereMesh.new()
-			rock_mesh.radial_segments = 10
-			rock_mesh.rings = 6
-			rock.mesh = rock_mesh
-			rock.material_override = castle_stone(Color("59645c"))
-			add_child(rock)
-			rock.position = Vector3(side * rng.randf_range(7.5,59.0),0.35,-94.0 + float(i)*1.85)
-			rock.scale = Vector3(rng.randf_range(1.8,4.0),rng.randf_range(0.8,2.0),rng.randf_range(1.6,3.5))
+	# Lagoa e canal livres de pedras soltas no piso.
 	# Paredões laterais atrás da queda, como moldura natural da cachoeira.
 	for side in [-1.0,1.0]:
 		var cliff := MeshInstance3D.new()
