@@ -40,6 +40,7 @@ const BOSS_HALF := 250.0
 var graphics_environment: Environment
 var graphics_sun: DirectionalLight3D
 var graphics_quality: int = 1
+var spell_system: Node
 func _ready():
 	var env := WorldEnvironment.new()
 	env.environment = Environment.new()
@@ -96,6 +97,9 @@ func _ready():
 	floor_shape.position.y = -0.5
 	ground.add_child(floor_shape)
 	add_child(player)
+	spell_system = preload("res://spell_system.gd").new()
+	spell_system.name = "SpellSystem"
+	add_child(spell_system)
 	player.position.y = 0.65
 	if get_tree().has_meta("online_token") and get_tree().has_meta("saved_world_position"):
 		var saved: Array = get_tree().get_meta("saved_world_position")
@@ -1194,6 +1198,21 @@ func click_world(screen_pos: Vector2, allow_ground: bool = true):
 		auto_attack = false
 		click_destination = hit.position
 		click_moving = true
+
+func cast_spell(index: int, actor: Node3D = null, apply_damage: bool = true) -> void:
+	if not is_instance_valid(spell_system):
+		return
+	var caster := actor if is_instance_valid(actor) else player
+	var target: Node3D = combat_target if is_instance_valid(combat_target) else null
+	if target == null:
+		var nearest := 14.0
+		for candidate in get_tree().get_nodes_in_group("attackable"):
+			if candidate is Node3D and candidate != caster and candidate.visible:
+				var d := caster.global_position.distance_to(candidate.global_position)
+				if d < nearest:
+					nearest = d
+					target = candidate
+	spell_system.cast(index,caster,target,apply_damage)
 
 func apply_graphics(quality: int) -> void:
 	graphics_quality = clampi(quality,0,3)
