@@ -1207,7 +1207,7 @@ func cast_spell(index: int, actor: Node3D = null, apply_damage: bool = true) -> 
 	if target == null:
 		var nearest := 14.0
 		for candidate in get_tree().get_nodes_in_group("attackable"):
-			if candidate is Node3D and candidate != caster and candidate.visible:
+			if candidate is Node3D and candidate != caster and candidate.is_visible_in_tree():
 				var d := caster.global_position.distance_to(candidate.global_position)
 				if d < nearest:
 					nearest = d
