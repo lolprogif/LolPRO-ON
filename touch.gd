@@ -149,7 +149,7 @@ func _input(event):
 			elif hit == "jump": world.touch_jump = true
 			elif hit == "attack": world.attack()
 			elif hit == "run": world.touch_run = not world.touch_run
-			elif hit == "mic": get_tree().call_group("voice_controls","toggle_mic")
+			elif hit == "mic": toggle_mobile_mic()
 			get_viewport().set_input_as_handled()
 		elif fingers.has(-1):
 			var released_key: String = fingers[-1][0]
@@ -264,6 +264,13 @@ func handle_pinch(event: InputEvent) -> bool:
 			world.pitch = clampf(world.pitch-event.relative.y*0.003*world.touch_sensitivity/50.0,-1.2,0.15)
 		return true
 	return pinch_locked
+
+func toggle_mobile_mic():
+	var voice := get_tree().get_first_node_in_group("voice_controls")
+	if is_instance_valid(voice):
+		voice.toggle_mic()
+	else:
+		push_warning("Controle de voz ainda não foi inicializado")
 
 func _process(_delta):
 	queue_redraw()
