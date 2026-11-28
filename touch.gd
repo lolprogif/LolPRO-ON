@@ -5,6 +5,7 @@ var zoom_touches := {}
 var pinch_span := 0.0
 var pinch_locked := false
 var tap_origins := {}
+var tap_started_ms := {}
 var defaults := {"move":Vector2(0.15,0.78),"jump":Vector2(0.92,0.78),"attack":Vector2(0.78,0.78),"run":Vector2(0.78,0.56),"mic":Vector2(0.08,0.43),"crouch":Vector2(0.92,0.56)}
 var positions := {}
 var radii := {}
@@ -130,6 +131,7 @@ func _input(event):
 		fingers.clear()
 		zoom_touches.clear()
 		tap_origins.clear()
+		tap_started_ms.clear()
 		pinch_span = 0.0
 		pinch_locked = false
 		world.touch_dir = Vector2.ZERO
@@ -231,10 +233,14 @@ func handle_pinch(event: InputEvent) -> bool:
 			if tracked and not was_locked and tap_origins.has(event.index):
 				var start: Vector2 = tap_origins[event.index]
 				if start.distance_to(event.position) < 18.0:
-					if not world.try_guard_click(event.position):
+					var held: bool = Time.get_ticks_msec() - int(tap_started_ms.get(event.index,Time.get_ticks_msec())) >= 450
+					if held:
+						world.select_remote_at(event.position)
+					elif not world.try_guard_click(event.position):
 						world.click_world(event.position, event.position.x < get_viewport_rect().size.x * 0.5)
 			zoom_touches.erase(event.index)
 			tap_origins.erase(event.index)
+			tap_started_ms.erase(event.index)
 			pinch_span = 0.0
 			if zoom_touches.is_empty():
 				pinch_locked = false
@@ -248,6 +254,7 @@ func handle_pinch(event: InputEvent) -> bool:
 				return false
 		zoom_touches[event.index] = event.position
 		tap_origins[event.index] = event.position
+		tap_started_ms[event.index] = Time.get_ticks_msec()
 		if zoom_touches.size() >= 2:
 			pinch_locked = true
 			fingers.clear()
@@ -260,6 +267,11 @@ func handle_pinch(event: InputEvent) -> bool:
 		return true
 	elif event is InputEventScreenDrag and zoom_touches.has(event.index):
 		zoom_touches[event.index] = event.position
+		if tap_origins.has(event.index):
+			var initial: Vector2 = tap_origins[event.index]
+			if initial.distance_to(event.position) >= 18.0:
+				tap_origins.erase(event.index)
+				tap_started_ms.erase(event.index)
 		if pinch_locked:
 			world.touch_dir = Vector2.ZERO
 			world.touch_jump = false

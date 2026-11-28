@@ -168,7 +168,8 @@ func _ready():
 	marker_mesh.inner_radius = 0.52
 	marker_mesh.outer_radius = 0.68
 	target_marker.mesh = marker_mesh
-	target_marker.rotation.x = PI / 2.0
+	# TorusMesh already lies in the XZ plane. Rotate around Y only.
+	target_marker.rotation = Vector3.ZERO
 	target_marker.position.y = 0.045
 	var marker_material := StandardMaterial3D.new()
 	marker_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -176,6 +177,28 @@ func _ready():
 	marker_material.emission_enabled = true
 	marker_material.emission = Color(1.0,0.02,0.02)
 	target_marker.material_override = marker_material
+	# Moving bright arcs make rotation visible even on a circular ring.
+	var sweep := ImmediateMesh.new()
+	sweep.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
+	for arc in range(3):
+		for step in range(12):
+			var a: float = float(arc) * TAU / 3.0 + float(step) * 0.055
+			var b: float = a + 0.055
+			var p0 := Vector3(cos(a)*0.54,0.105,sin(a)*0.54)
+			var p1 := Vector3(cos(a)*0.68,0.105,sin(a)*0.68)
+			var p2 := Vector3(cos(b)*0.68,0.105,sin(b)*0.68)
+			var p3 := Vector3(cos(b)*0.54,0.105,sin(b)*0.54)
+			for vertex in [p0,p1,p2,p0,p2,p3]:
+				sweep.surface_add_vertex(vertex)
+	sweep.surface_end()
+	var sweep_node := MeshInstance3D.new()
+	sweep_node.mesh = sweep
+	var sweep_mat := StandardMaterial3D.new()
+	sweep_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	sweep_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	sweep_mat.albedo_color = Color(1.0,0.55,0.35)
+	sweep_node.material_override = sweep_mat
+	target_marker.add_child(sweep_node)
 	target_marker.visible = false
 	add_child(target_marker)
 	camera.current = true
@@ -575,7 +598,7 @@ func _unhandled_input(event):
 		if event.button_index == MOUSE_BUTTON_WHEEL_UP: distance = max(2.0,distance-0.5)
 		if event.button_index == MOUSE_BUTTON_WHEEL_DOWN: distance = min(12.0,distance+0.5)
 func select_remote_at(screen_pos: Vector2) -> bool:
-	if not is_instance_valid(net):
+	if not is_instance_valid(net) or (net.cloud_active and net.health <= 0):
 		return false
 	var best_id := ""
 	var best_node: Node3D = null
@@ -583,7 +606,7 @@ func select_remote_at(screen_pos: Vector2) -> bool:
 	for id in net.remotes:
 		var entry: Dictionary = net.remotes[id]
 		var node: Node3D = entry.get("node")
-		if not is_instance_valid(node):
+		if not is_instance_valid(node) or bool(node.get_meta("is_dead",false)):
 			continue
 		var point := node.global_position + Vector3.UP
 		if camera.is_position_behind(point):
@@ -610,6 +633,7 @@ func _physics_process(delta):
 	if is_instance_valid(target_marker) and target_marker.visible:
 		if is_instance_valid(combat_target):
 			target_marker.global_position = combat_target.global_position + Vector3(0,0.045,0)
+			target_marker.rotate_y(float(delta) * 1.8)
 		else:
 			target_marker.visible = false
 			selected_remote_id = ""
