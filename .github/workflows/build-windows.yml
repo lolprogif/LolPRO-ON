@@ -53,8 +53,17 @@ jobs:
       - name: Extrair pacotes de habilidades
         run: python tools/extract_spell_packs.py
 
-      - name: Importar projeto
-        run: '& "$env:GODOT_EXE" --headless --editor --path . --import'
+      - name: Importar projeto e validar scripts do jogo
+        shell: pwsh
+        run: |
+          & "$env:GODOT_EXE" --headless --editor --path . --import
+          if ($LASTEXITCODE -ne 0) { throw "Falha na importação" }
+          foreach ($script in @("world.gd","network.gd","voice.gd","touch.gd","spell_system.gd","login.gd")) {
+            $log = & "$env:GODOT_EXE" --headless --path . --script "res://$script" --check-only 2>&1 | Out-String
+            $exitCode = $LASTEXITCODE
+            Write-Host $log
+            if ($exitCode -ne 0 -or $log -match 'SCRIPT ERROR|Parse Error|Failed to load script') { throw "Script inválido: $script" }
+          }
 
       - name: Exportar Windows
         run: |

@@ -616,10 +616,12 @@ func _physics_process(delta):
 	if is_instance_valid(net) and net.cloud_active and net.health <= 0:
 		player.velocity = Vector3.ZERO
 		return
-	var focused := get_viewport().gui_get_focus_owner()
-	var typing := focused is LineEdit and focused.is_visible_in_tree() and focused.editable
-	if focused is LineEdit and not typing:
-		focused.release_focus()
+	var focused: LineEdit = get_viewport().gui_get_focus_owner() as LineEdit
+	var typing: bool = false
+	if is_instance_valid(focused):
+		typing = focused.is_visible_in_tree() and focused.editable
+		if not typing:
+			focused.release_focus()
 	var direction := Vector3(float(Input.is_physical_key_pressed(KEY_D))-float(Input.is_physical_key_pressed(KEY_A)),0,float(Input.is_physical_key_pressed(KEY_S))-float(Input.is_physical_key_pressed(KEY_W)))
 	if typing:
 		direction = Vector3.ZERO
@@ -667,7 +669,7 @@ func _physics_process(delta):
 	var speed: float = 2.24 if crouching else (5.2 if running else 2.8)
 	player.velocity.x = move_toward(player.velocity.x,direction.x*speed,delta*30.0)
 	player.velocity.z = move_toward(player.velocity.z,direction.z*speed,delta*28.0)
-	var jump_now := not typing and (Input.is_physical_key_pressed(KEY_SPACE) or touch_jump)
+	var jump_now: bool = not typing and (Input.is_physical_key_pressed(KEY_SPACE) or touch_jump)
 	if not player.is_on_floor():
 		player.velocity.y -= JUMP_GRAVITY * delta
 	elif jump_now and not jump_held:
