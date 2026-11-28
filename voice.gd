@@ -17,7 +17,7 @@ var bus_index := -1
 var phase := 0.0
 var pending := {}
 var primed := {}
-const PREBUFFER := 4800
+const PREBUFFER := 4000
 const MAX_PENDING := 19200
 const RATE := 16000
 func _ready():
@@ -127,10 +127,10 @@ func _process(delta):
 	elapsed = 0.0
 	var bytes := PackedByteArray()
 	if enabled:
-		var available := capture.get_frames_available()
+		var available := mini(capture.get_frames_available(),int(AudioServer.get_mix_rate()*0.38))
 		var frames := capture.get_buffer(available) if available > 0 else PackedVector2Array()
 		var ratio := float(AudioServer.get_mix_rate())/RATE
-		var start := maxi(0,frames.size()-int(AudioServer.get_mix_rate()*1.0))
+		var start := 0
 		var i := float(start) + phase
 		while int(i)<frames.size():
 			var sample := frames[int(i)]
