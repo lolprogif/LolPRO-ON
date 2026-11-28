@@ -321,6 +321,7 @@ class Handler(BaseHTTPRequestHandler):
       others=[{k:item[k] for k in ('id','name','pos','angle','state','hp','attack_seq','weapon','armor','gear','ranks','chat_text','chat_seq')} for key,item in players.items() if key!=player_key and item.get('map_id','valoria')==map_id]
       for item in others:
        source=players[item['id']]
+       item['sample_time']=float(source.get('seen',now))
        item['generation']=source.get('generation',0)
        item['attack_event']=source.get('attack_event','')
        item['attack_motion']=source.get('attack_motion','Attack1')

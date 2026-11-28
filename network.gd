@@ -160,15 +160,28 @@ func remove_remote(id):
 func _process(delta):
 	for r in remotes.values():
 		var predicted: Vector3 = r.target
-		if cloud_active and r.state in ["Walking","Running","Jumping","CrouchWalk"]:
-			var age := clampf(float(Time.get_ticks_msec()-int(r.get("sample_ms",Time.get_ticks_msec())))/1000.0,0.0,0.24)
-			predicted += r.get("remote_velocity",Vector3.ZERO)*age
-		var smoothing := 13.0 if cloud_active else 11.0
-		r.node.position = r.node.position.lerp(predicted, 1.0-exp(-smoothing*delta))
+		var now_ms := Time.get_ticks_msec()
+		var age := maxf(0.0,float(now_ms-int(r.get("sample_ms",now_ms)))/1000.0)
+		var moving: bool = r.state in ["Walking","Running","Jumping","CrouchWalk"] and not bool(r.node.get_meta("is_dead",false))
+		if cloud_active and moving:
+			# Predict only within a short, bounded window; never keep walking on stale packets.
+			var interval := clampf(float(r.get("sample_interval",0.10)),0.05,0.25)
+			var lead := minf(age + interval * 0.35, minf(0.18,interval * 1.4))
+			var velocity: Vector3 = r.get("remote_velocity",Vector3.ZERO)
+			if r.state != "Jumping": velocity.y = 0.0
+			predicted += (velocity * lead).limit_length(0.95)
+			if age > 0.35:
+				predicted = predicted.lerp(r.target,clampf((age-0.35)/0.25,0.0,1.0))
+		var smoothing := 18.0 if cloud_active else 15.0
+		if not moving: smoothing = 22.0
+		if r.node.position.distance_to(r.target) > 8.0:
+			r.node.position = r.target
+		else:
+			r.node.position = r.node.position.lerp(predicted, 1.0-exp(-smoothing*delta))
 		if Time.get_ticks_msec() >= int(r.get("chat_until",0)):
 			var speech: Label3D = r.get("chat_bubble")
 			if is_instance_valid(speech): speech.visible = false
-		r.node.rotation.y = lerp_angle(r.node.rotation.y,r.angle,minf(1.0,delta*15.0))
+		r.node.rotation.y = lerp_angle(r.node.rotation.y,r.angle,1.0-exp(-20.0*delta))
 	elapsed += delta
 	if elapsed < (0.07 if cloud_active else 0.05): return
 	if cloud_active:
@@ -200,7 +213,7 @@ func submit(pos: Vector3, angle: float, state: String):
 @rpc("authority","call_remote","unreliable_ordered")
 func broadcast(id: int,pos: Vector3,angle: float,state: String):
 	if id != multiplayer.get_unique_id(): update_remote(id,pos,angle,state)
-func update_remote(id,pos: Vector3,angle: float,state: String,display_name: String = "", avatar: String = "whiteclown", chat_text: String = "", chat_seq: String = ""):
+func update_remote(id,pos: Vector3,angle: float,state: String,display_name: String = "", avatar: String = "whiteclown", chat_text: String = "", chat_seq: String = "", source_time: float = 0.0):
 	if not state in ["Idle","Walking","Running","Jumping","CrouchIdle","CrouchWalk","Attack1","Attack2"]: return
 	if not remotes.has(id):
 		var n := Node3D.new()
@@ -222,17 +235,31 @@ func update_remote(id,pos: Vector3,angle: float,state: String,display_name: Stri
 		remotes[id] = {"node":n,"target":pos,"angle":angle,"state":"","model":null,"chat_seq":"","chat_until":0,"chat_bubble":bubble}
 	var r: Dictionary = remotes[id]
 	var now := Time.get_ticks_msec()
-	var sample_dt := float(now-int(r.get("sample_ms",now)))/1000.0
-	var displacement: Vector3 = pos-r.target
-	if sample_dt > 0.02 and sample_dt < 1.0 and displacement.length() < 4.0 and state in ["Walking","Running","Jumping","CrouchWalk"]:
-		var measured := (displacement/sample_dt).limit_length(12.0)
-		var previous: Vector3 = r.get("remote_velocity",Vector3.ZERO)
-		r.remote_velocity = previous.lerp(measured,0.55) if r.state in ["Walking","Running","Jumping","CrouchWalk"] else measured
-	else:
+	var last_source := float(r.get("source_time",0.0))
+	# Several HTTP polls can contain the very same remote snapshot.
+	# Only new source samples may change the measured velocity or reset its age.
+	if source_time <= 0.0 or source_time > last_source:
+		var sample_dt := float(now-int(r.get("sample_ms",now)))/1000.0
+		if source_time > 0.0 and last_source > 0.0: sample_dt = source_time-last_source
+		var displacement: Vector3 = pos-r.target
+		if sample_dt > 0.02 and sample_dt < 0.8 and displacement.length() < 4.0 and state in ["Walking","Running","Jumping","CrouchWalk"]:
+			var measured := displacement/sample_dt
+			var planar := Vector3(measured.x,0,measured.z).limit_length(6.5)
+			measured = planar + Vector3.UP * clampf(measured.y,-5.0,5.0)
+			var previous: Vector3 = r.get("remote_velocity",Vector3.ZERO)
+			r.remote_velocity = previous.lerp(measured,0.7) if r.state in ["Walking","Running","Jumping","CrouchWalk"] else measured
+			r.sample_interval = lerpf(float(r.get("sample_interval",0.10)),sample_dt,0.3)
+		else:
+			r.remote_velocity = Vector3.ZERO
+		if displacement.length() > 8.0:
+			r.node.position = pos
+			r.node.rotation.y = angle
+		r.sample_ms = now
+		r.source_time = source_time
+		r.target = pos
+		r.angle = angle
+	if not state in ["Walking","Running","Jumping","CrouchWalk"]:
 		r.remote_velocity = Vector3.ZERO
-	r.sample_ms = now
-	r.target = pos
-	r.angle = angle
 	if not chat_seq.is_empty() and chat_seq != str(r.get("chat_seq","")) and not chat_text.is_empty():
 		var speech: Label3D = r.get("chat_bubble")
 		if is_instance_valid(speech):
@@ -396,7 +423,7 @@ func cloud_done(result: int, code: int, _headers: PackedStringArray, body: Packe
 		if id.is_empty() or id == str(own.get("id","")) or seen.has(id): continue
 		var p: Array = item["pos"]
 		seen[id] = true
-		update_remote(id,Vector3(float(p[0]),float(p[1]),float(p[2])),float(item["angle"]),str(item["state"]),str(item["name"])+" • "+str(item.get("hp",100))+" HP",str(item.get("avatar","whiteclown")),str(item.get("chat_text","")),str(item.get("chat_seq","")))
+		update_remote(id,Vector3(float(p[0]),float(p[1]),float(p[2])),float(item["angle"]),str(item["state"]),str(item["name"])+" • "+str(item.get("hp",100))+" HP",str(item.get("avatar","whiteclown")),str(item.get("chat_text","")),str(item.get("chat_seq","")),float(item.get("sample_time",0.0)))
 		if remotes.has(id):
 			var node: Node3D = remotes[id].node
 			world.show_gear(node,item)
