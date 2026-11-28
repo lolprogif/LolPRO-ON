@@ -308,7 +308,7 @@ func cloud_done(result: int, code: int, _headers: PackedStringArray, body: Packe
 		skill_cooldowns = own.get("cooldowns",[0,0,0,0,0,0])
 		mana_label.text = "MP %d/100" % skill_mana
 		world.get_children().filter(func(n): return n is CanvasLayer)[0].mana_bar.value = skill_mana
-		var catalog: Array = preload("res://class_skills.gd").skills_for(skill_class)
+		var catalog: Array = preload("res://class_skills.gd").skills_for("Secret Agent" if world.using_agent else skill_class)
 		for i in range(6):
 			skill_buttons[i].disabled = skill_level < [5,8,10,12,15,20][i] or float(skill_cooldowns[i]) > 0 or skill_mana < 10+i*3
 			skill_buttons[i].tooltip_text = str(catalog[i][0]) if catalog.size()>i else ""
@@ -374,9 +374,15 @@ func request_item(cmd: String):
 		item_seq = str(Time.get_ticks_usec())+"-"+str(randi())
 
 func request_skill(index: int):
+	if index < 0 or index >= 6:
+		return
 	if cloud_active and health > 0 and skill_seq.is_empty() and not skill_buttons[index].disabled:
 		skill_index = index
 		skill_seq = str(Time.get_ticks_usec())+"-"+str(randi())
+		world.cast_spell(index,world.player,false)
+		skill_events["self"] = skill_seq
+	elif not cloud_active:
+		world.cast_spell(index,world.player,true)
 
 func _unhandled_key_input(event: InputEvent):
 	if event is InputEventKey and event.pressed and not event.echo and event.keycode >= KEY_1 and event.keycode <= KEY_6:
@@ -386,23 +392,7 @@ func show_skill_event(id: String, actor: Node3D, data: Dictionary, cl: String):
 	var seq := str(data.get("skill_event",""))
 	if seq.is_empty() or skill_events.get(id,"") == seq: return
 	skill_events[id] = seq
-	world.attack_effect(actor)
-	var effect := MeshInstance3D.new()
-	var ring := TorusMesh.new()
-	ring.inner_radius = 0.8
-	ring.outer_radius = 1.0
-	effect.mesh = ring
-	var mat := StandardMaterial3D.new()
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.albedo_color = {"Guerreiro":Color.ORANGE_RED,"Shura":Color.MEDIUM_PURPLE,"Ninja":Color.SEA_GREEN,"Xamã":Color.GOLD}.get(cl,Color.WHITE)
-	mat.emission_enabled = true
-	mat.emission = mat.albedo_color
-	effect.material_override = mat
-	actor.add_child(effect)
-	effect.position.y = 0.3
-	var tween := create_tween()
-	tween.tween_property(effect,"scale",Vector3(3,1,3),0.55)
-	tween.tween_callback(effect.queue_free)
+	world.cast_spell(int(data.get("skill_index",0)),actor,false)
 
 func show_remote_pet(actor: Node3D, data: Dictionary):
 	var pet := actor.get_node_or_null("StarterPet") as Node3D
