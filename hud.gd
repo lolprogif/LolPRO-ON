@@ -180,6 +180,17 @@ func _ready():
 			else: toggle(n))
 		extra.tooltip_text = n
 
+	# Skill window: expose the six equipped powers instead of leaving the
+	# Habilidades shortcut pointing to a window that does not exist.
+	var skills_panel := window("Habilidades",Vector2(310,300),true)
+	label(skills_panel,"Poderes do personagem • custo de mana e recarga")
+	var skill_catalog: Array = preload("res://class_skills.gd").skills_for("Secret Agent" if world.using_agent else "Guerreiro")
+	for i in range(mini(6,skill_catalog.size())):
+		var skill_name := str(skill_catalog[i][0])
+		var skill_button := button(skills_panel,"%d  •  %s" % [i+1,skill_name],func(): activate_hud_skill(i))
+		skill_button.custom_minimum_size.y = 34
+		skill_button.tooltip_text = "Ativar poder %s" % skill_name
+
 	var settings_shortcut := button(root,"⚙ Opções",func(): toggle("Opções"))
 	settings_shortcut.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
 	settings_shortcut.offset_left = -124
@@ -346,6 +357,12 @@ func _ready():
 		world.player.position = Vector3(0,0.1,0)
 		world.player.velocity = Vector3.ZERO)
 	label(tp,"Outros mapas e NPC físico: pendentes")
+func activate_hud_skill(index: int) -> void:
+	if is_instance_valid(world.net) and world.net.has_method("request_skill"):
+		world.net.request_skill(index)
+	else:
+		world.cast_spell(index,world.player,true)
+
 func show_target_menu(target_name: String):
 	if not is_instance_valid(target_panel):
 		target_panel = panel_at(Vector2.ZERO,Vector2(520,92))
