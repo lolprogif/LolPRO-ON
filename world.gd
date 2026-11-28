@@ -717,6 +717,12 @@ func attack():
 	if not target_is_alive(combat_target):
 		auto_attack = false
 		combat_target = null
+		if jumping and using_agent and attack_cooldown <= 0.0:
+			attack_cooldown = 0.58
+			brute_attack_index += 1
+			admin_animation_until = 0
+			animate("Attack1" if brute_attack_index % 2 == 1 else "Attack2")
+			attack_anim_until = Time.get_ticks_msec() + 580
 		return
 	if attack_cooldown > 0.0 or get_viewport().gui_get_focus_owner() is LineEdit:
 		return
@@ -754,8 +760,8 @@ func attack():
 		var attack_state := next_attack
 		get_tree().create_timer(0.58).timeout.connect(func():
 			admin_animation_until = 0
-			if current == attack_state:
-				animate("Idle")
+			if current == attack_state and not (is_instance_valid(net) and net.cloud_active and net.health <= 0):
+				animate("Jumping" if jumping else "Idle")
 		)
 	attack_effect(player)
 	if combat_target.has_method("take_damage"):
@@ -948,7 +954,64 @@ func refinement_glow(mesh: MeshInstance3D, mat: StandardMaterial3D, rank: int):
 
 
 # Valoria: procedural oriental-fantasy starter town.
+func create_river_landscape() -> void:
+	var shader := Shader.new()
+	shader.code = """
+shader_type spatial;
+render_mode cull_disabled;
+uniform vec4 water_color : source_color = vec4(0.08,0.43,0.55,1.0);
+uniform float flow_speed = 1.0;
+void fragment() {
+	vec2 p = UV * vec2(18.0, 28.0);
+	float ripple = sin(p.x + sin(p.y * 0.4 - TIME * flow_speed) * 2.0);
+	float streak = sin(p.y * 2.0 - TIME * flow_speed * 5.0 + ripple);
+	float foam = smoothstep(0.78, 1.0, ripple * streak);
+	ALBEDO = mix(water_color.rgb, vec3(0.82,0.95,0.98), foam * 0.65);
+	ROUGHNESS = 0.24;
+	SPECULAR = 0.5;
+}
+"""
+	var river_mat := ShaderMaterial.new()
+	river_mat.shader = shader
+	var river := map_box("ValoriaRiver",Vector3(43,0.045,10),Vector3(8,0.08,72),Color("226f88"),false)
+	river.material_override = river_mat
+	var falls_mat := river_mat.duplicate() as ShaderMaterial
+	falls_mat.set_shader_parameter("flow_speed",3.5)
+	falls_mat.set_shader_parameter("water_color",Color("72b9ce"))
+	var falls := map_box("ValoriaWaterfall",Vector3(43,4.0,-26),Vector3(7,8,0.28),Color("72b9ce"),false)
+	falls.material_override = falls_mat
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 417
+	for i in range(22):
+		var side: float = -1.0 if i % 2 == 0 else 1.0
+		var rock := MeshInstance3D.new()
+		var shape := SphereMesh.new()
+		shape.radial_segments = 10
+		shape.rings = 5
+		rock.mesh = shape
+		rock.material_override = castle_stone(Color("52605a"))
+		add_child(rock)
+		rock.position = Vector3(43 + side * rng.randf_range(4.2,6.0),0.45,-25.0 + float(i / 2) * 6.5)
+		rock.scale = Vector3(rng.randf_range(1.0,2.6),rng.randf_range(0.7,1.6),rng.randf_range(1.4,3.0))
+	for i in range(7):
+		var cliff := MeshInstance3D.new()
+		var shape := SphereMesh.new()
+		shape.radial_segments = 12
+		shape.rings = 6
+		cliff.mesh = shape
+		cliff.material_override = castle_stone(Color("49554e"))
+		add_child(cliff)
+		cliff.position = Vector3(34 + float(i)*3.0,3.5,-29)
+		cliff.scale = Vector3(5,8.5+rng.randf_range(0,2),6)
+	map_box("RiverBridge",Vector3(43,0.35,18),Vector3(12,0.7,3),Color("73543b"))
+	var sign := Label3D.new()
+	sign.text = "Rio e Cachoeira de Valoria"
+	sign.position = Vector3(35,2,18)
+	sign.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	add_child(sign)
+
 func create_valoria():
+	create_river_landscape()
 	var stone := Color("343b43")
 	var dark_stone := Color("202832")
 	var roof := Color("171f2b")
