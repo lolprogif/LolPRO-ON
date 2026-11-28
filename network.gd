@@ -292,6 +292,9 @@ func cloud_done(result: int, code: int, _headers: PackedStringArray, body: Packe
 	if not own.is_empty():
 		health = int(own.get("hp",100))
 		death_panel.visible = health <= 0
+		if health <= 0:
+			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+		set_death_pose(world.player,health <= 0)
 		if health > 0: revive_choice = ""
 		if health <= 0:
 			world.touch_dir = Vector2.ZERO
@@ -322,6 +325,7 @@ func cloud_done(result: int, code: int, _headers: PackedStringArray, body: Packe
 		var next_generation := int(own.get("generation",0))
 		if next_generation != generation:
 			generation = next_generation
+			world.travel_to_map(str(own.get("map_id",world.current_map)))
 			var spawn: Array = own.get("pos",[0,0.1,0])
 			world.player.position = Vector3(float(spawn[0]),float(spawn[1]),float(spawn[2]))
 			world.player.velocity = Vector3.ZERO
@@ -335,6 +339,7 @@ func cloud_done(result: int, code: int, _headers: PackedStringArray, body: Packe
 		if remotes.has(id):
 			var node: Node3D = remotes[id].node
 			world.show_gear(node,item)
+			set_death_pose(node,int(item.get("hp",100)) <= 0)
 			show_remote_pet(node,item.get("pet",{}))
 			show_skill_event(id,node,item,str(item.get("class_name","Guerreiro")))
 			for child in node.get_children():
@@ -417,3 +422,15 @@ func request_revive(choice: String):
 	if cloud_active and health <= 0:
 		revive_choice = choice
 		elapsed = 1.0
+
+func set_death_pose(actor: Node3D, dead: bool):
+	for child in actor.get_children():
+		if not child is Node3D or child is Label3D or child is CollisionShape3D: continue
+		var model := child as Node3D
+		if dead and not model.has_meta("death_rotation"):
+			model.set_meta("death_rotation",model.rotation)
+			var tween := create_tween()
+			tween.tween_property(model,"rotation:z",model.rotation.z + PI/2.0,0.35)
+		elif not dead and model.has_meta("death_rotation"):
+			model.rotation = model.get_meta("death_rotation")
+			model.remove_meta("death_rotation")
