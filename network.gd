@@ -13,6 +13,7 @@ var cloud_request := HTTPRequest.new()
 var cloud_active := false
 var attack_seq := ""
 var attack_target_id := ""
+var attack_queue: Array[Dictionary] = []
 var potion_seq := ""
 var item_seq := ""
 var item_action := ""
@@ -140,6 +141,9 @@ func join():
 func leave():
 	cloud_active = false
 	cloud_request.cancel_request()
+	attack_queue.clear()
+	attack_seq = ""
+	attack_target_id = ""
 	if multiplayer.has_multiplayer_peer():
 		multiplayer.multiplayer_peer.close()
 		multiplayer.multiplayer_peer = null
@@ -169,6 +173,10 @@ func _process(delta):
 		if cloud_request.get_http_client_status() == HTTPClient.STATUS_DISCONNECTED:
 			elapsed = 0.0
 			var p: Vector3 = world.player.position
+			if attack_seq.is_empty() and not attack_queue.is_empty():
+				var pending: Dictionary = attack_queue.pop_front()
+				attack_seq = str(pending["seq"])
+				attack_target_id = str(pending["target"])
 			var payload := {"token":cloud_token,"revive":revive_choice,"map_id":world.current_map,"pos":[p.x,p.y,p.z],"angle":world.player.rotation.y,"state":world.current,"attack":attack_seq,"target_id":attack_target_id,"free_combat":world.free_combat,"potion":potion_seq,"generation":generation,"item":item_seq,"item_action":item_action,"skill_seq":skill_seq,"skill_index":skill_index,"chat":outgoing_chat,"chat_seq":outgoing_chat_seq}
 			var err := cloud_request.request(cloud_url+"/world",["Content-Type: application/json"],HTTPClient.METHOD_POST,JSON.stringify(payload))
 			if err != OK: status.text = "Falha na conexão online"
@@ -301,6 +309,8 @@ func cloud_done(result: int, code: int, _headers: PackedStringArray, body: Packe
 	if not data is Dictionary or not data.get("ok",false):
 		status.text = "Falha no mundo online: " + str(data.get("error","resposta inválida")) if data is Dictionary else "Resposta inválida do servidor"
 		return
+	attack_seq = ""
+	attack_target_id = ""
 	var own: Dictionary = data.get("self",{})
 	if not own.is_empty():
 		var new_health := int(own.get("hp",100))
@@ -314,6 +324,7 @@ func cloud_done(result: int, code: int, _headers: PackedStringArray, body: Packe
 		set_death_pose(world.player,health <= 0)
 		if health > 0: revive_choice = ""
 		if health <= 0:
+			attack_queue.clear()
 			world.touch_dir = Vector2.ZERO
 			world.touch_jump = false
 			world.click_moving = false
@@ -380,8 +391,8 @@ func send_chat(message: String):
 
 func request_attack(target_id: String = ""):
 	if cloud_active and health > 0:
-		attack_target_id = target_id
-		attack_seq = str(Time.get_ticks_usec())+"-"+str(randi())
+		if attack_queue.size() < 4:
+			attack_queue.append({"target":target_id,"seq":str(Time.get_ticks_usec())+"-"+str(randi())})
 func request_potion():
 	if cloud_active: potion_seq = str(Time.get_ticks_usec())+"-"+str(randi())
 
