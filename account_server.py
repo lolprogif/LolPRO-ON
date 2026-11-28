@@ -221,7 +221,7 @@ class Handler(BaseHTTPRequestHandler):
       ranks=dict(db.execute('SELECT kind,rank FROM upgrades WHERE username=? AND slot=?',(row[0],slot)))
       me['ranks']=ranks
       item=str(d.get('item',''))[:80]
-      if item and item!=me.get('item_seq',''):
+      if item and item!=me.get('item_seq','') and me['hp']>0 and d.get('generation',0)==me['generation']:
        me['item_seq']=item
        cmd=d.get('item_action')
        if cmd=='buy_potion' and me['coins']>=10: me['coins']-=10; me['potions']+=1
@@ -243,9 +243,9 @@ class Handler(BaseHTTPRequestHandler):
       if me['hp']==0:
        pos=me.get('pos',pos); angle=me.get('angle',angle); map_id=me.get('map_id',map_id); state='Idle'
        if d.get('revive') in ('local','city') and d.get('generation',0)==me['generation']:
-        me['hp']=me.get('max_hp',100); me['generation']+=1
-        if d.get('revive')=='city': pos=[0,0.1,0]; map_id='valoria'
-      elif d.get('generation',0)!=me['generation']: pos=me.get('pos',pos); map_id=me.get('map_id',map_id)
+        me['hp']=me.get('max_hp',100); me['generation']+=1; me['respawn_at']=0; me['attack_event']=''; me['skill_event']=''
+        if d.get('revive')=='city': pos=[0,0.75,0]; angle=0.0; map_id='valoria'
+      elif d.get('generation',0)!=me['generation']: pos=me.get('pos',pos); angle=me.get('angle',angle); map_id=me.get('map_id',map_id); state='Idle'
       if pet[3] and pet[0]<99 and me['hp']>0:
        goal=([20,0,20],[-20,0,20],[-20,0,-20],[20,0,-20])[pet[2]%4]
        if math.hypot(pos[0]-goal[0],pos[2]-goal[2])<3:
@@ -298,7 +298,7 @@ class Handler(BaseHTTPRequestHandler):
       idx=d.get('skill_index',-1)
       if skill and skill!=me.get('skill_ack',''):
        me['skill_ack']=skill
-       if type(idx) is int and 0<=idx<6 and me['hp']>0 and me['mana']>=10+idx*3 and now>=cooldowns.get(idx,0):
+       if type(idx) is int and 0<=idx<6 and d.get('generation',0)==me['generation'] and me['hp']>0 and me['mana']>=10+idx*3 and now>=cooldowns.get(idx,0):
         me['mana']-=10+idx*3
         cooldowns[idx]=now+4+idx*2
         me['skill_event']=skill
@@ -313,7 +313,7 @@ class Handler(BaseHTTPRequestHandler):
       potion=str(d.get('potion',''))[:80]
       if potion and potion!=me['potion_seq']:
        me['potion_seq']=potion
-       if 0<me['hp']<me.get('max_hp',100) and me['potions']>0:
+       if d.get('generation',0)==me['generation'] and 0<me['hp']<me.get('max_hp',100) and me['potions']>0:
         me['potions']-=1; me['hp']=min(me.get('max_hp',100),me['hp']+20)
       for online_player in players.values():
        online_player.setdefault('chat_text','')
@@ -321,6 +321,7 @@ class Handler(BaseHTTPRequestHandler):
       others=[{k:item[k] for k in ('id','name','pos','angle','state','hp','attack_seq','weapon','armor','gear','ranks','chat_text','chat_seq')} for key,item in players.items() if key!=player_key and item.get('map_id','valoria')==map_id]
       for item in others:
        source=players[item['id']]
+       item['generation']=source.get('generation',0)
        item['attack_event']=source.get('attack_event','')
        item['attack_motion']=source.get('attack_motion','Attack1')
        item['pet']=source.get('pet',{})
@@ -333,7 +334,7 @@ class Handler(BaseHTTPRequestHandler):
       own['class'],own['gender']=profile
       own.update(mana=int(me['mana']),skill_ack=me.get('skill_ack',''),skill_event=me.get('skill_event',''),skill_index=me.get('skill_index',-1),cooldowns=[max(0,cooldowns.get(i,0)-now) for i in range(6)])
       own['max_hp']=me['max_hp']
-      own.update(id=me['id'],pos=pos,map_id=map_id)
+      own.update(id=me['id'],pos=pos,map_id=map_id,angle=angle)
       own['pet']=me['pet']
       own['gear']=gear
       own['ranks']=ranks

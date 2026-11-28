@@ -126,6 +126,15 @@ func finish_edit():
 	fingers.clear()
 	toolbar.hide()
 func _input(event):
+	if is_instance_valid(world.net) and world.net.cloud_active and world.net.health <= 0:
+		fingers.clear()
+		zoom_touches.clear()
+		tap_origins.clear()
+		pinch_span = 0.0
+		pinch_locked = false
+		world.touch_dir = Vector2.ZERO
+		world.touch_jump = false
+		return
 	# Android emits synthetic mouse events for touches; process each physical touch once.
 	if is_mobile_platform() and (event is InputEventMouseButton or event is InputEventMouseMotion) and event.device == InputEvent.DEVICE_ID_EMULATION:
 		return

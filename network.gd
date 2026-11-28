@@ -22,6 +22,7 @@ var health := 100
 var last_local_health := -1
 var revive_choice := ""
 var death_panel: PanelContainer
+var revive_buttons: Array[Button] = []
 var remote_attacks := {}
 var skill_seq := ""
 var skill_index := -1
@@ -78,6 +79,7 @@ func _ready():
 		var revive_button := Button.new()
 		revive_button.text = "Reviver no local" if choice == "local" else "Reviver na cidade"
 		death_box.add_child(revive_button)
+		revive_buttons.append(revive_button)
 		revive_button.pressed.connect(request_revive.bind(choice))
 	death_panel.hide()
 	for i in range(6):
@@ -247,6 +249,7 @@ func update_remote(id,pos: Vector3,angle: float,state: String,display_name: Stri
 			if old_hp > new_hp and new_hp > 0 and is_instance_valid(r.get("model")):
 				world.play_damage_reaction(r.model,"Hit_Chest",state)
 			r.hp = new_hp
+	if bool(r.node.get_meta("is_dead",false)) and int(r.get("hp",100)) <= 0: return
 	if r.state == state and r.get("avatar","") == avatar: return
 	var motion: String = "Idle" if state in ["CrouchIdle","Attack1","Attack2"] else ("Walking" if state == "CrouchWalk" else state)
 	var model_path: String = str({"sura":"res://sura_male_novice.glb","warrior_m":"res://warrior_m_4-1.glb","secret_agent":"res://assets/The_Secret_Agent.glb","erika_archer":"res://assets/erika_archer.fbx","maria":"res://assets/maria.fbx"}.get(avatar,"res://assets/"+("Idle" if motion == "Jumping" else motion)+".fbx"))
@@ -320,6 +323,7 @@ func cloud_done(result: int, code: int, _headers: PackedStringArray, body: Packe
 	attack_target_id = ""
 	var own: Dictionary = data.get("self",{})
 	if not own.is_empty():
+		var was_dead := health <= 0
 		var new_health := int(own.get("hp",100))
 		if last_local_health >= 0 and new_health < last_local_health and new_health > 0:
 			world.play_damage_reaction(world.player,"Hit_Chest",world.current)
@@ -329,9 +333,29 @@ func cloud_done(result: int, code: int, _headers: PackedStringArray, body: Packe
 		if health <= 0:
 			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 		set_death_pose(world.player,health <= 0)
-		if health > 0: revive_choice = ""
+		if health > 0:
+			revive_choice = ""
+			for button in revive_buttons: button.disabled = false
+			if was_dead:
+				world.attack_anim_until = 0
+				world.damage_anim_until = 0
+				world.admin_animation_until = 0
+				world.attack_cooldown = 0.0
+				world.current = ""
+				world.animate("Idle")
 		if health <= 0:
 			attack_queue.clear()
+			attack_seq = ""
+			attack_target_id = ""
+			skill_seq = ""
+			potion_seq = ""
+			world.attack_anim_until = 0
+			world.damage_anim_until = 0
+			world.admin_animation_until = 0
+			world.combat_target = null
+			world.selected_remote_id = ""
+			if is_instance_valid(world.target_marker): world.target_marker.hide()
+			if is_instance_valid(world.portal_dialog): world.portal_dialog.hide()
 			world.touch_dir = Vector2.ZERO
 			world.touch_jump = false
 			world.click_moving = false
@@ -345,7 +369,7 @@ func cloud_done(result: int, code: int, _headers: PackedStringArray, body: Packe
 		world.get_children().filter(func(n): return n is CanvasLayer)[0].mana_bar.value = skill_mana
 		var catalog: Array = preload("res://class_skills.gd").skills_for("Secret Agent" if world.using_agent else skill_class)
 		for i in range(6):
-			skill_buttons[i].disabled = float(skill_cooldowns[i]) > 0 or skill_mana < 10+i*3
+			skill_buttons[i].disabled = health <= 0 or float(skill_cooldowns[i]) > 0 or skill_mana < 10+i*3
 			skill_buttons[i].tooltip_text = str(catalog[i][0]) if catalog.size()>i else ""
 			skill_buttons[i].text = SKILL_ICONS[i] if float(skill_cooldowns[i]) <= 0 else str(ceili(float(skill_cooldowns[i])))
 		if own.get("skill_ack","") == skill_seq: skill_seq = ""
@@ -364,6 +388,8 @@ func cloud_done(result: int, code: int, _headers: PackedStringArray, body: Packe
 			var spawn: Array = own.get("pos",[0,0.1,0])
 			world.player.position = Vector3(float(spawn[0]),float(spawn[1]),float(spawn[2]))
 			world.player.velocity = Vector3.ZERO
+			world.player.rotation.y = float(own.get("angle",world.player.rotation.y))
+			world.pivot.position = world.player.position + Vector3(0,1.5,0)
 	var seen := {}
 	for item in data.get("players",[]):
 		var id := str(item["id"])
@@ -374,7 +400,15 @@ func cloud_done(result: int, code: int, _headers: PackedStringArray, body: Packe
 		if remotes.has(id):
 			var node: Node3D = remotes[id].node
 			world.show_gear(node,item)
-			set_death_pose(node,int(item.get("hp",100)) <= 0)
+			var remote_dead := int(item.get("hp",100)) <= 0
+			var remote_generation := int(item.get("generation",0))
+			if remotes[id].has("generation") and int(remotes[id].generation) != remote_generation:
+				node.position = Vector3(float(p[0]),float(p[1]),float(p[2]))
+				remotes[id].remote_velocity = Vector3.ZERO
+			remotes[id].generation = remote_generation
+			set_death_pose(node,remote_dead)
+			if is_instance_valid(remotes[id].get("model")):
+				remotes[id].model.set_meta("is_dead",remote_dead)
 			show_remote_pet(node,item.get("pet",{}))
 			show_skill_event(id,node,item,str(item.get("class_name","Guerreiro")))
 			for child in node.get_children():
@@ -403,10 +437,10 @@ func request_attack(target_id: String = ""):
 		if attack_queue.size() < 4:
 			attack_queue.append({"target":target_id,"seq":str(Time.get_ticks_usec())+"-"+str(randi())})
 func request_potion():
-	if cloud_active: potion_seq = str(Time.get_ticks_usec())+"-"+str(randi())
+	if cloud_active and health > 0: potion_seq = str(Time.get_ticks_usec())+"-"+str(randi())
 
 func request_item(cmd: String):
-	if cloud_active and item_seq.is_empty():
+	if cloud_active and health > 0 and item_seq.is_empty():
 		item_action = cmd
 		item_seq = str(Time.get_ticks_usec())+"-"+str(randi())
 
@@ -427,6 +461,9 @@ func _unhandled_key_input(event: InputEvent):
 
 func show_skill_event(id: String, actor: Node3D, data: Dictionary, cl: String):
 	var seq := str(data.get("skill_event",""))
+	if bool(actor.get_meta("is_dead",false)):
+		skill_events[id] = seq
+		return
 	if seq.is_empty() or skill_events.get(id,"") == seq: return
 	skill_events[id] = seq
 	world.cast_spell(int(data.get("skill_index",0)),actor,false)
@@ -446,8 +483,9 @@ func show_remote_pet(actor: Node3D, data: Dictionary):
 	pet.scale = Vector3.ONE * (1.0+float(int(data.get("level",1))-1)/100.0)
 
 func request_revive(choice: String):
-	if cloud_active and health <= 0:
+	if cloud_active and health <= 0 and revive_choice.is_empty() and choice in ["local","city"]:
 		revive_choice = choice
+		for button in revive_buttons: button.disabled = true
 		elapsed = 1.0
 
 func set_death_pose(actor: Node3D, dead: bool):

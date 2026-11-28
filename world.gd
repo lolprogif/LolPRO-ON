@@ -336,7 +336,7 @@ func play_death_animation(actor: Node3D):
 		push_warning("Animação Death não encontrada no esqueleto do personagem")
 
 func play_actor_base_animation(actor: Node3D, state: String):
-	if not is_instance_valid(actor): return
+	if not is_instance_valid(actor) or bool(actor.get_meta("is_dead",false)): return
 	var aps := actor.find_children("*", "AnimationPlayer", true, false)
 	if aps.is_empty(): return
 	var ap: AnimationPlayer = aps[0]
@@ -347,7 +347,7 @@ func play_actor_base_animation(actor: Node3D, state: String):
 			if clip != "RESET" and (normalized == candidate or normalized.ends_with("/"+candidate)): ap.play(clip,0.10); return
 
 func play_damage_reaction(actor: Node3D, clip_name: String = "Hit_Chest", restore_state: String = "Idle"):
-	if not is_instance_valid(actor): return
+	if not is_instance_valid(actor) or bool(actor.get_meta("is_dead",false)): return
 	var ap := ensure_damage_animations(actor)
 	if ap == null or not ap.has_animation("damage/"+clip_name): return
 	var local_actor: bool = (actor == player) or (actor == models.get("Avatar"))
@@ -356,7 +356,7 @@ func play_damage_reaction(actor: Node3D, clip_name: String = "Hit_Chest", restor
 	ap.play("damage/"+clip_name,0.08)
 	var duration := ap.get_animation("damage/"+clip_name).length
 	get_tree().create_timer(maxf(0.35,duration)).timeout.connect(func():
-		if not is_instance_valid(actor) or not is_instance_valid(ap): return
+		if not is_instance_valid(actor) or not is_instance_valid(ap) or bool(actor.get_meta("is_dead",false)): return
 		if local_actor:
 			damage_anim_until = 0
 			current = ""
@@ -370,6 +370,7 @@ func preview_admin_animation(state: String):
 	admin_animation_until = Time.get_ticks_msec() + 2500
 
 func animate(state):
+	if is_instance_valid(net) and net.cloud_active and net.health <= 0: return
 	if Time.get_ticks_msec() < admin_animation_until: return
 	if state == current: return
 	current = state
@@ -1472,6 +1473,8 @@ func click_world(screen_pos: Vector2, allow_ground: bool = true):
 		click_moving = true
 
 func cast_spell(index: int, actor: Node3D = null, apply_damage: bool = true) -> void:
+	if is_instance_valid(actor) and bool(actor.get_meta("is_dead",false)): return
+	if (not is_instance_valid(actor) or actor == player) and is_instance_valid(net) and net.cloud_active and net.health <= 0: return
 	if not is_instance_valid(spell_system):
 		return
 	var caster := actor if is_instance_valid(actor) else player
