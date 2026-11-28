@@ -164,17 +164,20 @@ func _process(delta):
 		var age := maxf(0.0,float(now_ms-int(r.get("sample_ms",now_ms)))/1000.0)
 		var moving: bool = r.state in ["Walking","Running","Jumping","CrouchWalk"] and not bool(r.node.get_meta("is_dead",false))
 		if cloud_active and moving:
-			# Predict only within a short, bounded window; never keep walking on stale packets.
+			# HTTP snapshots arrive irregularly. Continue a short, bounded velocity
+			# prediction instead of pulling the model back toward an old snapshot.
 			var interval := clampf(float(r.get("sample_interval",0.10)),0.05,0.25)
-			var lead := minf(age + interval * 0.35, minf(0.18,interval * 1.4))
 			var velocity: Vector3 = r.get("remote_velocity",Vector3.ZERO)
 			if r.state != "Jumping": velocity.y = 0.0
-			predicted += (velocity * lead).limit_length(0.95)
-			if age > 0.35:
-				predicted = predicted.lerp(r.target,clampf((age-0.35)/0.25,0.0,1.0))
-		var smoothing := 18.0 if cloud_active else 15.0
-		if not moving: smoothing = 22.0
-		if r.node.position.distance_to(r.target) > 8.0:
+			var lead := minf(age + interval * 0.5, 0.24)
+			if age > 0.55:
+				lead = minf(lead, maxf(0.0, 0.24 - (age - 0.55) * 0.8))
+			predicted += (velocity * lead).limit_length(1.25)
+		# Softer correction while moving avoids visible micro-teleports between
+		# HTTPS samples; stationary and large map changes still settle promptly.
+		var smoothing := 11.5 if cloud_active and moving else (17.0 if cloud_active else 13.0)
+		if not moving: smoothing = 18.0
+		if r.node.position.distance_to(r.target) > 12.0:
 			r.node.position = r.target
 		else:
 			r.node.position = r.node.position.lerp(predicted, 1.0-exp(-smoothing*delta))
