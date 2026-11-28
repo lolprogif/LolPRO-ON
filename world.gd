@@ -379,8 +379,11 @@ func _unhandled_input(event):
 	if not OS.has_feature("mobile") and event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
 		if not try_guard_click(event.position):
 			click_world(event.position)
-	if event is InputEventScreenTouch and event.pressed and OS.get_name() != "Android":
-		if not try_guard_click(event.position): click_world(event.position)
+	if event is InputEventScreenTouch and event.pressed:
+		if OS.get_name() != "Android":
+			if not try_guard_click(event.position): click_world(event.position)
+		elif event.position.x < get_viewport().get_visible_rect().size.x * 0.5:
+			if not try_guard_click(event.position): click_world(event.position)
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		yaw -= event.relative.x * 0.003
 		pitch = clamp(pitch-event.relative.y*0.003,-1.2,0.15)
