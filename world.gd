@@ -226,7 +226,7 @@ func setup_agent_external_animations():
 	if target_root == null: target_root = actor
 	var library := AnimationLibrary.new()
 	var imported := 0
-	var sources := {"AgentWalk":"res://assets/animations/agent/walk.glb", "AgentJab":"res://assets/animations/agent/jab.glb", "AgentCross":"res://assets/animations/agent/cross.glb"}
+	var sources := {"AgentWalk":"res://assets/animations/agent/walk.glb", "AgentJab":"res://assets/animations/agent/jab.glb", "AgentCross":"res://assets/animations/agent/cross.glb", "AgentHit":"res://assets/animations/agent/hit-chest.glb", "AgentDeath":"res://assets/animations/agent/death.glb"}
 	for clip_name in sources:
 		var source_scene = load(sources[clip_name])
 		if not source_scene is PackedScene: continue
@@ -281,7 +281,7 @@ func ensure_damage_animations(actor: Node3D) -> AnimationPlayer:
 	var root: Node = ap.get_node_or_null(ap.root_node)
 	if root == null: root = actor
 	var library := AnimationLibrary.new()
-	var sources := {"Hit_Chest":"res://assets/animations/agent/hit-chest.glb", "Idle_Shield_Break":"res://assets/animations/agent/shield-broken.glb"}
+	var sources := {"Hit_Chest":"res://assets/animations/agent/hit-chest.glb", "Idle_Shield_Break":"res://assets/animations/agent/shield-broken.glb", "Death":"res://assets/animations/agent/death.glb"}
 	for clip_name in sources:
 		var packed = load(sources[clip_name])
 		if not packed is PackedScene: continue
@@ -312,6 +312,22 @@ func ensure_damage_animations(actor: Node3D) -> AnimationPlayer:
 	if ap.has_animation_library("damage"): ap.remove_animation_library("damage")
 	ap.add_animation_library("damage",library)
 	return ap
+
+func play_death_animation(actor: Node3D):
+	if not is_instance_valid(actor): return
+	var ap := ensure_damage_animations(actor)
+	if ap == null: return
+	if ap.has_animation("damage/Death"):
+		ap.stop()
+		ap.play("damage/Death",0.08)
+		var clip: Animation = ap.get_animation("damage/Death")
+		clip.loop_mode = Animation.LOOP_NONE
+		ap.animation_finished.connect(func(_name):
+			if is_instance_valid(actor) and actor.has_meta("is_dead") and actor.get_meta("is_dead"):
+				ap.pause()
+		, CONNECT_ONE_SHOT)
+	else:
+		push_warning("Animação Death não encontrada no esqueleto do personagem")
 
 func play_actor_base_animation(actor: Node3D, state: String):
 	if not is_instance_valid(actor): return
