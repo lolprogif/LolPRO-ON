@@ -17,8 +17,8 @@ var bus_index := -1
 var phase := 0.0
 var pending := {}
 var primed := {}
-const PREBUFFER := 3200
-const MAX_PENDING := 12800
+const PREBUFFER := 4800
+const MAX_PENDING := 32000
 const RATE := 16000
 func _ready():
 	add_to_group("voice_controls")
@@ -134,8 +134,7 @@ func _process(delta):
 		var available := capture.get_frames_available()
 		var frames := capture.get_buffer(available) if available > 0 else PackedVector2Array()
 		var ratio := float(AudioServer.get_mix_rate())/RATE
-		var start := maxi(0,frames.size()-int(AudioServer.get_mix_rate()*0.38))
-		var i := float(start) + phase
+		var i := phase
 		while int(i)<frames.size():
 			var sample := frames[int(i)]
 			var val := int(clampf((sample.x+sample.y)*0.5,-1.0,1.0)*32767)
@@ -162,7 +161,7 @@ func received(result: int, code: int, _headers: PackedStringArray, body: PackedB
 			var player := AudioStreamPlayer.new()
 			var stream := AudioStreamGenerator.new()
 			stream.mix_rate = RATE
-			stream.buffer_length = 0.65
+			stream.buffer_length = 1.0
 			player.stream = stream
 			add_child(player)
 			player.play()
@@ -182,12 +181,10 @@ func pump_audio():
 		var playback := speaker.get_stream_playback() as AudioStreamGeneratorPlayback
 		if playback == null: continue
 		var queue: PackedByteArray = pending.get(id,PackedByteArray())
-		if playback.get_frames_available() >= int(RATE*0.64):
-			primed[id] = false
 		if not primed.get(id,false):
 			if queue.size() < PREBUFFER*2: continue
 			primed[id] = true
-		var count := mini(queue.size()/2,maxi(0,playback.get_frames_available()-int(RATE*0.40)))
+		var count := mini(queue.size()/2,maxi(0,playback.get_frames_available()-int(RATE*0.12)))
 		if count <= 0: continue
 		var frames := PackedVector2Array()
 		frames.resize(count)
