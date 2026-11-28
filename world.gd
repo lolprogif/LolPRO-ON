@@ -28,6 +28,12 @@ var net: Node
 var touch_sensitivity := 50.0
 var touch_dir := Vector2.ZERO
 var touch_run := false
+var crouching := false
+
+func toggle_crouch():
+	if is_instance_valid(net) and net.cloud_active and net.health <= 0: return
+	crouching = not crouching
+
 var touch_jump := false
 var attack_anim_until: int = 0
 var damage_anim_until: int = 0
@@ -520,6 +526,11 @@ func _notification(what: int):
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
 func _unhandled_input(event):
+	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_C:
+		if not get_viewport().gui_get_focus_owner() is LineEdit:
+			toggle_crouch()
+			get_viewport().set_input_as_handled()
+			return
 	if is_instance_valid(net) and net.cloud_active and net.health <= 0: return
 	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_MIDDLE:
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED else Input.MOUSE_MODE_CAPTURED
@@ -638,8 +649,8 @@ func _physics_process(delta):
 			direction = offset.normalized()
 	if not typing and not OS.has_feature("mobile") and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
 		attack()
-	var running: bool = not touch_run # Corrida padrão; botão redondo alterna para caminhada.
-	var speed: float = 5.2 if running else 2.8
+	var running: bool = not touch_run and not crouching # Corrida padrão; botão redondo alterna para caminhada.
+	var speed: float = 2.24 if crouching else (5.2 if running else 2.8)
 	player.velocity.x = move_toward(player.velocity.x,direction.x*speed,delta*30.0)
 	player.velocity.z = move_toward(player.velocity.z,direction.z*speed,delta*28.0)
 	var jump_now := not typing and (Input.is_physical_key_pressed(KEY_SPACE) or touch_jump)
