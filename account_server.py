@@ -237,9 +237,12 @@ class Handler(BaseHTTPRequestHandler):
        elif cmd in kinds:
         gear[cmd]=1-gear[cmd]
         db.execute('INSERT OR REPLACE INTO gear VALUES(?,?,?,?)',(row[0],slot,cmd,gear[cmd]))
-      if me['hp']==0 and now>=me['respawn_at']:
-       me['hp']=me.get('max_hp',100); me['generation']+=1
-      if d.get('generation',0)!=me['generation']: pos=[0,0.1,0]
+      if me['hp']==0:
+       pos=me.get('pos',pos); angle=me.get('angle',angle); map_id=me.get('map_id',map_id); state='Idle'
+       if d.get('revive') in ('local','city') and d.get('generation',0)==me['generation']:
+        me['hp']=me.get('max_hp',100); me['generation']+=1
+        if d.get('revive')=='city': pos=[0,0.1,0]; map_id='valoria'
+      elif d.get('generation',0)!=me['generation']: pos=me.get('pos',pos); map_id=me.get('map_id',map_id)
       if pet[3] and pet[0]<99 and me['hp']>0:
        goal=([20,0,20],[-20,0,20],[-20,0,-20],[20,0,-20])[pet[2]%4]
        if math.hypot(pos[0]-goal[0],pos[2]-goal[2])<3:
@@ -319,6 +322,7 @@ class Handler(BaseHTTPRequestHandler):
       own['class'],own['gender']=profile
       own.update(mana=int(me['mana']),skill_ack=me.get('skill_ack',''),skill_event=me.get('skill_event',''),skill_index=me.get('skill_index',-1),cooldowns=[max(0,cooldowns.get(i,0)-now) for i in range(6)])
       own['max_hp']=me['max_hp']
+      own.update(id=me['id'],pos=pos,map_id=map_id)
       own['pet']=me['pet']
       own['gear']=gear
       own['ranks']=ranks
