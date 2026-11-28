@@ -373,6 +373,14 @@ func animate(state):
 	if Time.get_ticks_msec() < admin_animation_until: return
 	if state == current: return
 	current = state
+	var low: bool = state in ["CrouchIdle","CrouchWalk"]
+	for key in models:
+		var visual = models[key]
+		if visual is Node3D:
+			if not visual.has_meta("standing_scale"): visual.set_meta("standing_scale",visual.scale)
+			var base: Vector3 = visual.get_meta("standing_scale")
+			visual.scale = base * Vector3(1.0,0.78 if low else 1.0,1.0)
+	if low: state = "Walking" if state == "CrouchWalk" else "Idle"
 	if models.has("Avatar"):
 		var actor: Node3D = models["Avatar"]
 		actor.show()
@@ -674,7 +682,7 @@ func _physics_process(delta):
 		player.velocity = Vector3.ZERO
 	if direction.length() > 0.01: player.rotation.y = lerp_angle(player.rotation.y,atan2(direction.x,direction.z),1.0-exp(-12.0*delta))
 	if Time.get_ticks_msec() >= attack_anim_until and Time.get_ticks_msec() >= damage_anim_until:
-		animate("Jumping" if jumping else ("Idle" if direction.length()<0.01 else ("Running" if running else "Walking")))
+		animate("Jumping" if jumping else (("CrouchIdle" if direction.length()<0.01 else "CrouchWalk") if crouching else ("Idle" if direction.length()<0.01 else ("Running" if running else "Walking"))))
 	pivot.position = pivot.position.lerp(player.position + Vector3(0,1.5,0),1.0-exp(-12.0*delta))
 	pivot.rotation = Vector3(pitch,yaw,0)
 	camera.position.z = lerpf(camera.position.z,distance,1.0-exp(-12.0*delta))
