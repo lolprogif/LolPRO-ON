@@ -955,58 +955,78 @@ func refinement_glow(mesh: MeshInstance3D, mat: StandardMaterial3D, rank: int):
 
 # Valoria: procedural oriental-fantasy starter town.
 func create_river_landscape() -> void:
-	var shader := Shader.new()
-	shader.code = """
+	# Área natural construída na faixa marrom ao fundo de Valoria,
+	# mantendo livre o gramado de circulação e as construções da cidade.
+	var water_shader := Shader.new()
+	water_shader.code = """
 shader_type spatial;
 render_mode cull_disabled;
-uniform vec4 water_color : source_color = vec4(0.08,0.43,0.55,1.0);
+uniform vec4 water_color : source_color = vec4(0.035,0.30,0.43,1.0);
 uniform float flow_speed = 1.0;
 void fragment() {
-	vec2 p = UV * vec2(18.0, 28.0);
-	float ripple = sin(p.x + sin(p.y * 0.4 - TIME * flow_speed) * 2.0);
-	float streak = sin(p.y * 2.0 - TIME * flow_speed * 5.0 + ripple);
-	float foam = smoothstep(0.78, 1.0, ripple * streak);
-	ALBEDO = mix(water_color.rgb, vec3(0.82,0.95,0.98), foam * 0.65);
-	ROUGHNESS = 0.24;
-	SPECULAR = 0.5;
+	vec2 p = UV * vec2(30.0, 18.0);
+	float wave_a = sin(p.x * 1.4 + TIME * flow_speed * 1.8 + sin(p.y * 0.5));
+	float wave_b = sin(p.y * 2.2 - TIME * flow_speed * 2.4 + wave_a);
+	float foam = smoothstep(0.72, 0.98, wave_a * wave_b);
+	ALBEDO = mix(water_color.rgb, vec3(0.72,0.91,0.96), foam * 0.48);
+	ROUGHNESS = 0.2;
+	SPECULAR = 0.65;
 }
 """
-	var river_mat := ShaderMaterial.new()
-	river_mat.shader = shader
-	var river := map_box("ValoriaRiver",Vector3(43,0.045,10),Vector3(8,0.08,72),Color("226f88"),false)
-	river.material_override = river_mat
-	var falls_mat := river_mat.duplicate() as ShaderMaterial
-	falls_mat.set_shader_parameter("flow_speed",3.5)
-	falls_mat.set_shader_parameter("water_color",Color("72b9ce"))
-	var falls := map_box("ValoriaWaterfall",Vector3(43,4.0,-26),Vector3(7,8,0.28),Color("72b9ce"),false)
-	falls.material_override = falls_mat
+	var lake_material := ShaderMaterial.new()
+	lake_material.shader = water_shader
+	lake_material.set_shader_parameter("water_color",Color(0.035,0.30,0.43,1.0))
+	lake_material.set_shader_parameter("flow_speed",0.75)
+	var lake := map_box("ValoriaLake",Vector3(0,0.035,-79),Vector3(118,0.07,34),Color("17647b"),false)
+	lake.material_override = lake_material
+	# Canal estreito liga a lagoa à queda d'água, sem avançar sobre a praça.
+	var channel := map_box("ValoriaRiverChannel",Vector3(0,0.04,-48),Vector3(13,0.08,30),Color("17647b"),false)
+	channel.material_override = lake_material
+	# Queda vertical visível na borda norte da lagoa.
+	var fall_material := lake_material.duplicate() as ShaderMaterial
+	fall_material.set_shader_parameter("water_color",Color(0.42,0.76,0.86,1.0))
+	fall_material.set_shader_parameter("flow_speed",3.2)
+	var waterfall := map_box("ValoriaWaterfall",Vector3(0,7.0,-98),Vector3(34,14,0.28),Color("72b9ce"),false)
+	waterfall.material_override = fall_material
+	var splash_material := StandardMaterial3D.new()
+	splash_material.albedo_color = Color(0.72,0.9,0.96,0.78)
+	splash_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	splash_material.emission_enabled = true
+	splash_material.emission = Color(0.18,0.42,0.52)
+	var splash := map_box("WaterfallFoam",Vector3(0,0.16,-96.8),Vector3(38,0.12,2.8),Color.WHITE,false)
+	splash.material_override = splash_material
+	# Margens rochosas irregulares nos dois lados da lagoa e do canal.
 	var rng := RandomNumberGenerator.new()
-	rng.seed = 417
-	for i in range(22):
-		var side: float = -1.0 if i % 2 == 0 else 1.0
-		var rock := MeshInstance3D.new()
-		var shape := SphereMesh.new()
-		shape.radial_segments = 10
-		shape.rings = 5
-		rock.mesh = shape
-		rock.material_override = castle_stone(Color("52605a"))
-		add_child(rock)
-		rock.position = Vector3(43 + side * rng.randf_range(4.2,6.0),0.45,-25.0 + float(i / 2) * 6.5)
-		rock.scale = Vector3(rng.randf_range(1.0,2.6),rng.randf_range(0.7,1.6),rng.randf_range(1.4,3.0))
-	for i in range(7):
+	rng.seed = 281128
+	for side in [-1.0,1.0]:
+		for i in range(18):
+			var rock := MeshInstance3D.new()
+			var rock_mesh := SphereMesh.new()
+			rock_mesh.radial_segments = 10
+			rock_mesh.rings = 6
+			rock.mesh = rock_mesh
+			rock.material_override = castle_stone(Color("59645c"))
+			add_child(rock)
+			rock.position = Vector3(side * rng.randf_range(7.5,59.0),0.35,-94.0 + float(i)*1.85)
+			rock.scale = Vector3(rng.randf_range(1.8,4.0),rng.randf_range(0.8,2.0),rng.randf_range(1.6,3.5))
+	# Paredões laterais atrás da queda, como moldura natural da cachoeira.
+	for side in [-1.0,1.0]:
 		var cliff := MeshInstance3D.new()
-		var shape := SphereMesh.new()
-		shape.radial_segments = 12
-		shape.rings = 6
-		cliff.mesh = shape
-		cliff.material_override = castle_stone(Color("49554e"))
+		var cliff_mesh := SphereMesh.new()
+		cliff_mesh.radial_segments = 12
+		cliff_mesh.rings = 8
+		cliff.mesh = cliff_mesh
+		cliff.material_override = castle_stone(Color("39483f"))
 		add_child(cliff)
-		cliff.position = Vector3(34 + float(i)*3.0,3.5,-29)
-		cliff.scale = Vector3(5,8.5+rng.randf_range(0,2),6)
-	map_box("RiverBridge",Vector3(43,0.35,18),Vector3(12,0.7,3),Color("73543b"))
+		cliff.position = Vector3(side*23.0,6.0,-101.0)
+		cliff.scale = Vector3(13.0,13.0,9.0)
+	# Ponte de pedra sobre o canal, mantendo uma passagem seca.
+	map_box("ValoriaRiverBridge",Vector3(0,0.48,-48),Vector3(18,0.8,3.8),Color("66594a"))
+	map_box("ValoriaBridgeRail",Vector3(-8.2,1.25,-48),Vector3(0.45,1.2,3.8),Color("66594a"),false)
+	map_box("ValoriaBridgeRail",Vector3(8.2,1.25,-48),Vector3(0.45,1.2,3.8),Color("66594a"),false)
 	var sign := Label3D.new()
-	sign.text = "Rio e Cachoeira de Valoria"
-	sign.position = Vector3(35,2,18)
+	sign.text = "Cachoeira de Valoria"
+	sign.position = Vector3(12,2.2,-43)
 	sign.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	add_child(sign)
 
