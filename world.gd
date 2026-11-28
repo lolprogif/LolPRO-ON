@@ -241,6 +241,15 @@ func ensure_brute_motion(state: String) -> bool:
 	return true
 
 # Importa caminhada e golpes GLB para o AnimationPlayer do Agente.
+# Resolve bone names even when an exported GLB changes case or separators.
+func find_compatible_bone(skeleton: Skeleton3D, source_name: String) -> int:
+	var wanted := source_name.to_lower().replace("_","").replace(".","").replace("-","").replace(" ","")
+	for index in range(skeleton.get_bone_count()):
+		var candidate := String(skeleton.get_bone_name(index)).to_lower().replace("_","").replace(".","").replace("-","").replace(" ","")
+		if candidate == wanted:
+			return index
+	return -1
+
 func setup_agent_external_animations():
 	if not models.has("Avatar"): return
 	var actor: Node3D = models["Avatar"]
@@ -281,10 +290,12 @@ func setup_agent_external_animations():
 			if track_type not in [Animation.TYPE_ROTATION_3D, Animation.TYPE_POSITION_3D, Animation.TYPE_SCALE_3D]: continue
 			var path: NodePath = source_clip.track_get_path(track)
 			if path.get_subname_count() < 1: continue
-			var bone_name := String(path.get_subname(path.get_subname_count()-1))
-			if target_skeleton.find_bone(bone_name) < 0: continue
+			var source_bone_name := String(path.get_subname(path.get_subname_count()-1))
+			var target_bone_index := find_compatible_bone(target_skeleton, source_bone_name)
+			if target_bone_index < 0: continue
+			var target_bone_name := String(target_skeleton.get_bone_name(target_bone_index))
 			var new_track := transferred.add_track(track_type)
-			transferred.track_set_path(new_track, NodePath(str(target_root.get_path_to(target_skeleton))+":"+bone_name))
+			transferred.track_set_path(new_track, NodePath(str(target_root.get_path_to(target_skeleton))+":"+target_bone_name))
 			for key in range(source_clip.track_get_key_count(track)):
 				transferred.track_insert_key(new_track, source_clip.track_get_key_time(track,key), source_clip.track_get_key_value(track,key))
 		if transferred.get_track_count() > 0:
@@ -297,6 +308,32 @@ func setup_agent_external_animations():
 		print("Animações externas do Agente integradas: ", imported, "/3")
 	else:
 		push_warning("Nenhuma trilha compatível nas animações GLB do Agente")
+
+
+# Play the uploaded Jab/Cross clips directly, alternating hands on every hit.
+func play_agent_punch(clip_short_name: String) -> bool:
+	if not models.has("Avatar"):
+		return false
+	var actor: Node3D = models["Avatar"]
+	var players := actor.find_children("*", "AnimationPlayer", true, false)
+	if players.is_empty():
+		return false
+	var ap: AnimationPlayer = players[0]
+	var clip_path := "agent_external/" + clip_short_name
+	if not ap.has_animation(clip_path):
+		for candidate in ap.get_animation_list():
+			if String(candidate).get_file().to_lower() == clip_short_name.to_lower():
+				clip_path = String(candidate)
+				break
+	if not ap.has_animation(clip_path):
+		push_warning("Golpe do Agente não foi importado: " + clip_short_name)
+		return false
+	var clip: Animation = ap.get_animation(clip_path)
+	clip.loop_mode = Animation.LOOP_NONE
+	remove_horizontal_motion(ap, clip_path, false)
+	ap.stop()
+	ap.play(clip_path, 0.06)
+	return true
 
 # Retargetiza as reações GLB para os ossos compatíveis do personagem.
 func ensure_damage_animations(actor: Node3D) -> AnimationPlayer:
@@ -330,10 +367,12 @@ func ensure_damage_animations(actor: Node3D) -> AnimationPlayer:
 			if track_type not in [Animation.TYPE_ROTATION_3D, Animation.TYPE_POSITION_3D, Animation.TYPE_SCALE_3D]: continue
 			var path: NodePath = source_clip.track_get_path(track)
 			if path.get_subname_count() < 1: continue
-			var bone_name := String(path.get_subname(path.get_subname_count()-1))
-			if skeleton.find_bone(bone_name) < 0: continue
+			var source_bone_name := String(path.get_subname(path.get_subname_count()-1))
+			var target_bone_index := find_compatible_bone(skeleton, source_bone_name)
+			if target_bone_index < 0: continue
+			var target_bone_name := String(skeleton.get_bone_name(target_bone_index))
 			var new_track := copied.add_track(track_type)
-			copied.track_set_path(new_track, NodePath(str(root.get_path_to(skeleton))+":"+bone_name))
+			copied.track_set_path(new_track, NodePath(str(root.get_path_to(skeleton))+":"+target_bone_name))
 			for key in range(source_clip.track_get_key_count(track)): copied.track_insert_key(new_track,source_clip.track_get_key_time(track,key),source_clip.track_get_key_value(track,key))
 		if copied.get_track_count() > 0: library.add_animation(clip_name,copied)
 		source.free()
@@ -795,7 +834,18 @@ func attack(manual: bool = true):
 	if manual:
 		auto_attack = false
 	attack_cooldown = 0.60
-	if using_brute or using_agent:
+	if using_agent:
+		brute_attack_index += 1
+		var punch_clip := "AgentJab" if brute_attack_index % 2 == 1 else "AgentCross"
+		admin_animation_until = 0
+		current = ""
+		if not play_agent_punch(punch_clip):
+			animate("Attack1" if brute_attack_index % 2 == 1 else "Attack2")
+		else:
+			current = "Attack1" if brute_attack_index % 2 == 1 else "Attack2"
+		admin_animation_until = Time.get_ticks_msec() + 580
+		attack_anim_until = admin_animation_until
+	elif using_brute:
 		brute_attack_index += 1
 		admin_animation_until = 0
 		current = ""
