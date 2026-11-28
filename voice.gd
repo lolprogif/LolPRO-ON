@@ -4,6 +4,7 @@ var mic := AudioStreamPlayer.new()
 var capture := AudioEffectCapture.new()
 var req := HTTPRequest.new()
 var enabled := false
+var awaiting_permission := false
 var listening := true
 var busy := false
 var elapsed := 0.0
@@ -101,27 +102,36 @@ func toggle_mic():
 	if OS.get_name() == "Android":
 		var permission := "android.permission.RECORD_AUDIO"
 		if not OS.get_granted_permissions().has(permission):
-			var granted_now := OS.request_permission(permission)
-			if not granted_now and not OS.get_granted_permissions().has(permission):
-				label_status.text = "Permita o microfone nas configurações do Android e toque novamente"
-				return
+			awaiting_permission = true
+			OS.request_permission(permission)
+			label_status.text = "Aguardando autorização do microfone..."
+			return
+	start_mic()
+
+func start_mic():
+	awaiting_permission = false
 	capture.clear_buffer()
 	phase = 0.0
+	if is_instance_valid(mic):
+		if mic.playing: mic.stop()
+		mic.play()
 	enabled = true
 	refresh_mic_icon()
-	if is_instance_valid(mic) and not mic.playing:
-		mic.play()
 	if is_instance_valid(mic_button):
 		mic_button.text = "Desligar microfone"
 	label_status.text = "Microfone ligado • alcance 20 m"
 func stop_mic():
 	enabled = false
+	awaiting_permission = false
 	refresh_mic_icon()
 	mic.stop()
 	capture.clear_buffer()
 	if is_instance_valid(mic_button): mic_button.text = "Ligar microfone"
 	label_status.text = "Microfone desligado"
 func _process(delta):
+	if awaiting_permission and OS.get_name() == "Android":
+		if OS.get_granted_permissions().has("android.permission.RECORD_AUDIO"):
+			start_mic()
 	if not net.cloud_active:
 		if enabled: stop_mic()
 		return
