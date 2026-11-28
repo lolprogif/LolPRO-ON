@@ -50,6 +50,9 @@ jobs:
           if (-not $model) { throw "GLB ausente no ZIP" }
           Copy-Item $model.FullName assets/The_Secret_Agent.glb -Force
 
+      - name: Extrair pacotes de habilidades
+        run: python tools/extract_spell_packs.py
+
       - name: Importar projeto
         run: '& "$env:GODOT_EXE" --headless --editor --path . --import'
 
