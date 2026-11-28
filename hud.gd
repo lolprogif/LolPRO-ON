@@ -185,7 +185,7 @@ func _ready():
 	var skills_panel := window("Habilidades",Vector2(310,300),true)
 	label(skills_panel,"Poderes do personagem • custo de mana e recarga")
 	var skill_catalog: Array = preload("res://class_skills.gd").skills_for("Secret Agent" if world.using_agent else "Guerreiro")
-	var skill_icons := ["🔥","☄️","❄️","🧊","⚡","🌩️"]
+	var skill_icons := ["✦","☄","❄","◆","⚡","✧"]
 	for i in range(mini(6,skill_catalog.size())):
 		var skill_name := str(skill_catalog[i][0])
 		var skill_index := i
@@ -193,7 +193,6 @@ func _ready():
 		skill_button.custom_minimum_size.y = 34
 		skill_button.tooltip_text = "Ativar poder %s" % skill_name
 		if i < quick_buttons.size():
-			quick_buttons[i].text = skill_icons[i]
 			quick_buttons[i].tooltip_text = "%s — %s" % [str(i+1),skill_name]
 			quick_buttons[i].text = skill_icons[i]
 			quick_buttons[i].add_theme_color_override("font_color",Color(1.0,0.88,0.55))
