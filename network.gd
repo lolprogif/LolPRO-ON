@@ -125,13 +125,17 @@ func remove_remote(id):
 		remotes.erase(id)
 func _process(delta):
 	for r in remotes.values():
-		r.node.position = r.node.position.lerp(r.target, minf(1.0,delta*15.0))
+		var predicted: Vector3 = r.target
+		if cloud_active and r.state in ["Walking","Running"]:
+			var age := clampf(float(Time.get_ticks_msec()-int(r.get("sample_ms",Time.get_ticks_msec())))/1000.0,0.0,0.15)
+			predicted += r.get("remote_velocity",Vector3.ZERO)*age
+		r.node.position = r.node.position.lerp(predicted, 1.0-exp(-10.0*delta))
 		if Time.get_ticks_msec() >= int(r.get("chat_until",0)):
 			var speech: Label3D = r.get("chat_bubble")
 			if is_instance_valid(speech): speech.visible = false
 		r.node.rotation.y = lerp_angle(r.node.rotation.y,r.angle,minf(1.0,delta*15.0))
 	elapsed += delta
-	if elapsed < (0.25 if cloud_active else 0.05): return
+	if elapsed < (0.125 if cloud_active else 0.05): return
 	elapsed = 0.0
 	if cloud_active:
 		if cloud_request.get_http_client_status() == HTTPClient.STATUS_DISCONNECTED:
@@ -177,6 +181,14 @@ func update_remote(id,pos: Vector3,angle: float,state: String,display_name: Stri
 		n.add_child(bubble)
 		remotes[id] = {"node":n,"target":pos,"angle":angle,"state":"","model":null,"chat_seq":"","chat_until":0,"chat_bubble":bubble}
 	var r: Dictionary = remotes[id]
+	var now := Time.get_ticks_msec()
+	var sample_dt := float(now-int(r.get("sample_ms",now)))/1000.0
+	var displacement: Vector3 = pos-r.target
+	if sample_dt > 0.02 and sample_dt < 1.0 and displacement.length() < 4.0 and state in ["Walking","Running"]:
+		r.remote_velocity = (displacement/sample_dt).limit_length(12.0)
+	else:
+		r.remote_velocity = Vector3.ZERO
+	r.sample_ms = now
 	r.target = pos
 	r.angle = angle
 	if not chat_seq.is_empty() and chat_seq != str(r.get("chat_seq","")) and not chat_text.is_empty():
@@ -192,17 +204,21 @@ func update_remote(id,pos: Vector3,angle: float,state: String,display_name: Stri
 		if hp_text.is_valid_int():
 			r.hp = int(hp_text)
 	if r.state == state and r.get("avatar","") == avatar: return
-	if is_instance_valid(r.model): r.model.queue_free()
 	var model_path: String = str({"sura":"res://sura_male_novice.glb","warrior_m":"res://warrior_m_4-1.glb","secret_agent":"res://assets/The_Secret_Agent.glb","erika_archer":"res://assets/erika_archer.fbx","maria":"res://assets/maria.fbx"}.get(avatar,"res://assets/"+state+".fbx"))
-	var packed = load(model_path)
-	if not packed is PackedScene:
-		push_warning("Modelo remoto não importado: "+model_path)
-		return
-	var model := packed.instantiate() as Node3D
-	if model == null: return
+	var model: Node3D = r.model
+	if not is_instance_valid(model) or r.get("model_path","") != model_path:
+		var packed = load(model_path)
+		if not packed is PackedScene:
+			push_warning("Modelo remoto não importado: "+model_path)
+			return
+		var replacement := packed.instantiate() as Node3D
+		if replacement == null: return
+		if is_instance_valid(model): model.queue_free()
+		model = replacement
+		r.node.add_child(model)
+		r.model = model
+		r.model_path = model_path
 	r.avatar = avatar
-	r.node.add_child(model)
-	r.model = model
 	r.state = state
 	var aps = model.find_children("*","AnimationPlayer",true,false)
 	if not aps.is_empty():
