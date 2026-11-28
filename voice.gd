@@ -20,13 +20,21 @@ var bus_index := -1
 var phase := 0.0
 var pending := {}
 var primed := {}
-const PREBUFFER := 1600
-const MAX_PENDING := 32000
 const RATE := 16000
+const PREBUFFER := 1920
+const MAX_PENDING := 6400
+const SEND_INTERVAL := 0.075
+const MAX_SEND_BYTES := 7680
+const PLAY_AHEAD := 2400
+var outgoing_pcm := PackedByteArray()
+var playback_capacity := {}
+var permission_deadline := 0
+var last_toggle_ms := -1000
 func _ready():
 	add_to_group("voice_controls")
 	add_child(req)
-	req.timeout = 5
+	req.timeout = 3
+	req.use_threads = true
 	req.request_completed.connect(received)
 	var hud = net.world.get_children().filter(func(n): return n is CanvasLayer)[0]
 	var panel: VBoxContainer = hud.window("Voz",Vector2(320,310))
@@ -43,7 +51,8 @@ func _ready():
 			for speaker in speakers.values(): speaker.queue_free()
 			speakers.clear()
 			pending.clear()
-			primed.clear())
+			primed.clear()
+			playback_capacity.clear())
 	var slider := HSlider.new()
 	slider.max_value = 1.0
 	slider.step = 0.05
@@ -78,7 +87,7 @@ func _ready():
 	AudioServer.add_bus()
 	bus_index = AudioServer.bus_count-1
 	AudioServer.set_bus_name(bus_index,"VoiceCapture")
-	capture.buffer_length = 1.0
+	capture.buffer_length = 0.5
 	AudioServer.add_bus_effect(bus_index,capture)
 	AudioServer.set_bus_mute(bus_index,false)
 	AudioServer.set_bus_send(bus_index,"Master")
@@ -95,9 +104,11 @@ func refresh_mic_icon():
 	if img.load_svg_from_string(svg) == OK: quick_mic.icon = ImageTexture.create_from_image(img)
 	quick_mic.tooltip_text = "Desligar microfone" if enabled else "Ligar microfone"
 func toggle_mic():
+	var now := Time.get_ticks_msec()
+	if now-last_toggle_ms < 220: return
+	last_toggle_ms = now
 	if awaiting_permission:
-		awaiting_permission = false
-		label_status.text = "Microfone desligado"
+		stop_mic()
 		return
 	if enabled:
 		stop_mic()
@@ -109,13 +120,18 @@ func toggle_mic():
 		var permission := "android.permission.RECORD_AUDIO"
 		if not OS.get_granted_permissions().has(permission):
 			awaiting_permission = true
+			permission_deadline = Time.get_ticks_msec()+45000
 			OS.request_permission(permission)
 			label_status.text = "Aguardando autorização do microfone..."
 			return
 	start_mic()
 
 func start_mic():
+	if not net.cloud_active:
+		stop_mic()
+		return
 	awaiting_permission = false
+	outgoing_pcm.clear()
 	capture.clear_buffer()
 	phase = 0.0
 	if is_instance_valid(mic):
@@ -132,39 +148,57 @@ func stop_mic():
 	awaiting_permission = false
 	refresh_mic_icon()
 	mic.stop()
+	outgoing_pcm.clear()
+	phase = 0.0
 	capture.clear_buffer()
+	if busy:
+		req.cancel_request()
+		busy = false
 	if is_instance_valid(mic_button): mic_button.text = "Ligar microfone"
 	label_status.text = "Microfone desligado"
 func _process(delta):
 	input_peak = move_toward(input_peak,0.0,delta*1.5)
+	if not net.cloud_active:
+		if enabled or awaiting_permission: stop_mic()
+		return
 	if awaiting_permission and OS.get_name() == "Android":
 		if OS.get_granted_permissions().has("android.permission.RECORD_AUDIO"):
 			start_mic()
-	if not net.cloud_active:
-		if enabled: stop_mic()
-		return
+		elif Time.get_ticks_msec() >= permission_deadline:
+			awaiting_permission = false
+			label_status.text = "Microfone sem autorização"
 	if listening: pump_audio()
+	if enabled: collect_microphone()
 	if not enabled and not listening: return
 	elapsed += delta
-	if elapsed < 0.11 or busy: return
+	if elapsed < SEND_INTERVAL or busy: return
 	elapsed = 0.0
-	var bytes := PackedByteArray()
-	if enabled:
-		var available := capture.get_frames_available()
-		var frames := capture.get_buffer(available) if available > 0 else PackedVector2Array()
-		var ratio := float(AudioServer.get_mix_rate())/RATE
-		var i := phase
-		while int(i)<frames.size():
-			var sample := frames[int(i)]
-			var mono: float = (sample.x+sample.y)*0.5
-			input_peak = maxf(input_peak,absf(mono))
-			var val := int(clampf(mono,-1.0,1.0)*32767)
-			bytes.append(val & 255)
-			bytes.append((val >> 8) & 255)
-			i += ratio
-		phase = maxf(0.0,i-frames.size())
+	# Keep packets within the existing server limit even after a long request.
+	var bytes := outgoing_pcm.slice(0,mini(outgoing_pcm.size(),MAX_SEND_BYTES)) if enabled else PackedByteArray()
 	var payload := {"token":net.cloud_token,"audio":Marshalls.raw_to_base64(bytes) if not bytes.is_empty() else ""}
 	busy = req.request(net.cloud_url+"/voice",["Content-Type: application/json"],HTTPClient.METHOD_POST,JSON.stringify(payload)) == OK
+	if busy and not bytes.is_empty():
+		outgoing_pcm = outgoing_pcm.slice(bytes.size())
+
+func collect_microphone():
+	var available := capture.get_frames_available()
+	if available <= 0: return
+	var frames := capture.get_buffer(available)
+	var ratio := float(AudioServer.get_mix_rate())/RATE
+	var i := phase
+	while int(i)<frames.size():
+		var sample := frames[int(i)]
+		var mono: float = (sample.x+sample.y)*0.5
+		input_peak = maxf(input_peak,absf(mono))
+		var val := int(clampf(mono,-1.0,1.0)*32767)
+		outgoing_pcm.append(val & 255)
+		outgoing_pcm.append((val >> 8) & 255)
+		i += ratio
+	phase = maxf(0.0,i-frames.size())
+	# Drop old audio, not new speech, if the connection stalls.
+	if outgoing_pcm.size() > MAX_SEND_BYTES:
+		outgoing_pcm = outgoing_pcm.slice(outgoing_pcm.size()-MAX_SEND_BYTES)
+
 func received(result: int, code: int, _headers: PackedStringArray, body: PackedByteArray):
 	busy = false
 	if not net.cloud_active: return
@@ -183,14 +217,17 @@ func received(result: int, code: int, _headers: PackedStringArray, body: PackedB
 			var player := AudioStreamPlayer.new()
 			var stream := AudioStreamGenerator.new()
 			stream.mix_rate = RATE
-			stream.buffer_length = 1.0
+			stream.buffer_length = 0.32
 			player.stream = stream
 			add_child(player)
 			player.play()
 			speakers[id] = player
+			var playback := player.get_stream_playback() as AudioStreamGeneratorPlayback
+			if playback != null: playback_capacity[id] = playback.get_frames_available()
 		var speaker: AudioStreamPlayer = speakers[id]
 		speaker.volume_db = linear_to_db(maxf(volume,0.0001))
 		var raw := Marshalls.base64_to_raw(str(packet.get("audio","")))
+		if raw.is_empty() or raw.size()%2 != 0: continue
 		var queue: PackedByteArray = pending.get(id,PackedByteArray())
 		queue.append_array(raw)
 		if queue.size() > MAX_PENDING*2:
@@ -203,10 +240,17 @@ func pump_audio():
 		var playback := speaker.get_stream_playback() as AudioStreamGeneratorPlayback
 		if playback == null: continue
 		var queue: PackedByteArray = pending.get(id,PackedByteArray())
+		var available := playback.get_frames_available()
+		var capacity := int(playback_capacity.get(id,available))
+		if capacity <= 0:
+			capacity = available
+			playback_capacity[id] = capacity
+		var buffered := maxi(0,capacity-available)
+		if buffered == 0 and queue.is_empty(): primed[id] = false
 		if not primed.get(id,false):
 			if queue.size() < PREBUFFER*2: continue
 			primed[id] = true
-		var count := mini(queue.size()/2,maxi(0,playback.get_frames_available()-int(RATE*0.12)))
+		var count := mini(int(queue.size()/2.0),mini(available,maxi(0,PLAY_AHEAD-buffered)))
 		if count <= 0: continue
 		var frames := PackedVector2Array()
 		frames.resize(count)

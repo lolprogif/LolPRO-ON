@@ -162,7 +162,7 @@ class Handler(BaseHTTPRequestHandler):
       # username:slot. Use the same key here or the sender is never found.
       me=players.get(uid)
       if not me or now-me['seen']>15: return self.reply({'ok':True,'packets':[]})
-      if now-voice_last.get(uid,-100)<0.04: return self.reply({'ok':True,'packets':[]})
+      if not raw and now-voice_last.get(uid,-100)<0.025: return self.reply({'ok':True,'packets':[]})
       voice_last[uid]=now
       if raw:
        for key,target in players.items():
@@ -171,8 +171,8 @@ class Handler(BaseHTTPRequestHandler):
         if me.get('map_id','valoria')==target.get('map_id','valoria') and math.dist(me['pos'],target['pos'])<=20:
          q=voice_queues.setdefault(key,[])
          q.append({'id':uid,'name':me['name'],'audio':audio,'time':now})
-         del q[:-24]
-      packets=[{k:v for k,v in item.items() if k!='time'} for item in voice_queues.pop(uid,[]) if now-item['time']<1.5]
+         del q[:-8]
+      packets=[{k:v for k,v in item.items() if k!='time'} for item in voice_queues.pop(uid,[]) if now-item['time']<0.65]
      return self.reply({'ok':True,'packets':packets})
     elif self.path=='/world':
      row=db.execute('SELECT accounts.username, accounts.character FROM sessions JOIN accounts ON sessions.username=accounts.username WHERE token=? AND expires>?',(str(d.get('token','')),int(time.time()))).fetchone()
