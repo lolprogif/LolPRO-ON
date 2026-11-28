@@ -255,24 +255,42 @@ func normalize_bone_label(value: String) -> String:
 func find_compatible_bone(skeleton: Skeleton3D, source_name: String) -> int:
 	var wanted := normalize_bone_label(source_name)
 	for index in range(skeleton.get_bone_count()):
-		var candidate := normalize_bone_label(String(skeleton.get_bone_name(index)))
-		if candidate == wanted:
+		if normalize_bone_label(String(skeleton.get_bone_name(index))) == wanted:
 			return index
-	# Accept equivalent exporter labels such as upperarm_l / leftupperarm.
+	# Unreal/65-bone source rig -> Mixamo and common humanoid target names.
 	var aliases := {
-		"leftupperarm":["upperarml","leftarm","arml"],
-		"rightupperarm":["upperarmr","rightarm","armr"],
-		"leftlowerarm":["forearml","leftforearm","lowerarml"],
-		"rightlowerarm":["forearmr","rightforearm","lowerarmr"],
-		"lefthand":["handl","lefthand"],
-		"righthand":["handr","righthand"]
+		"root":["root","armature"],
+		"pelvis":["hips","pelvis"],
+		"spine01":["spine","spine1"],
+		"spine02":["spine1","spine2"],
+		"spine03":["spine2","spine3","chest"],
+		"neck01":["neck"],
+		"head":["head"],
+		"claviclel":["leftshoulder","shoulderl","claviclel"],
+		"clavicl er":["leftshoulder","shoulderl"],
+		"upperarml":["leftarm","upperarml","leftupperarm"],
+		"lowerarml":["leftforearm","forearml","leftlowerarm"],
+		"handl":["lefthand","handl"],
+		"clavicler":["rightshoulder","shoulderr","clavicler"],
+		"upperarmr":["rightarm","upperarmr","rightupperarm"],
+		"lowerarmr":["rightforearm","forearmr","rightlowerarm"],
+		"handr":["righthand","handr"],
+		"thighl":["leftupleg","thighl","leftthigh"],
+		"calfl":["leftleg","calfl","leftlowerleg"],
+		"footl":["leftfoot","footl"],
+		"balll":["lefttoebase","lefttoe","balll"],
+		"thighr":["rightupleg","thighr","rightthigh"],
+		"calfr":["rightleg","calfr","rightlowerleg"],
+		"footr":["rightfoot","footr"],
+		"ballr":["righttoebase","righttoe","ballr"]
 	}
-	for role in aliases:
-		if wanted == role or wanted in aliases[role]:
-			for index in range(skeleton.get_bone_count()):
-				var candidate := normalize_bone_label(String(skeleton.get_bone_name(index)))
-				if candidate == role or candidate in aliases[role]:
-					return index
+	# Match source labels on the left and target labels on the right.
+	var candidates: Array = aliases.get(wanted, [])
+	for candidate_name in candidates:
+		var candidate_normalized := normalize_bone_label(String(candidate_name))
+		for index in range(skeleton.get_bone_count()):
+			if normalize_bone_label(String(skeleton.get_bone_name(index))) == candidate_normalized:
+				return index
 	return -1
 
 func setup_agent_external_animations():
