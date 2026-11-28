@@ -122,6 +122,7 @@ func leave():
 	status.text = "Offline"
 func remove_remote(id):
 	if remotes.has(id):
+		remotes[id].node.hide()
 		remotes[id].node.queue_free()
 		remotes.erase(id)
 func _process(delta):
@@ -301,6 +302,7 @@ func cloud_done(result: int, code: int, _headers: PackedStringArray, body: Packe
 	var seen := {}
 	for item in data.get("players",[]):
 		var id := str(item["id"])
+		if id.is_empty() or id == str(own.get("id","")) or seen.has(id): continue
 		var p: Array = item["pos"]
 		seen[id] = true
 		update_remote(id,Vector3(float(p[0]),float(p[1]),float(p[2])),float(item["angle"]),str(item["state"]),str(item["name"])+" • "+str(item.get("hp",100))+" HP",str(item.get("avatar","whiteclown")),str(item.get("chat_text","")),str(item.get("chat_seq","")))
