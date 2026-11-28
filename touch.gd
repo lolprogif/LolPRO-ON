@@ -1,6 +1,8 @@
 extends Control
 var world: Node3D
 var fingers := {}
+var zoom_touches := {}
+var pinch_span := 0.0
 var defaults := {"move":Vector2(0.15,0.78),"jump":Vector2(0.92,0.78),"attack":Vector2(0.78,0.78),"run":Vector2(0.78,0.56),"mic":Vector2(0.08,0.43)}
 var positions := {}
 var radii := {}
@@ -94,6 +96,8 @@ func center(key: String) -> Vector2:
 	var r := float(radii[key])
 	return (positions[key]*v).clamp(Vector2(r,r),Vector2(maxf(r,v.x-r),maxf(r,v.y-r)))
 func edit_layout():
+	zoom_touches.clear()
+	pinch_span = 0.0
 	fingers.clear()
 	world.touch_dir = Vector2.ZERO
 	world.touch_jump = false
@@ -120,6 +124,10 @@ func finish_edit():
 	fingers.clear()
 	toolbar.hide()
 func _input(event):
+	if OS.get_name() == "Android" and not editing:
+		if handle_pinch(event):
+			get_viewport().set_input_as_handled()
+			return
 	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
 		if event.pressed:
 			if editing and toolbar.get_global_rect().has_point(event.position):
@@ -199,6 +207,35 @@ func _input(event):
 		elif not editing and event.position.x > get_viewport_rect().size.x*0.5 and event.position.y < get_viewport_rect().size.y*0.6:
 			world.yaw -= event.relative.x*0.003*world.touch_sensitivity/50.0
 			world.pitch = clampf(world.pitch-event.relative.y*0.003*world.touch_sensitivity/50.0,-1.2,0.15)
+func handle_pinch(event: InputEvent) -> bool:
+	if event is InputEventScreenTouch:
+		if not event.pressed:
+			var was_pinching := zoom_touches.size() >= 2 and zoom_touches.has(event.index)
+			zoom_touches.erase(event.index)
+			pinch_span = 0.0
+			return was_pinching
+		var hovered := get_viewport().gui_get_hovered_control()
+		if is_instance_valid(hovered) and hovered.mouse_filter != Control.MOUSE_FILTER_IGNORE:
+			return false
+		for key in defaults:
+			if event.position.distance_to(center(key)) <= float(radii[key]):
+				return false
+		zoom_touches[event.index] = event.position
+		if zoom_touches.size() == 2:
+			var points := zoom_touches.values()
+			pinch_span = points[0].distance_to(points[1])
+			return true
+	elif event is InputEventScreenDrag and zoom_touches.has(event.index):
+		zoom_touches[event.index] = event.position
+		if zoom_touches.size() >= 2:
+			var points := zoom_touches.values()
+			var span: float = points[0].distance_to(points[1])
+			if pinch_span > 8.0 and span > 8.0:
+				world.distance = clampf(world.distance * pinch_span / span,2.0,12.0)
+			pinch_span = span
+			return true
+	return false
+
 func _process(_delta):
 	queue_redraw()
 func _draw():
