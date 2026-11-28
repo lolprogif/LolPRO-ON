@@ -431,13 +431,15 @@ func request_revive(choice: String):
 		elapsed = 1.0
 
 func set_death_pose(actor: Node3D, dead: bool):
-	for child in actor.get_children():
-		if not child is Node3D or child is Label3D or child is CollisionShape3D: continue
-		var model := child as Node3D
-		if dead and not model.has_meta("death_rotation"):
-			model.set_meta("death_rotation",model.rotation)
-			var tween := create_tween()
-			tween.tween_property(model,"rotation:z",model.rotation.z + PI/2.0,0.35)
-		elif not dead and model.has_meta("death_rotation"):
-			model.rotation = model.get_meta("death_rotation")
-			model.remove_meta("death_rotation")
+	if not is_instance_valid(actor): return
+	if dead:
+		if actor.has_meta("is_dead") and actor.get_meta("is_dead"): return
+		actor.set_meta("is_dead",true)
+		world.play_death_animation(actor)
+	else:
+		actor.set_meta("is_dead",false)
+		var aps := actor.find_children("*","AnimationPlayer",true,false)
+		if not aps.is_empty():
+			var ap: AnimationPlayer = aps[0]
+			ap.stop()
+			world.play_actor_base_animation(actor,"Idle")
