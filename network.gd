@@ -127,9 +127,10 @@ func _process(delta):
 	for r in remotes.values():
 		var predicted: Vector3 = r.target
 		if cloud_active and r.state in ["Walking","Running"]:
-			var age := clampf(float(Time.get_ticks_msec()-int(r.get("sample_ms",Time.get_ticks_msec())))/1000.0,0.0,0.15)
+			var age := clampf(float(Time.get_ticks_msec()-int(r.get("sample_ms",Time.get_ticks_msec())))/1000.0,0.0,0.22)
 			predicted += r.get("remote_velocity",Vector3.ZERO)*age
-		r.node.position = r.node.position.lerp(predicted, 1.0-exp(-10.0*delta))
+		var smoothing := 8.0 if cloud_active else 10.0
+		r.node.position = r.node.position.lerp(predicted, 1.0-exp(-smoothing*delta))
 		if Time.get_ticks_msec() >= int(r.get("chat_until",0)):
 			var speech: Label3D = r.get("chat_bubble")
 			if is_instance_valid(speech): speech.visible = false
@@ -185,7 +186,9 @@ func update_remote(id,pos: Vector3,angle: float,state: String,display_name: Stri
 	var sample_dt := float(now-int(r.get("sample_ms",now)))/1000.0
 	var displacement: Vector3 = pos-r.target
 	if sample_dt > 0.02 and sample_dt < 1.0 and displacement.length() < 4.0 and state in ["Walking","Running"]:
-		r.remote_velocity = (displacement/sample_dt).limit_length(12.0)
+		var measured := (displacement/sample_dt).limit_length(12.0)
+		var previous: Vector3 = r.get("remote_velocity",Vector3.ZERO)
+		r.remote_velocity = previous.lerp(measured,0.65) if r.state in ["Walking","Running"] else measured
 	else:
 		r.remote_velocity = Vector3.ZERO
 	r.sample_ms = now
