@@ -214,7 +214,7 @@ func _lightning_strike(at: Vector3) -> void:
 
 func _play_pack_audio(index: int, origin: Vector3) -> void:
 	# Optional pack audio is loaded by the build's extraction/import step.
-	var key := NAMES[index].to_lower().replace(" ","_")
+	var key: String = str(NAMES[index]).to_lower().replace(" ","_")
 	var path := _find_asset(key,[".ogg",".wav",".mp3"])
 	if path.is_empty():
 		return
