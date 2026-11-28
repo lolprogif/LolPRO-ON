@@ -451,11 +451,15 @@ func _physics_process(delta):
 		auto_attack = false
 	elif auto_attack and is_instance_valid(combat_target):
 		if not target_is_alive(combat_target):
+			# Para imediatamente o auto-ataque quando o alvo morre/desaparece.
 			auto_attack = false
 			combat_target = null
 			selected_remote_id = ""
 			target_marker.visible = false
 			click_moving = false
+			attack_anim_until = 0
+			admin_animation_until = 0
+			animate("Idle")
 		else:
 			click_destination = combat_target.global_position
 			var attack_offset := click_destination-player.global_position
@@ -547,18 +551,26 @@ func acquire_nearby_target(max_distance: float = 7.0) -> Node3D:
 	return best
 
 func target_is_alive(target: Node3D) -> bool:
-	if not is_instance_valid(target):
+	if not is_instance_valid(target) or not target.is_inside_tree():
 		return false
-	if target.is_in_group("attackable") and target.get("health") != null:
-		return int(target.get("health")) > 0
+	# A criatura de teste sai do grupo "attackable" ao morrer, mas o Node
+	# continua vivo durante a animação/temporizador de renascimento. Ainda
+	# assim, HP zero deve ser tratado como alvo derrotado.
+	var hp = target.get("health")
+	if hp != null:
+		return int(hp) > 0 and target.is_in_group("attackable")
 	if is_instance_valid(net):
 		for entry in net.remotes.values():
 			if entry.get("node") == target:
 				return int(entry.get("hp",100)) > 0
-	return true
+	return target.is_in_group("attackable")
 
 func attack():
 	if is_instance_valid(net) and net.cloud_active and net.health <= 0: return
+	if not target_is_alive(combat_target):
+		auto_attack = false
+		combat_target = null
+		return
 	if attack_cooldown > 0.0 or get_viewport().gui_get_focus_owner() is LineEdit:
 		return
 	if is_instance_valid(net) and net.cloud_active and net.health <= 0:
@@ -603,7 +615,8 @@ func attack():
 		combat_target.take_damage(30)
 
 func attack_effect(actor: Node3D):
-	punch_pose(actor)
+	# Não sobrepor os clipes FBX de espada com a pose procedural de soco:
+	# isso deformava os braços e deixava o golpe visualmente ruim.
 	var effect := MeshInstance3D.new()
 	var slash := BoxMesh.new()
 	slash.size = Vector3(1.6,0.07,0.15)
