@@ -18,6 +18,7 @@ var item_seq := ""
 var item_action := ""
 var generation := 0
 var health := 100
+var last_local_health := -1
 var revive_choice := ""
 var death_panel: PanelContainer
 var remote_attacks := {}
@@ -233,7 +234,11 @@ func update_remote(id,pos: Vector3,angle: float,state: String,display_name: Stri
 		r.name = display_name.split(" • ")[0]
 		var hp_text := display_name.get_slice(" • ",1).replace(" HP","")
 		if hp_text.is_valid_int():
-			r.hp = int(hp_text)
+			var new_hp := int(hp_text)
+			var old_hp := int(r.get("hp",new_hp))
+			if old_hp > new_hp and new_hp > 0 and is_instance_valid(r.get("model")):
+				world.play_damage_reaction(r.model,"Hit_Chest",state)
+			r.hp = new_hp
 	if r.state == state and r.get("avatar","") == avatar: return
 	var model_path: String = str({"sura":"res://sura_male_novice.glb","warrior_m":"res://warrior_m_4-1.glb","secret_agent":"res://assets/The_Secret_Agent.glb","erika_archer":"res://assets/erika_archer.fbx","maria":"res://assets/maria.fbx"}.get(avatar,"res://assets/"+("Idle" if state == "Jumping" else state)+".fbx"))
 	if state == "Jumping" and r.get("avatar","") == avatar and is_instance_valid(r.model):
@@ -298,7 +303,11 @@ func cloud_done(result: int, code: int, _headers: PackedStringArray, body: Packe
 		return
 	var own: Dictionary = data.get("self",{})
 	if not own.is_empty():
-		health = int(own.get("hp",100))
+		var new_health := int(own.get("hp",100))
+		if last_local_health >= 0 and new_health < last_local_health and new_health > 0:
+			world.play_damage_reaction(world.player,"Hit_Chest",world.current)
+		last_local_health = new_health
+		health = new_health
 		death_panel.visible = health <= 0
 		if health <= 0:
 			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
