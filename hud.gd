@@ -100,10 +100,7 @@ func _ready():
 	theme_rpg.set_stylebox("panel","PanelContainer",merlis_box("res://board/board_base.png"))
 	theme_rpg.set_stylebox("panel","Panel",merlis_box("res://inventory/slot_base.png"))
 
-	# Compact character identity at the top-left; combat status lives in the bottom HUD.
-	var identity := panel_at(Vector2(12,12),Vector2(190,38))
-	level_label = label(identity,"◆ AVENTUREIRO  |  Nv. 1")
-	level_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	# O nome/nível não ocupa mais o canto superior esquerdo; os dados continuam no painel de personagem.
 
 	# Circular minimap with compass/grid and live player coordinates.
 	var map_widget := MiniMapWidget.new()
@@ -232,6 +229,11 @@ func _ready():
 	update_shortcut.offset_top = 254
 	update_shortcut.offset_bottom = 286
 	update_shortcut.add_theme_font_size_override("font_size",11)
+	update_shortcut.custom_minimum_size = Vector2(112,34)
+	update_shortcut.focus_mode = Control.FOCUS_NONE
+	update_shortcut.mouse_filter = Control.MOUSE_FILTER_STOP
+	update_shortcut.z_index = 100
+	update_shortcut.visible = true
 
 	var attack_button := Button.new()
 	attack_button.text = "⚔ ATACAR" if OS.has_feature("mobile") else "⚔ ATACAR"
@@ -704,7 +706,8 @@ func item_action(cmd: String):
 		if cmd == "armor": armor = 1-armor
 		refresh()
 func refresh():
-	level_label.text = "◆ AVENTUREIRO | Nv. %d" % level
+	if is_instance_valid(level_label):
+		level_label.text = "◆ AVENTUREIRO | Nv. %d" % level
 	var target_xp := 100 + (level-1)*50
 	stats_label.text = "Nível %d • EXP %d / %d" % [level,xp,target_xp]
 	xp_bar.max_value = target_xp
