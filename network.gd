@@ -158,7 +158,7 @@ func remove_remote(id):
 func _process(delta):
 	for r in remotes.values():
 		var predicted: Vector3 = r.target
-		if cloud_active and r.state in ["Walking","Running","Jumping"]:
+		if cloud_active and r.state in ["Walking","Running","Jumping","CrouchWalk"]:
 			var age := clampf(float(Time.get_ticks_msec()-int(r.get("sample_ms",Time.get_ticks_msec())))/1000.0,0.0,0.24)
 			predicted += r.get("remote_velocity",Vector3.ZERO)*age
 		var smoothing := 13.0 if cloud_active else 11.0
@@ -199,7 +199,7 @@ func submit(pos: Vector3, angle: float, state: String):
 func broadcast(id: int,pos: Vector3,angle: float,state: String):
 	if id != multiplayer.get_unique_id(): update_remote(id,pos,angle,state)
 func update_remote(id,pos: Vector3,angle: float,state: String,display_name: String = "", avatar: String = "whiteclown", chat_text: String = "", chat_seq: String = ""):
-	if not state in ["Idle","Walking","Running","Jumping"]: return
+	if not state in ["Idle","Walking","Running","Jumping","CrouchIdle","CrouchWalk"]: return
 	if not remotes.has(id):
 		var n := Node3D.new()
 		world.add_child(n)
@@ -222,10 +222,10 @@ func update_remote(id,pos: Vector3,angle: float,state: String,display_name: Stri
 	var now := Time.get_ticks_msec()
 	var sample_dt := float(now-int(r.get("sample_ms",now)))/1000.0
 	var displacement: Vector3 = pos-r.target
-	if sample_dt > 0.02 and sample_dt < 1.0 and displacement.length() < 4.0 and state in ["Walking","Running","Jumping"]:
+	if sample_dt > 0.02 and sample_dt < 1.0 and displacement.length() < 4.0 and state in ["Walking","Running","Jumping","CrouchWalk"]:
 		var measured := (displacement/sample_dt).limit_length(12.0)
 		var previous: Vector3 = r.get("remote_velocity",Vector3.ZERO)
-		r.remote_velocity = previous.lerp(measured,0.55) if r.state in ["Walking","Running","Jumping"] else measured
+		r.remote_velocity = previous.lerp(measured,0.55) if r.state in ["Walking","Running","Jumping","CrouchWalk"] else measured
 	else:
 		r.remote_velocity = Vector3.ZERO
 	r.sample_ms = now
@@ -248,7 +248,8 @@ func update_remote(id,pos: Vector3,angle: float,state: String,display_name: Stri
 				world.play_damage_reaction(r.model,"Hit_Chest",state)
 			r.hp = new_hp
 	if r.state == state and r.get("avatar","") == avatar: return
-	var model_path: String = str({"sura":"res://sura_male_novice.glb","warrior_m":"res://warrior_m_4-1.glb","secret_agent":"res://assets/The_Secret_Agent.glb","erika_archer":"res://assets/erika_archer.fbx","maria":"res://assets/maria.fbx"}.get(avatar,"res://assets/"+("Idle" if state == "Jumping" else state)+".fbx"))
+	var motion: String = "Idle" if state == "CrouchIdle" else ("Walking" if state == "CrouchWalk" else state)
+	var model_path: String = str({"sura":"res://sura_male_novice.glb","warrior_m":"res://warrior_m_4-1.glb","secret_agent":"res://assets/The_Secret_Agent.glb","erika_archer":"res://assets/erika_archer.fbx","maria":"res://assets/maria.fbx"}.get(avatar,"res://assets/"+("Idle" if motion == "Jumping" else motion)+".fbx"))
 	if state == "Jumping" and r.get("avatar","") == avatar and is_instance_valid(r.model):
 		model_path = str(r.get("model_path",model_path))
 	var model: Node3D = r.model
@@ -268,10 +269,13 @@ func update_remote(id,pos: Vector3,angle: float,state: String,display_name: Stri
 		r.model_path = model_path
 	r.avatar = avatar
 	r.state = state
+	if not model.has_meta("standing_scale"): model.set_meta("standing_scale",model.scale)
+	var base: Vector3 = model.get_meta("standing_scale")
+	model.scale = base * Vector3(1.0,0.78 if state in ["CrouchIdle","CrouchWalk"] else 1.0,1.0)
 	var aps = model.find_children("*","AnimationPlayer",true,false)
 	if not aps.is_empty():
 		var ap: AnimationPlayer = aps[0]
-		var wanted := {"Idle":["idle loop","idle","standing","stand","wait"],"Walking":["walk loop","walking","walk"],"Running":["run loop","running","run"],"Jumping":["jump","jumping","jump loop"]}.get(state,["idle loop","idle"])
+		var wanted := {"Idle":["idle loop","idle","standing","stand","wait"],"Walking":["walk loop","walking","walk"],"Running":["run loop","running","run"],"Jumping":["jump","jumping","jump loop"]}.get(motion,["idle loop","idle"])
 		var chosen := ""
 		for candidate in wanted:
 			for clip in ap.get_animation_list():
