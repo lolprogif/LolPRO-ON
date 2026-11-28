@@ -344,7 +344,7 @@ func play_damage_reaction(actor: Node3D, clip_name: String = "Hit_Chest", restor
 	if not is_instance_valid(actor): return
 	var ap := ensure_damage_animations(actor)
 	if ap == null or not ap.has_animation("damage/"+clip_name): return
-	var local_actor := actor == player or actor == models.get("Avatar")
+	var local_actor: bool = (actor == player) or (actor == models.get("Avatar"))
 	if local_actor: damage_anim_until = Time.get_ticks_msec()+900
 	ap.stop()
 	ap.play("damage/"+clip_name,0.08)
