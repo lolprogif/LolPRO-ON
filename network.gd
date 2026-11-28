@@ -16,6 +16,8 @@ var item_seq := ""
 var item_action := ""
 var generation := 0
 var health := 100
+var revive_choice := ""
+var death_panel: PanelContainer
 var remote_attacks := {}
 var skill_seq := ""
 var skill_index := -1
@@ -59,6 +61,21 @@ func _ready():
 	mana_label = Label.new()
 	layer.add_child(mana_label)
 	mana_label.hide()
+	death_panel = PanelContainer.new()
+	layer.add_child(death_panel)
+	death_panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+	death_panel.position = get_viewport().get_visible_rect().size * 0.5 - Vector2(130,70)
+	var death_box := VBoxContainer.new()
+	death_panel.add_child(death_box)
+	var death_title := Label.new()
+	death_title.text = "Você morreu!"
+	death_box.add_child(death_title)
+	for choice in ["local","city"]:
+		var revive_button := Button.new()
+		revive_button.text = "Reviver no local" if choice == "local" else "Reviver na cidade"
+		death_box.add_child(revive_button)
+		revive_button.pressed.connect(request_revive.bind(choice))
+	death_panel.hide()
 	for i in range(6):
 		var skill_button: Button = hud.quick_buttons[i]
 		skill_buttons.append(skill_button)
@@ -143,7 +160,7 @@ func _process(delta):
 		if cloud_request.get_http_client_status() == HTTPClient.STATUS_DISCONNECTED:
 			elapsed = 0.0
 			var p: Vector3 = world.player.position
-			var payload := {"token":cloud_token,"map_id":world.current_map,"pos":[p.x,p.y,p.z],"angle":world.player.rotation.y,"state":world.current,"attack":attack_seq,"target_id":attack_target_id,"free_combat":world.free_combat,"potion":potion_seq,"generation":generation,"item":item_seq,"item_action":item_action,"skill_seq":skill_seq,"skill_index":skill_index,"chat":outgoing_chat,"chat_seq":outgoing_chat_seq}
+			var payload := {"token":cloud_token,"revive":revive_choice,"map_id":world.current_map,"pos":[p.x,p.y,p.z],"angle":world.player.rotation.y,"state":world.current,"attack":attack_seq,"target_id":attack_target_id,"free_combat":world.free_combat,"potion":potion_seq,"generation":generation,"item":item_seq,"item_action":item_action,"skill_seq":skill_seq,"skill_index":skill_index,"chat":outgoing_chat,"chat_seq":outgoing_chat_seq}
 			var err := cloud_request.request(cloud_url+"/world",["Content-Type: application/json"],HTTPClient.METHOD_POST,JSON.stringify(payload))
 			if err != OK: status.text = "Falha na conexão online"
 		return
@@ -274,6 +291,14 @@ func cloud_done(result: int, code: int, _headers: PackedStringArray, body: Packe
 	var own: Dictionary = data.get("self",{})
 	if not own.is_empty():
 		health = int(own.get("hp",100))
+		death_panel.visible = health <= 0
+		if health > 0: revive_choice = ""
+		if health <= 0:
+			world.touch_dir = Vector2.ZERO
+			world.touch_jump = false
+			world.click_moving = false
+			world.auto_attack = false
+			world.player.velocity = Vector3.ZERO
 		skill_level = int(own.get("level",1))
 		skill_class = str(own.get("class","Guerreiro"))
 		skill_mana = int(own.get("mana",100))
@@ -297,7 +322,8 @@ func cloud_done(result: int, code: int, _headers: PackedStringArray, body: Packe
 		var next_generation := int(own.get("generation",0))
 		if next_generation != generation:
 			generation = next_generation
-			world.player.position = Vector3(0,0.1,0)
+			var spawn: Array = own.get("pos",[0,0.1,0])
+			world.player.position = Vector3(float(spawn[0]),float(spawn[1]),float(spawn[2]))
 			world.player.velocity = Vector3.ZERO
 	var seen := {}
 	for item in data.get("players",[]):
@@ -386,3 +412,8 @@ func show_remote_pet(actor: Node3D, data: Dictionary):
 		preload("res://bone_pet.gd").attach(pet)
 	pet.show()
 	pet.scale = Vector3.ONE * (1.0+float(int(data.get("level",1))-1)/100.0)
+
+func request_revive(choice: String):
+	if cloud_active and health <= 0:
+		revive_choice = choice
+		elapsed = 1.0
