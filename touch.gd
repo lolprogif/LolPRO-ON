@@ -297,6 +297,15 @@ func _draw():
 			draw_line(p+Vector2(0,r*0.26),p+Vector2(0,r*0.55),c,w,true)
 			draw_line(p+Vector2(-r*0.23,r*0.55),p+Vector2(r*0.23,r*0.55),c,w,true)
 			if not active: draw_line(p+Vector2(-r*0.6,-r*0.6),p+Vector2(r*0.6,r*0.6),c,w,true)
+			if active:
+				var peak: float = float(voice.input_peak)
+				var connected: bool = voice.last_voice_ok > 0 and Time.get_ticks_msec()-int(voice.last_voice_ok) < 2500
+				for bar in range(4):
+					var h: float = 4.0 + float(bar)*4.0
+					var lit: bool = peak > 0.008 * pow(2.0,float(bar))
+					var tint: Color = Color("55dd88") if lit else Color("555555")
+					draw_rect(Rect2(p+Vector2(r+3.0+float(bar)*5.0,8.0-h),Vector2(3.0,h)),tint)
+				draw_circle(p+Vector2(r+12.0,14.0),3.0,Color("55dd88") if connected else Color("ffb347"))
 			continue
 		var caption := str({"move":"Mover","jump":"Pular","attack":"Atacar","run":"Andar" if world.touch_run else "Correr"}[key])
 		var font := ThemeDB.fallback_font
