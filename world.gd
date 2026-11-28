@@ -383,7 +383,11 @@ func _unhandled_input(event):
 		return
 	if not OS.has_feature("mobile") and event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
 		if not try_guard_click(event.position):
-			click_world(event.position)
+			if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+				click_world(event.position, false)
+				if is_instance_valid(combat_target): attack()
+			else:
+				click_world(event.position)
 	if event is InputEventScreenTouch and event.pressed:
 		if OS.get_name() != "Android":
 			if not try_guard_click(event.position): click_world(event.position)
@@ -573,7 +577,7 @@ func attack():
 		return
 	if target_distance > 0.05:
 		player.rotation.y = atan2(target_offset.x,target_offset.z)
-	attack_cooldown = 0.6
+	attack_cooldown = 0.45
 	if is_instance_valid(net) and net.cloud_active:
 		var target_id := ""
 		for id in net.remotes:
@@ -596,7 +600,7 @@ func attack():
 		)
 	attack_effect(player)
 	if combat_target.has_method("take_damage"):
-		combat_target.take_damage(10)
+		combat_target.take_damage(30)
 
 func attack_effect(actor: Node3D):
 	punch_pose(actor)
@@ -616,19 +620,27 @@ func attack_effect(actor: Node3D):
 
 # Procedural punch in skeleton space, shared by local and remote actors.
 func punch_pose(actor: Node3D):
-	for candidate in actor.find_children("*","Skeleton3D",true,false):
+	# Movimento bilateral: os dois braços participam do golpe.
+	for candidate in actor.find_children("*", "Skeleton3D", true, false):
 		var sk: Skeleton3D = candidate
-		var upper := -1
-		var fore := -1
+		var right_upper := -1
+		var right_fore := -1
+		var left_upper := -1
+		var left_fore := -1
 		for i in range(sk.get_bone_count()):
-			var n := String(sk.get_bone_name(i)).to_lower().replace("_","").replace(".","")
-			if n.ends_with("rightarm") or n.ends_with("upperarmr"): upper = i
-			if n.ends_with("rightforearm") or n.ends_with("lowerarmr"): fore = i
-		if upper < 0 or fore < 0: continue
-		var tw := create_tween()
-		tw.tween_method(apply_punch.bind(sk,upper,fore),0.0,1.0,0.13)
-		tw.tween_method(apply_punch.bind(sk,upper,fore),1.0,0.0,0.22)
-		tw.tween_callback(clear_punch.bind(sk,upper,fore))
+			var n := String(sk.get_bone_name(i)).to_lower().replace("_", "").replace(".", "")
+			if n.ends_with("rightarm") or n.ends_with("upperarmr"): right_upper = i
+			if n.ends_with("rightforearm") or n.ends_with("lowerarmr"): right_fore = i
+			if n.ends_with("leftarm") or n.ends_with("upperarml"): left_upper = i
+			if n.ends_with("leftforearm") or n.ends_with("lowerarml"): left_fore = i
+		for pair in [[right_upper, right_fore], [left_upper, left_fore]]:
+			var upper: int = pair[0]
+			var fore: int = pair[1]
+			if upper < 0 or fore < 0: continue
+			var tw := create_tween()
+			tw.tween_method(apply_punch.bind(sk, upper, fore), 0.0, 1.0, 0.12)
+			tw.tween_method(apply_punch.bind(sk, upper, fore), 1.0, 0.0, 0.20)
+			tw.tween_callback(clear_punch.bind(sk, upper, fore))
 
 func apply_punch(amount: float, sk: Skeleton3D, upper: int, fore: int):
 	if not is_instance_valid(sk): return
