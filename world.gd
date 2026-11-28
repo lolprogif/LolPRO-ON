@@ -128,7 +128,7 @@ func _ready():
 				models["Avatar"] = agent
 				using_agent = true
 	if using_agent:
-		pass
+		setup_agent_external_animations()
 	elif avatar_id in ["whiteclown","sura"]:
 		# Carrega somente o Idle ao entrar. Caminhada, corrida e ataques são
 		# carregados sob demanda para reduzir o pico de memória no Windows.
@@ -210,6 +210,64 @@ func ensure_brute_motion(state: String) -> bool:
 	models[state] = motion_model
 	return true
 
+# Importa caminhada e golpes GLB para o AnimationPlayer do Agente.
+func setup_agent_external_animations():
+	if not models.has("Avatar"): return
+	var actor: Node3D = models["Avatar"]
+	var target_players := actor.find_children("*", "AnimationPlayer", true, false)
+	var target_skeletons := actor.find_children("*", "Skeleton3D", true, false)
+	if target_players.is_empty() or target_skeletons.is_empty():
+		push_warning("Agente sem AnimationPlayer/Skeleton3D")
+		return
+	var target_ap: AnimationPlayer = target_players[0]
+	var target_skeleton: Skeleton3D = target_skeletons[0]
+	var target_root: Node = target_ap.get_node_or_null(target_ap.root_node)
+	if target_root == null: target_root = actor
+	var library := AnimationLibrary.new()
+	var imported := 0
+	var sources := {"AgentWalk":"res://assets/animations/agent/walk.glb", "AgentJab":"res://assets/animations/agent/jab.glb", "AgentCross":"res://assets/animations/agent/cross.glb"}
+	for clip_name in sources:
+		var source_scene = load(sources[clip_name])
+		if not source_scene is PackedScene: continue
+		var source_root: Node = source_scene.instantiate()
+		var source_players := source_root.find_children("*", "AnimationPlayer", true, false)
+		if source_players.is_empty():
+			source_root.free()
+			continue
+		var source_ap: AnimationPlayer = source_players[0]
+		var source_clip: Animation = null
+		for source_name in source_ap.get_animation_list():
+			if source_name != "RESET":
+				source_clip = source_ap.get_animation(source_name)
+				break
+		if source_clip == null:
+			source_root.free()
+			continue
+		var transferred := Animation.new()
+		transferred.length = source_clip.length
+		transferred.loop_mode = Animation.LOOP_LINEAR if clip_name == "AgentWalk" else Animation.LOOP_NONE
+		for track in range(source_clip.get_track_count()):
+			var track_type := source_clip.track_get_type(track)
+			if track_type not in [Animation.TYPE_ROTATION_3D, Animation.TYPE_POSITION_3D, Animation.TYPE_SCALE_3D]: continue
+			var path: NodePath = source_clip.track_get_path(track)
+			if path.get_subname_count() < 1: continue
+			var bone_name := String(path.get_subname(path.get_subname_count()-1))
+			if target_skeleton.find_bone(bone_name) < 0: continue
+			var new_track := transferred.add_track(track_type)
+			transferred.track_set_path(new_track, NodePath(str(target_root.get_path_to(target_skeleton))+":"+bone_name))
+			for key in range(source_clip.track_get_key_count(track)):
+				transferred.track_insert_key(new_track, source_clip.track_get_key_time(track,key), source_clip.track_get_key_value(track,key))
+		if transferred.get_track_count() > 0:
+			library.add_animation(clip_name, transferred)
+			imported += 1
+		source_root.free()
+	if imported > 0:
+		if target_ap.has_animation_library("agent_external"): target_ap.remove_animation_library("agent_external")
+		target_ap.add_animation_library("agent_external", library)
+		print("Animações externas do Agente integradas: ", imported, "/3")
+	else:
+		push_warning("Nenhuma trilha compatível nas animações GLB do Agente")
+
 func preview_admin_animation(state: String):
 	admin_animation_until = 0
 	current = ""
@@ -233,11 +291,11 @@ func animate(state):
 			if using_agent:
 				var wanted: Array = {
 					"Idle":["idle loop","idle","standing","stand","wait"],
-					"Walking":["walk loop","walking","walk"],
+					"Walking":["agentwalk","walk loop","walking","walk"],
 					"Running":["run loop","running","run"],
 					"Jumping":["jump"],
-					"Attack1":["sword slash","slash"],
-					"Attack2":["sword thrust","thrust"]
+					"Attack1":["agentjab","jab","sword slash","slash"],
+					"Attack2":["agentcross","cross","sword thrust","thrust"]
 				}.get(state,["idle loop","idle"])
 				for candidate in wanted:
 					for clip in ap.get_animation_list():
