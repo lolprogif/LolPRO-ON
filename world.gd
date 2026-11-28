@@ -379,7 +379,7 @@ func _unhandled_input(event):
 	if not OS.has_feature("mobile") and event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
 		if not try_guard_click(event.position):
 			click_world(event.position)
-	if event is InputEventScreenTouch and event.pressed:
+	if event is InputEventScreenTouch and event.pressed and OS.get_name() != "Android":
 		if not try_guard_click(event.position): click_world(event.position)
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		yaw -= event.relative.x * 0.003
@@ -1106,12 +1106,12 @@ func create_boss_return_guard() -> void:
 func try_guard_click(screen_pos: Vector2) -> bool:
 	var chosen: Node3D = null
 	var destination := ""
-	var best_distance := 105.0
+	var best_distance := 30.0 if OS.get_name() == "Android" else 105.0
 	for entry in [{"node":portal_guard,"destination":"bosses"},{"node":boss_return_guard,"destination":"valoria"}]:
 		var guard: Node3D = entry.node
 		if not is_instance_valid(guard):
 			continue
-		if player.global_position.distance_to(guard.global_position) > 12.0:
+		if player.global_position.distance_to(guard.global_position) > (3.0 if OS.get_name() == "Android" else 12.0):
 			continue
 		var target := guard.global_position + Vector3(0,0.9,0)
 		if camera.is_position_behind(target):
@@ -1159,7 +1159,7 @@ func travel_to_map(destination: String) -> void:
 	if net != null and net.has_method("map_changed"):
 		net.map_changed()
 
-func click_world(screen_pos: Vector2):
+func click_world(screen_pos: Vector2, allow_ground: bool = true):
 	var origin := camera.project_ray_origin(screen_pos)
 	var end := origin+camera.project_ray_normal(screen_pos)*300.0
 	var query := PhysicsRayQueryParameters3D.create(origin,end)
@@ -1182,7 +1182,7 @@ func click_world(screen_pos: Vector2):
 		click_destination = combat_target.global_position
 		click_moving = true
 		auto_attack = true
-	elif not hit.is_empty():
+	elif allow_ground and not hit.is_empty():
 		auto_attack = false
 		click_destination = hit.position
 		click_moving = true
