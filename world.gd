@@ -30,6 +30,7 @@ var touch_dir := Vector2.ZERO
 var touch_run := false
 var touch_jump := false
 var attack_anim_until: int = 0
+var damage_anim_until: int = 0
 var attack_cooldown := 0.0
 var portal_guard: Node3D
 var boss_return_guard: Node3D
@@ -268,6 +269,78 @@ func setup_agent_external_animations():
 	else:
 		push_warning("Nenhuma trilha compatível nas animações GLB do Agente")
 
+# Retargetiza as reações GLB para os ossos compatíveis do personagem.
+func ensure_damage_animations(actor: Node3D) -> AnimationPlayer:
+	if not is_instance_valid(actor): return null
+	var aps := actor.find_children("*", "AnimationPlayer", true, false)
+	var skeletons := actor.find_children("*", "Skeleton3D", true, false)
+	if aps.is_empty() or skeletons.is_empty(): return null
+	var ap: AnimationPlayer = aps[0]
+	if ap.has_animation("damage/Hit_Chest") and ap.has_animation("damage/Idle_Shield_Break"): return ap
+	var skeleton: Skeleton3D = skeletons[0]
+	var root: Node = ap.get_node_or_null(ap.root_node)
+	if root == null: root = actor
+	var library := AnimationLibrary.new()
+	var sources := {"Hit_Chest":"res://assets/animations/agent/hit-chest.glb", "Idle_Shield_Break":"res://assets/animations/agent/shield-broken.glb"}
+	for clip_name in sources:
+		var packed = load(sources[clip_name])
+		if not packed is PackedScene: continue
+		var source: Node = packed.instantiate()
+		var source_aps := source.find_children("*", "AnimationPlayer", true, false)
+		if source_aps.is_empty(): source.free(); continue
+		var source_ap: AnimationPlayer = source_aps[0]
+		var source_clip: Animation = null
+		for source_name in source_ap.get_animation_list():
+			if source_name != "RESET": source_clip = source_ap.get_animation(source_name); break
+		if source_clip == null: source.free(); continue
+		var copied := Animation.new()
+		copied.length = source_clip.length
+		copied.loop_mode = Animation.LOOP_NONE
+		for track in range(source_clip.get_track_count()):
+			var track_type := source_clip.track_get_type(track)
+			if track_type not in [Animation.TYPE_ROTATION_3D, Animation.TYPE_POSITION_3D, Animation.TYPE_SCALE_3D]: continue
+			var path: NodePath = source_clip.track_get_path(track)
+			if path.get_subname_count() < 1: continue
+			var bone_name := String(path.get_subname(path.get_subname_count()-1))
+			if skeleton.find_bone(bone_name) < 0: continue
+			var new_track := copied.add_track(track_type)
+			copied.track_set_path(new_track, NodePath(str(root.get_path_to(skeleton))+":"+bone_name))
+			for key in range(source_clip.track_get_key_count(track)): copied.track_insert_key(new_track,source_clip.track_get_key_time(track,key),source_clip.track_get_key_value(track,key))
+		if copied.get_track_count() > 0: library.add_animation(clip_name,copied)
+		source.free()
+	if library.get_animation_list().is_empty(): return null
+	if ap.has_animation_library("damage"): ap.remove_animation_library("damage")
+	ap.add_animation_library("damage",library)
+	return ap
+
+func play_actor_base_animation(actor: Node3D, state: String):
+	if not is_instance_valid(actor): return
+	var aps := actor.find_children("*", "AnimationPlayer", true, false)
+	if aps.is_empty(): return
+	var ap: AnimationPlayer = aps[0]
+	var wanted: Array = {"Idle":["idle loop","idle","standing","stand","wait"],"Walking":["walk loop","walking","walk"],"Running":["run loop","running","run"],"Jumping":["jump","jumping"]}.get(state,["idle loop","idle"])
+	for candidate in wanted:
+		for clip in ap.get_animation_list():
+			var normalized := String(clip).to_lower().replace("_"," ").replace("-"," ").strip_edges()
+			if clip != "RESET" and (normalized == candidate or normalized.ends_with("/"+candidate)): ap.play(clip,0.10); return
+
+func play_damage_reaction(actor: Node3D, clip_name: String = "Hit_Chest", restore_state: String = "Idle"):
+	if not is_instance_valid(actor): return
+	var ap := ensure_damage_animations(actor)
+	if ap == null or not ap.has_animation("damage/"+clip_name): return
+	var local_actor := actor == player or actor == models.get("Avatar")
+	if local_actor: damage_anim_until = Time.get_ticks_msec()+900
+	ap.stop()
+	ap.play("damage/"+clip_name,0.08)
+	var duration := ap.get_animation("damage/"+clip_name).length
+	get_tree().create_timer(maxf(0.35,duration)).timeout.connect(func():
+		if not is_instance_valid(actor) or not is_instance_valid(ap): return
+		if local_actor:
+			damage_anim_until = 0
+			current = ""
+			animate(restore_state)
+		else: play_actor_base_animation(actor,restore_state)
+	)
 func preview_admin_animation(state: String):
 	admin_animation_until = 0
 	current = ""
@@ -561,7 +634,7 @@ func _physics_process(delta):
 		player.position = (BOSS_CENTER if current_map == "bosses" else Vector3.ZERO) + Vector3(0,0.65,0)
 		player.velocity = Vector3.ZERO
 	if direction.length() > 0.01: player.rotation.y = lerp_angle(player.rotation.y,atan2(direction.x,direction.z),1.0-exp(-12.0*delta))
-	if Time.get_ticks_msec() >= attack_anim_until:
+	if Time.get_ticks_msec() >= attack_anim_until and Time.get_ticks_msec() >= damage_anim_until:
 		animate("Jumping" if jumping else ("Idle" if direction.length()<0.01 else ("Running" if running else "Walking")))
 	pivot.position = pivot.position.lerp(player.position + Vector3(0,1.5,0),1.0-exp(-12.0*delta))
 	pivot.rotation = Vector3(pitch,yaw,0)
