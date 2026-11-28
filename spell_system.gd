@@ -2,7 +2,8 @@ extends Node
 
 const NAMES := ["Fire Aura","Fireball","Ice Impact","Ice Spikes","Lightning Cast","Lightning Strike"]
 const COLORS := [Color("ff6a18"),Color("ff9a28"),Color("73caff"),Color("a5e5ff"),Color("65baff"),Color("b8e8ff")]
-var audio_cache: Dictionary = {}
+const ORIGINAL_KEYS := ["fire_aura", "fireball", "ice_impact", "ice_spikes", "lightning_cast", "lightning_strike"]
+var original_cache: Dictionary = {}
 
 func cast(index: int, caster: Node3D, target: Node3D = null, apply_damage: bool = true) -> void:
 	if index < 0 or index >= NAMES.size() or not is_instance_valid(caster):
@@ -11,7 +12,6 @@ func cast(index: int, caster: Node3D, target: Node3D = null, apply_damage: bool 
 	var destination := target.global_position + Vector3.UP * 0.65 if is_instance_valid(target) else hand - caster.global_basis.z * 8.0
 	if not _play_original(index, caster, hand, destination):
 		_play_fallback(index, caster, hand, destination)
-	_play_pack_audio(index, hand)
 	if apply_damage and is_instance_valid(target) and target.has_method("take_damage"):
 		target.call("take_damage", 22 + index * 7)
 
@@ -220,94 +220,50 @@ func _lightning_strike(at: Vector3) -> void:
 	tween.tween_interval(0.45)
 	tween.tween_callback(root.queue_free)
 
-func _play_pack_audio(index: int, origin: Vector3) -> void:
-	# Optional pack audio is loaded by the build's extraction/import step.
-	var key: String = str(NAMES[index]).to_lower().replace(" ","_")
-	var path := _find_asset(key,[".ogg",".wav",".mp3"])
-	if path.is_empty():
-		return
-	var stream := audio_cache.get(key) as AudioStream
-	if stream == null:
-		stream = load(path) as AudioStream
-		if stream == null:
-			return
-		audio_cache[key] = stream
-	var player := AudioStreamPlayer3D.new()
-	add_child(player)
-	player.global_position = origin
-	player.stream = stream
-	player.volume_db = -8.0
-	player.finished.connect(player.queue_free)
-	player.play()
-
-func _find_asset(keyword: String, extensions: Array) -> String:
-	var root := "res://assets/spell_packs/imported"
-	if not DirAccess.dir_exists_absolute(ProjectSettings.globalize_path(root)):
-		return ""
-	var stack: Array[String] = [root]
-	while not stack.is_empty():
-		var folder: String = stack.pop_back()
-		var dir := DirAccess.open(folder)
-		if dir == null:
-			continue
-		dir.list_dir_begin()
-		var name := dir.get_next()
-		while not name.is_empty():
-			var path: String = folder.path_join(name)
-			if dir.current_is_dir():
-				stack.append(path)
-			elif name.to_lower().contains(keyword):
-				for ext in extensions:
-					if name.to_lower().ends_with(ext):
-						dir.list_dir_end()
-						return path
-			name = dir.get_next()
-		dir.list_dir_end()
-	return ""
-
-var original_cache: Dictionary = {}
-
 func _play_original(index: int, caster: Node3D, hand: Vector3, destination: Vector3) -> bool:
-	var key: String = str(NAMES[index]).to_lower().replace(" ", "")
-	if not original_cache.has(key):
-		original_cache[key] = _find_original_scene(key)
-	var path: String = original_cache[key]
-	if path.is_empty():
-		return false
-	var packed := load(path) as PackedScene
+	var key: String = ORIGINAL_KEYS[index]
+	var path := "res://fx/%s/%s.tscn" % [key, key]
+	var packed := original_cache.get(key) as PackedScene
 	if packed == null:
+		if not ResourceLoader.exists(path, "PackedScene"):
+			push_warning("Original Agent effect missing: " + path)
+			return false
+		packed = ResourceLoader.load(path, "PackedScene") as PackedScene
+		if packed == null:
+			push_warning("Original Agent effect could not load: " + path)
+			return false
+		original_cache[key] = packed
+	var effect := packed.instantiate() as Node3D
+	if effect == null:
 		return false
-	var effect := packed.instantiate()
-	if not effect is Node3D:
-		effect.free()
-		return false
-	var root := _root(caster.global_position if index == 0 else (hand if index == 1 or index == 4 else destination))
+	var origin := destination
+	if index == 0:
+		origin = caster.global_position
+	elif index == 1 or index == 4:
+		origin = hand
+	elif index == 3 or index == 5:
+		origin = destination - Vector3.UP * 0.65
+	var root := _root(origin)
+	# The original fx.gd starts layers (including delays) and audio in _ready.
+	# Do not restart them or play a second audio stream.
 	root.add_child(effect)
-	_start_original_particles(effect)
-	var tween := create_tween()
-	if index == 1 or index == 4:
+	var tween := root.create_tween()
+	if index == 0:
+		tween.tween_method(func(_progress: float):
+			if is_instance_valid(caster):
+				root.global_position = caster.global_position
+		, 0.0, 1.0, 2.0)
+		tween.tween_callback(func():
+			if is_instance_valid(effect) and effect.has_method("stop"):
+				effect.call("stop")
+		)
+	elif index == 1:
 		tween.tween_property(root, "global_position", destination, 0.42)
-	tween.tween_interval(2.5)
+		tween.tween_callback(func():
+			if is_instance_valid(effect) and effect.has_method("stop"):
+				effect.call("stop")
+		)
+	# One-shot effects auto-free; allow looping layers and stop audio to decay.
+	tween.tween_interval(5.0)
 	tween.tween_callback(root.queue_free)
 	return true
-
-func _start_original_particles(node: Node) -> void:
-	if node is GPUParticles3D or node is CPUParticles3D:
-		node.set("emitting", true)
-	for child in node.get_children():
-		_start_original_particles(child)
-
-func _find_original_scene(key: String) -> String:
-	var stack: Array[String] = ["res://assets/spell_packs/imported"]
-	while not stack.is_empty():
-		var folder: String = stack.pop_back()
-		var dir := DirAccess.open(folder)
-		if dir == null:
-			continue
-		for sub in dir.get_directories():
-			stack.append(folder.path_join(sub))
-		for file in dir.get_files():
-			var normalized := file.get_basename().to_lower().replace("_", "").replace("-", "").replace(" ", "")
-			if file.ends_with(".tscn") and normalized == key:
-				return folder.path_join(file)
-	return ""
