@@ -128,16 +128,16 @@ func _process(delta):
 	for r in remotes.values():
 		var predicted: Vector3 = r.target
 		if cloud_active and r.state in ["Walking","Running","Jumping"]:
-			var age := clampf(float(Time.get_ticks_msec()-int(r.get("sample_ms",Time.get_ticks_msec())))/1000.0,0.0,0.32)
+			var age := clampf(float(Time.get_ticks_msec()-int(r.get("sample_ms",Time.get_ticks_msec())))/1000.0,0.0,0.24)
 			predicted += r.get("remote_velocity",Vector3.ZERO)*age
-		var smoothing := 11.0 if cloud_active else 10.0
+		var smoothing := 13.0 if cloud_active else 11.0
 		r.node.position = r.node.position.lerp(predicted, 1.0-exp(-smoothing*delta))
 		if Time.get_ticks_msec() >= int(r.get("chat_until",0)):
 			var speech: Label3D = r.get("chat_bubble")
 			if is_instance_valid(speech): speech.visible = false
 		r.node.rotation.y = lerp_angle(r.node.rotation.y,r.angle,minf(1.0,delta*15.0))
 	elapsed += delta
-	if elapsed < (0.09 if cloud_active else 0.05): return
+	if elapsed < (0.07 if cloud_active else 0.05): return
 	if cloud_active:
 		if cloud_request.get_http_client_status() == HTTPClient.STATUS_DISCONNECTED:
 			elapsed = 0.0
