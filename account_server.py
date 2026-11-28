@@ -49,6 +49,7 @@ with connect_db() as db:
 with connect_db() as db:
  db.execute('CREATE TABLE IF NOT EXISTS progress (username TEXT, slot INTEGER, level INTEGER DEFAULT 1, xp INTEGER DEFAULT 0, coins INTEGER DEFAULT 100, potions INTEGER DEFAULT 5, weapon INTEGER DEFAULT 0, armor INTEGER DEFAULT 0, PRIMARY KEY(username,slot))')
  db.execute('CREATE TABLE IF NOT EXISTS character_positions (username TEXT, slot INTEGER, x REAL, y REAL, z REAL, angle REAL, PRIMARY KEY(username,slot))')
+ db.execute('CREATE TABLE IF NOT EXISTS character_vitals (username TEXT, slot INTEGER, hp INTEGER NOT NULL, max_hp INTEGER NOT NULL, generation INTEGER NOT NULL, PRIMARY KEY(username,slot))')
  db.execute('CREATE TABLE IF NOT EXISTS world_presence (username TEXT PRIMARY KEY, slot INTEGER, payload TEXT, seen DOUBLE PRECISION)')
  db.execute('CREATE TABLE IF NOT EXISTS session_slots (token TEXT PRIMARY KEY, slot INTEGER)')
 with connect_db() as db:
@@ -79,7 +80,7 @@ def admin_permissions(db,u):
 def digest(password,salt): return hashlib.pbkdf2_hmac('sha256',password.encode(),bytes.fromhex(salt),600000).hex()
 class Handler(BaseHTTPRequestHandler):
  def do_GET(self):
-  self.reply({'ok':True,'service':'LolPRO-ON','world_protocol':2})
+  self.reply({'ok':True,'service':'LolPRO-ON','world_protocol':2,'server_revision':'persistent-vitals-1','commit':os.environ.get('RENDER_GIT_COMMIT','')[:40]})
  def do_POST(self):
   import time
   try:
@@ -206,7 +207,16 @@ class Handler(BaseHTTPRequestHandler):
       db.execute('INSERT OR IGNORE INTO progress(username,slot) VALUES(?,?)',(row[0],slot))
       saved=db.execute('SELECT level,xp,coins,potions,weapon,armor FROM progress WHERE username=? AND slot=?',(row[0],slot)).fetchone()
       if row[0] in players and players[row[0]].get('slot')!=slot: del players[row[0]]
-      me=players.setdefault(row[0],{'id':row[0],'hp':100,'last_attack':-100,'attack_seq':'','respawn_at':0,'generation':0,'potions':5,'potion_seq':''})
+      if row[0] not in players:
+       vitals=db.execute('SELECT hp,max_hp,generation FROM character_vitals WHERE username=? AND slot=?',(row[0],slot)).fetchone()
+       fresh={'id':row[0],'hp':100,'max_hp':100,'last_attack':-100,'attack_seq':'','respawn_at':0,'generation':0,'potions':5,'potion_seq':''}
+       if vitals:
+        fresh.update(hp=int(vitals[0]),max_hp=int(vitals[1]),generation=int(vitals[2]))
+        location=db.execute('SELECT x,y,z,angle FROM character_positions WHERE username=? AND slot=?',(row[0],slot)).fetchone()
+        if location:
+         fresh.update(pos=list(location[:3]),angle=location[3],map_id='bosses' if location[0]>700 and location[2]>700 else 'valoria')
+       players[row[0]]=fresh
+      me=players[row[0]]
       me.update(slot=slot,level=saved[0],xp=saved[1],coins=saved[2],potions=saved[3],weapon=saved[4],armor=saved[5])
       kinds=('helmet','boots','gloves','necklace','ring','bracelet','shield')
       gear={k:0 for k in kinds}
@@ -340,11 +350,12 @@ class Handler(BaseHTTPRequestHandler):
       own['gear']=gear
       own['ranks']=ranks
       own['item_seq']=me.get('item_seq','')
-      if me['hp']>0:
-       db.execute('INSERT OR REPLACE INTO character_positions VALUES(?,?,?,?,?,?)',(row[0],slot,*pos,angle))
+      db.execute('INSERT OR REPLACE INTO character_positions VALUES(?,?,?,?,?,?)',(row[0],slot,*pos,angle))
       # Publish every currently visible player to the shared database. This
       # keeps the same map population visible across app workers/instances.
       for presence_user,presence in players.items():
+       if 'hp' in presence and 'max_hp' in presence:
+        db.execute('INSERT INTO character_vitals(username,slot,hp,max_hp,generation) VALUES(?,?,?,?,?) ON CONFLICT(username,slot) DO UPDATE SET hp=excluded.hp,max_hp=excluded.max_hp,generation=excluded.generation WHERE character_vitals.hp<>excluded.hp OR character_vitals.max_hp<>excluded.max_hp OR character_vitals.generation<>excluded.generation',(presence_user,int(presence.get('slot',0)),int(presence['hp']),int(presence['max_hp']),int(presence.get('generation',0))))
        db.execute('INSERT INTO world_presence(username,slot,payload,seen) VALUES(?,?,?,?) ON CONFLICT(username) DO UPDATE SET slot=excluded.slot,payload=excluded.payload,seen=excluded.seen',
         (presence_user,int(presence.get('slot',0)),json.dumps(presence,separators=(',',':')),float(presence.get('seen',now))))
       db.execute('DELETE FROM world_presence WHERE seen<?',(now-15,))
@@ -359,7 +370,7 @@ class Handler(BaseHTTPRequestHandler):
      if type(slot) is not int or not 0<=slot<4: raise ValueError('Personagem inválido.')
      char=db.execute('SELECT name FROM characters WHERE username=? AND slot=?',(uid,slot)).fetchone()
      if not char: raise ValueError('Não existe personagem nesse espaço.')
-     for table in ('characters','progress','character_positions','gear','upgrades','class_profiles','avatar_profiles','pets'):
+     for table in ('characters','progress','character_positions','character_vitals','gear','upgrades','class_profiles','avatar_profiles','pets'):
       db.execute('DELETE FROM '+table+' WHERE username=? AND slot=?',(uid,slot))
      db.execute('DELETE FROM session_slots WHERE token=?',(str(d.get('token','')),))
      remaining=db.execute("SELECT name FROM characters WHERE username=? ORDER BY slot LIMIT 1",(uid,)).fetchone()
