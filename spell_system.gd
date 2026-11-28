@@ -116,7 +116,6 @@ func _burst(at: Vector3, color: Color) -> void:
 	var item := _mesh(root,ring,_mat(color,4.0))
 	var tween := create_tween()
 	tween.tween_property(item,"scale",Vector3(3.2,3.2,3.2),0.35)
-	tween.parallel().tween_property(item,"modulate:a",0.0,0.35)
 	tween.tween_callback(root.queue_free)
 
 func _ice_impact(at: Vector3) -> void:
