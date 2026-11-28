@@ -3,6 +3,8 @@ var world: Node3D
 var fingers := {}
 var zoom_touches := {}
 var pinch_span := 0.0
+var pinch_locked := false
+var tap_origins := {}
 var defaults := {"move":Vector2(0.15,0.78),"jump":Vector2(0.92,0.78),"attack":Vector2(0.78,0.78),"run":Vector2(0.78,0.56),"mic":Vector2(0.08,0.43)}
 var positions := {}
 var radii := {}
@@ -204,37 +206,64 @@ func _input(event):
 				positions[key] = event.position.clamp(Vector2(r,r),Vector2(maxf(r,v.x-r),maxf(r,v.y-r)))/v
 			elif key == "move": world.touch_dir = ((event.position-fingers[event.index][1])/float(radii[key])).limit_length()
 			get_viewport().set_input_as_handled()
-		elif not editing and event.position.x > get_viewport_rect().size.x*0.5 and event.position.y < get_viewport_rect().size.y*0.6:
+		elif not editing and event.position.x > get_viewport_rect().size.x*0.5 and (OS.get_name() == "Android" or event.position.y < get_viewport_rect().size.y*0.6):
 			world.yaw -= event.relative.x*0.003*world.touch_sensitivity/50.0
 			world.pitch = clampf(world.pitch-event.relative.y*0.003*world.touch_sensitivity/50.0,-1.2,0.15)
 func handle_pinch(event: InputEvent) -> bool:
 	if event is InputEventScreenTouch:
 		if not event.pressed:
-			var was_pinching := zoom_touches.size() >= 2 and zoom_touches.has(event.index)
+			var tracked := zoom_touches.has(event.index)
+			var was_locked := pinch_locked
+			if tracked and not was_locked and tap_origins.has(event.index):
+				var start: Vector2 = tap_origins[event.index]
+				if start.distance_to(event.position) < 18.0:
+					if not world.try_guard_click(event.position):
+						world.click_world(event.position, event.position.x < get_viewport_rect().size.x * 0.5)
 			zoom_touches.erase(event.index)
+			tap_origins.erase(event.index)
 			pinch_span = 0.0
-			return was_pinching
-		var hovered := get_viewport().gui_get_hovered_control()
-		if is_instance_valid(hovered) and hovered.mouse_filter != Control.MOUSE_FILTER_IGNORE:
-			return false
-		for key in defaults:
-			if event.position.distance_to(center(key)) <= float(radii[key]):
+			if zoom_touches.is_empty():
+				pinch_locked = false
+			return tracked or was_locked
+		if not pinch_locked:
+			for key in defaults:
+				if event.position.distance_to(center(key)) <= float(radii[key]):
+					return false
+			var hovered := get_viewport().gui_get_hovered_control()
+			if is_instance_valid(hovered) and hovered.mouse_filter != Control.MOUSE_FILTER_IGNORE:
 				return false
 		zoom_touches[event.index] = event.position
-		if zoom_touches.size() == 2:
+		tap_origins[event.index] = event.position
+		if zoom_touches.size() >= 2:
+			pinch_locked = true
+			fingers.clear()
+			world.touch_dir = Vector2.ZERO
+			world.touch_jump = false
+			world.click_moving = false
+			world.auto_attack = false
 			var points := zoom_touches.values()
 			pinch_span = points[0].distance_to(points[1])
-			return true
+		return true
 	elif event is InputEventScreenDrag and zoom_touches.has(event.index):
 		zoom_touches[event.index] = event.position
-		if zoom_touches.size() >= 2:
-			var points := zoom_touches.values()
-			var span: float = points[0].distance_to(points[1])
-			if pinch_span > 8.0 and span > 8.0:
-				world.distance = clampf(world.distance * pinch_span / span,2.0,12.0)
-			pinch_span = span
-			return true
-	return false
+		if pinch_locked:
+			world.touch_dir = Vector2.ZERO
+			world.touch_jump = false
+			world.click_moving = false
+			world.auto_attack = false
+			if zoom_touches.size() >= 2:
+				var points := zoom_touches.values()
+				var span: float = points[0].distance_to(points[1])
+				if pinch_span > 8.0 and span > 8.0:
+					world.distance = clampf(world.distance * pinch_span / span,2.0,12.0)
+				pinch_span = span
+			world.yaw -= event.relative.x * 0.0015 * world.touch_sensitivity / 50.0
+			world.pitch = clampf(world.pitch-event.relative.y*0.0015*world.touch_sensitivity/50.0,-1.2,0.15)
+		elif event.position.x > get_viewport_rect().size.x * 0.5:
+			world.yaw -= event.relative.x * 0.003 * world.touch_sensitivity / 50.0
+			world.pitch = clampf(world.pitch-event.relative.y*0.003*world.touch_sensitivity/50.0,-1.2,0.15)
+		return true
+	return pinch_locked
 
 func _process(_delta):
 	queue_redraw()
