@@ -95,6 +95,10 @@ func refresh_mic_icon():
 	if img.load_svg_from_string(svg) == OK: quick_mic.icon = ImageTexture.create_from_image(img)
 	quick_mic.tooltip_text = "Desligar microfone" if enabled else "Ligar microfone"
 func toggle_mic():
+	if awaiting_permission:
+		awaiting_permission = false
+		label_status.text = "Microfone desligado"
+		return
 	if enabled:
 		stop_mic()
 		return
@@ -123,6 +127,7 @@ func start_mic():
 		mic_button.text = "Desligar microfone"
 	label_status.text = "Microfone ligado • alcance 20 m"
 func stop_mic():
+	input_peak = 0.0
 	enabled = false
 	awaiting_permission = false
 	refresh_mic_icon()
