@@ -9,6 +9,13 @@ func cast(index: int, caster: Node3D, target: Node3D = null, apply_damage: bool 
 		return
 	var hand := caster.global_position + caster.global_basis.x * 0.42 + Vector3.UP * 1.25 - caster.global_basis.z * 0.28
 	var destination := target.global_position + Vector3.UP * 0.65 if is_instance_valid(target) else hand - caster.global_basis.z * 8.0
+	if not _play_original(index, caster, hand, destination):
+		_play_fallback(index, caster, hand, destination)
+	_play_pack_audio(index, hand)
+	if apply_damage and is_instance_valid(target) and target.has_method("take_damage"):
+		target.call("take_damage", 22 + index * 7)
+
+func _play_fallback(index: int, caster: Node3D, hand: Vector3, destination: Vector3) -> void:
 	match index:
 		0: _fire_aura(caster)
 		1: _fireball(caster, hand, destination)
@@ -16,9 +23,6 @@ func cast(index: int, caster: Node3D, target: Node3D = null, apply_damage: bool 
 		3: _ice_spikes(destination)
 		4: _lightning_cast(caster, hand, destination)
 		5: _lightning_strike(destination)
-	_play_pack_audio(index, hand)
-	if apply_damage and is_instance_valid(target) and target.has_method("take_damage"):
-		target.call("take_damage", 22 + index * 7)
 
 func _root(at: Vector3) -> Node3D:
 	var node := Node3D.new()
@@ -69,7 +73,11 @@ func _particles(parent: Node3D, color: Color, amount: int = 36, speed: float = 2
 	process.gravity = Vector3(0,0.35,0)
 	process.scale_min = size * 0.55
 	process.scale_max = size
-	particles.process_material = process
+	var particle_mesh := SphereMesh.new()
+	particle_mesh.radius = 0.5
+	particle_mesh.height = 1.0
+	particle_mesh.material = _mat(color)
+	particles.mesh = particle_mesh
 	parent.add_child(particles)
 	particles.emitting = true
 	return particles
@@ -255,4 +263,51 @@ func _find_asset(keyword: String, extensions: Array) -> String:
 						return path
 			name = dir.get_next()
 		dir.list_dir_end()
+	return ""
+
+var original_cache: Dictionary = {}
+
+func _play_original(index: int, caster: Node3D, hand: Vector3, destination: Vector3) -> bool:
+	var key: String = str(NAMES[index]).to_lower().replace(" ", "")
+	if not original_cache.has(key):
+		original_cache[key] = _find_original_scene(key)
+	var path: String = original_cache[key]
+	if path.is_empty():
+		return false
+	var packed := load(path) as PackedScene
+	if packed == null:
+		return false
+	var effect := packed.instantiate()
+	if not effect is Node3D:
+		effect.free()
+		return false
+	var root := _root(caster.global_position if index == 0 else (hand if index == 1 or index == 4 else destination))
+	root.add_child(effect)
+	_start_original_particles(effect)
+	var tween := create_tween()
+	if index == 1 or index == 4:
+		tween.tween_property(root, "global_position", destination, 0.42)
+	tween.tween_interval(2.5)
+	tween.tween_callback(root.queue_free)
+	return true
+
+func _start_original_particles(node: Node) -> void:
+	if node is GPUParticles3D or node is CPUParticles3D:
+		node.set("emitting", true)
+	for child in node.get_children():
+		_start_original_particles(child)
+
+func _find_original_scene(key: String) -> String:
+	var stack: Array[String] = ["res://assets/spell_packs/imported"]
+	while not stack.is_empty():
+		var folder: String = stack.pop_back()
+		var dir := DirAccess.open(folder)
+		if dir == null:
+			continue
+		for sub in dir.get_directories():
+			stack.append(folder.path_join(sub))
+		for file in dir.get_files():
+			var normalized := file.get_basename().to_lower().replace("_", "").replace("-", "").replace(" ", "")
+			if file.ends_with(".tscn") and normalized == key:
+				return folder.path_join(file)
 	return ""
