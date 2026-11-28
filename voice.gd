@@ -97,23 +97,28 @@ func toggle_mic():
 	if not net.cloud_active:
 		label_status.text = "Entre no mundo online"
 		return
-	if OS.has_feature("android") and not OS.get_granted_permissions().has("android.permission.RECORD_AUDIO"):
-		OS.request_permission("android.permission.RECORD_AUDIO")
-		label_status.text = "Autorize o microfone e toque novamente"
-		return
+	if OS.get_name() == "Android":
+		var permission := "android.permission.RECORD_AUDIO"
+		if not OS.get_granted_permissions().has(permission):
+			var granted_now := OS.request_permission(permission)
+			if not granted_now and not OS.get_granted_permissions().has(permission):
+				label_status.text = "Permita o microfone nas configurações do Android e toque novamente"
+				return
 	capture.clear_buffer()
 	phase = 0.0
 	enabled = true
 	refresh_mic_icon()
-	mic.play()
-	mic_button.text = "Desligar microfone"
+	if is_instance_valid(mic) and not mic.playing:
+		mic.play()
+	if is_instance_valid(mic_button):
+		mic_button.text = "Desligar microfone"
 	label_status.text = "Microfone ligado • alcance 20 m"
 func stop_mic():
 	enabled = false
 	refresh_mic_icon()
 	mic.stop()
 	capture.clear_buffer()
-	mic_button.text = "Ligar microfone"
+	if is_instance_valid(mic_button): mic_button.text = "Ligar microfone"
 	label_status.text = "Microfone desligado"
 func _process(delta):
 	if not net.cloud_active:
