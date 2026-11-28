@@ -80,6 +80,9 @@ func _ready():
 		var skill_button: Button = hud.quick_buttons[i]
 		skill_buttons.append(skill_button)
 		skill_button.pressed.connect(request_skill.bind(i))
+	var initial_skill_catalog: Array = preload("res://class_skills.gd").skills_for("Secret Agent" if world.using_agent else skill_class)
+	for i in range(mini(6,initial_skill_catalog.size())):
+		skill_buttons[i].tooltip_text = str(initial_skill_catalog[i][0])
 	var admin = preload("res://admin_panel.gd").new()
 	admin.net = self
 	layer.add_child(admin)
@@ -379,7 +382,7 @@ func request_skill(index: int):
 	if cloud_active and health > 0 and skill_seq.is_empty() and not skill_buttons[index].disabled:
 		skill_index = index
 		skill_seq = str(Time.get_ticks_usec())+"-"+str(randi())
-		world.cast_spell(index,world.player,false)
+		world.cast_spell(index,world.player,true)
 		skill_events["self"] = skill_seq
 	elif not cloud_active:
 		world.cast_spell(index,world.player,true)
