@@ -4,6 +4,8 @@ var mic := AudioStreamPlayer.new()
 var capture := AudioEffectCapture.new()
 var req := HTTPRequest.new()
 var enabled := false
+var input_peak: float = 0.0
+var last_voice_ok: int = 0
 var awaiting_permission := false
 var listening := true
 var busy := false
@@ -18,7 +20,7 @@ var bus_index := -1
 var phase := 0.0
 var pending := {}
 var primed := {}
-const PREBUFFER := 4800
+const PREBUFFER := 1600
 const MAX_PENDING := 32000
 const RATE := 16000
 func _ready():
@@ -129,6 +131,7 @@ func stop_mic():
 	if is_instance_valid(mic_button): mic_button.text = "Ligar microfone"
 	label_status.text = "Microfone desligado"
 func _process(delta):
+	input_peak = move_toward(input_peak,0.0,delta*1.5)
 	if awaiting_permission and OS.get_name() == "Android":
 		if OS.get_granted_permissions().has("android.permission.RECORD_AUDIO"):
 			start_mic()
@@ -148,7 +151,9 @@ func _process(delta):
 		var i := phase
 		while int(i)<frames.size():
 			var sample := frames[int(i)]
-			var val := int(clampf((sample.x+sample.y)*0.5,-1.0,1.0)*32767)
+			var mono: float = (sample.x+sample.y)*0.5
+			input_peak = maxf(input_peak,absf(mono))
+			var val := int(clampf(mono,-1.0,1.0)*32767)
 			bytes.append(val & 255)
 			bytes.append((val >> 8) & 255)
 			i += ratio
@@ -161,6 +166,7 @@ func received(result: int, code: int, _headers: PackedStringArray, body: PackedB
 	if result != HTTPRequest.RESULT_SUCCESS or code != 200:
 		label_status.text = "Falha na conexão de voz ("+str(code)+")"
 		return
+	last_voice_ok = Time.get_ticks_msec()
 	if not listening: return
 	var data = JSON.parse_string(body.get_string_from_utf8())
 	if not data is Dictionary or not data.get("ok",false): return
