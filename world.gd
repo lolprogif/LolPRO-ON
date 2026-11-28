@@ -521,6 +521,10 @@ func _notification(what: int):
 
 func _unhandled_input(event):
 	if is_instance_valid(net) and net.cloud_active and net.health <= 0: return
+	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_MIDDLE:
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED else Input.MOUSE_MODE_CAPTURED
+		get_viewport().set_input_as_handled()
+		return
 	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_RIGHT:
 		if select_remote_at(event.position):
 			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
@@ -531,8 +535,7 @@ func _unhandled_input(event):
 	if not OS.has_feature("mobile") and event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
 		if not try_guard_click(event.position):
 			if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
-				click_world(event.position, false)
-				if is_instance_valid(combat_target): attack()
+				attack()
 			else:
 				click_world(event.position)
 	if event is InputEventScreenTouch and event.pressed:
@@ -625,7 +628,7 @@ func _physics_process(delta):
 				click_moving = false
 				player.rotation.y = atan2(attack_offset.x,attack_offset.z)
 				if attack_cooldown <= 0.0:
-					attack()
+					attack(false)
 	elif click_moving:
 		var offset := click_destination-player.global_position
 		offset.y = 0
@@ -633,6 +636,8 @@ func _physics_process(delta):
 			click_moving = false
 		else:
 			direction = offset.normalized()
+	if not typing and not OS.has_feature("mobile") and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
+		attack()
 	var running: bool = not touch_run # Corrida padrão; botão redondo alterna para caminhada.
 	var speed: float = 5.2 if running else 2.8
 	player.velocity.x = move_toward(player.velocity.x,direction.x*speed,delta*30.0)
@@ -719,60 +724,33 @@ func target_is_alive(target: Node3D) -> bool:
 				return int(entry.get("hp",100)) > 0
 	return target.is_in_group("attackable")
 
-func attack():
+func attack(manual: bool = true):
 	if is_instance_valid(net) and net.cloud_active and net.health <= 0: return
-	if not target_is_alive(combat_target):
+	if attack_cooldown > 0.0 or get_viewport().gui_get_focus_owner() is LineEdit: return
+	var target: Node3D = combat_target if not manual else acquire_nearby_target(2.15)
+	if not target_is_alive(target):
+		target = null
+	if not manual and target == null:
 		auto_attack = false
-		combat_target = null
-		if jumping and using_agent and attack_cooldown <= 0.0:
-			attack_cooldown = 0.58
-			brute_attack_index += 1
-			admin_animation_until = 0
-			animate("Attack1" if brute_attack_index % 2 == 1 else "Attack2")
-			attack_anim_until = Time.get_ticks_msec() + 580
 		return
-	if attack_cooldown > 0.0 or get_viewport().gui_get_focus_owner() is LineEdit:
-		return
-	if is_instance_valid(net) and net.cloud_active and net.health <= 0:
-		return
-	# Ataque manual exige um alvo selecionado explicitamente.
-	# Nunca procura/adota um alvo automaticamente ao apertar ATACAR.
-	if not is_instance_valid(combat_target):
-		return
-	var target_offset: Vector3 = combat_target.global_position - player.global_position
-	target_offset.y = 0.0
-	var target_distance := target_offset.length()
-	if target_distance > 2.15:
-		click_destination = combat_target.global_position
-		click_moving = true
-		auto_attack = true
-		return
-	if target_distance > 0.05:
-		player.rotation.y = atan2(target_offset.x,target_offset.z)
-	attack_cooldown = 0.45
-	if is_instance_valid(net) and net.cloud_active:
-		var target_id := ""
-		for id in net.remotes:
-			if net.remotes[id].get("node") == combat_target:
-				target_id = str(id)
-				break
-		if not target_id.is_empty():
-			net.request_attack(target_id)
+	if manual:
+		auto_attack = false
+	attack_cooldown = 0.60
 	if using_brute or using_agent:
 		brute_attack_index += 1
-		var next_attack := "Attack1" if brute_attack_index % 2 == 1 else "Attack2"
-		animate(next_attack)
+		animate("Attack1" if brute_attack_index % 2 == 1 else "Attack2")
 		admin_animation_until = Time.get_ticks_msec() + 580
 		attack_anim_until = admin_animation_until
-		var attack_state := next_attack
-		get_tree().create_timer(0.58).timeout.connect(func():
-			admin_animation_until = 0
-			if current == attack_state and not (is_instance_valid(net) and net.cloud_active and net.health <= 0):
-				animate("Jumping" if jumping else "Idle")
-		)
 	attack_effect(player)
-	if combat_target.has_method("take_damage"):
-		combat_target.take_damage(30)
+	if not is_instance_valid(target): return
+	if target.global_position.distance_to(player.global_position) > 2.15: return
+	if target.has_method("take_damage"):
+		target.take_damage(30)
+	elif free_combat and is_instance_valid(net) and net.cloud_active:
+		for id in net.remotes:
+			if net.remotes[id].get("node") == target:
+				net.request_attack(str(id))
+				break
 
 func attack_effect(actor: Node3D):
 	# Não sobrepor os clipes FBX de espada com a pose procedural de soco:
