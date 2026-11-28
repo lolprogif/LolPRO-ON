@@ -160,8 +160,8 @@ class Handler(BaseHTTPRequestHandler):
         voice_queues.pop(key,None); voice_last.pop(key,None)
       me=players.get(player_key)
       if not me or now-me['seen']>15: return self.reply({'ok':True,'packets':[]})
-      if now-voice_last.get(uid,-100)<0.04: return self.reply({'ok':True,'packets':[]})
-      voice_last[uid]=now
+      if now-voice_last.get(player_key,-100)<0.04: return self.reply({'ok':True,'packets':[]})
+      voice_last[player_key]=now
       if raw:
        for key,target in players.items():
         if key==player_key or now-target['seen']>15 or now-voice_last.get(key,-100)>3: continue
