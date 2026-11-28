@@ -81,8 +81,12 @@ func _ready():
 		skill_buttons.append(skill_button)
 		skill_button.pressed.connect(request_skill.bind(i))
 	var initial_skill_catalog: Array = preload("res://class_skills.gd").skills_for("Secret Agent" if world.using_agent else skill_class)
+	var skill_icons := ["🔥","☄","❄","🧊","⚡","🌩"]
 	for i in range(mini(6,initial_skill_catalog.size())):
 		skill_buttons[i].tooltip_text = str(initial_skill_catalog[i][0])
+		skill_buttons[i].text = skill_icons[i]
+		skill_buttons[i].add_theme_color_override("font_color",Color(1.0,0.88,0.55))
+		skill_buttons[i].add_theme_font_size_override("font_size",20)
 	var admin = preload("res://admin_panel.gd").new()
 	admin.net = self
 	layer.add_child(admin)
@@ -315,7 +319,7 @@ func cloud_done(result: int, code: int, _headers: PackedStringArray, body: Packe
 		for i in range(6):
 			skill_buttons[i].disabled = float(skill_cooldowns[i]) > 0 or skill_mana < 10+i*3
 			skill_buttons[i].tooltip_text = str(catalog[i][0]) if catalog.size()>i else ""
-			skill_buttons[i].text = str(i+1) if float(skill_cooldowns[i]) <= 0 else str(ceili(float(skill_cooldowns[i])))
+			skill_buttons[i].text = skill_icons[i] if float(skill_cooldowns[i]) <= 0 else str(ceili(float(skill_cooldowns[i])))
 		if own.get("skill_ack","") == skill_seq: skill_seq = ""
 		show_skill_event("self",world.player,own,skill_class)
 		var hud = world.get_children().filter(func(n): return n is CanvasLayer)[0]
