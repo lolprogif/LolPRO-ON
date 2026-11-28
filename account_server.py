@@ -144,7 +144,11 @@ class Handler(BaseHTTPRequestHandler):
     elif self.path=='/voice':
      row=db.execute('SELECT username FROM sessions WHERE token=? AND expires>?',(str(d.get('token','')),int(time.time()))).fetchone()
      if not row: raise ValueError('Invalid session')
-     uid=row[0]; now=time.time()
+     uid=row[0]
+     chosen=db.execute('SELECT slot FROM session_slots WHERE token=?',(str(d.get('token','')),)).fetchone()
+     slot=chosen[0] if chosen else 0
+     player_key=uid+':'+str(slot)
+     now=time.time()
      audio=d.get('audio','')
      if not isinstance(audio,str) or len(audio)>18000: raise ValueError('Invalid audio')
      try: raw=base64.b64decode(audio,validate=True)
@@ -154,16 +158,16 @@ class Handler(BaseHTTPRequestHandler):
       for key in list(voice_queues):
        if key not in players or now-players[key]['seen']>15:
         voice_queues.pop(key,None); voice_last.pop(key,None)
-      me=players.get(uid)
+      me=players.get(player_key)
       if not me or now-me['seen']>15: return self.reply({'ok':True,'packets':[]})
       if now-voice_last.get(uid,-100)<0.04: return self.reply({'ok':True,'packets':[]})
       voice_last[uid]=now
       if raw:
        for key,target in players.items():
-        if key==uid or now-target['seen']>15 or now-voice_last.get(key,-100)>3: continue
+        if key==player_key or now-target['seen']>15 or now-voice_last.get(key,-100)>3: continue
         if me.get('map_id','valoria')==target.get('map_id','valoria') and math.dist(me['pos'],target['pos'])<=20:
          q=voice_queues.setdefault(key,[])
-         q.append({'id':uid,'name':me['name'],'audio':audio,'time':now})
+         q.append({'id':player_key,'name':me['name'],'audio':audio,'time':now})
          del q[:-12]
       packets=[{k:v for k,v in item.items() if k!='time'} for item in voice_queues.pop(uid,[]) if now-item['time']<1.5]
      return self.reply({'ok':True,'packets':packets})
@@ -175,6 +179,7 @@ class Handler(BaseHTTPRequestHandler):
      char=db.execute('SELECT name FROM characters WHERE username=? AND slot=?',(row[0],slot)).fetchone()
      if not char: raise ValueError('Select character')
      row=(row[0],char[0])
+     player_key=row[0]+':'+str(slot)
      pos=d.get('pos')
      angle=d.get('angle')
      state=d.get('state')
@@ -259,7 +264,7 @@ class Handler(BaseHTTPRequestHandler):
        if me['hp']>0 and target_id and now-me['last_attack']>=0.6:
         me['last_attack']=now
         for key,target in players.items():
-         if key==row[0] or target['hp']<=0 or target.get('map_id','valoria')!=map_id: continue
+         if key==player_key or target['hp']<=0 or target.get('map_id','valoria')!=map_id: continue
          if target_id and key!=target_id: continue
          dx,dy,dz=[target['pos'][i]-pos[i] for i in range(3)]
          dist=math.sqrt(dx*dx+dy*dy+dz*dz)
@@ -291,7 +296,7 @@ class Handler(BaseHTTPRequestHandler):
          me['hp']=min(me.get('max_hp',100),me['hp']+30)
         else:
          for key,target in players.items():
-          if me.get('free_combat',False) and key!=row[0] and target.get('map_id','valoria')==map_id and target['hp']>0 and math.dist(pos,target['pos'])<= (5 if profile[0] in ('Xamã','Ninja') else 3):
+          if me.get('free_combat',False) and key!=player_key and target.get('map_id','valoria')==map_id and target['hp']>0 and math.dist(pos,target['pos'])<= (5 if profile[0] in ('Xamã','Ninja') else 3):
            target['hp']=max(0,target['hp']-max(1,15+idx*4+pa-pet_bonuses(target.get('pet',{}))[1]))
            if target['hp']==0: target['respawn_at']=now+3
       potion=str(d.get('potion',''))[:80]
@@ -302,7 +307,7 @@ class Handler(BaseHTTPRequestHandler):
       for online_player in players.values():
        online_player.setdefault('chat_text','')
        online_player.setdefault('chat_seq','')
-      others=[{k:item[k] for k in ('id','name','pos','angle','state','hp','attack_seq','weapon','armor','gear','ranks','chat_text','chat_seq')} for key,item in players.items() if key!=row[0] and item.get('map_id','valoria')==map_id]
+      others=[{k:item[k] for k in ('id','name','pos','angle','state','hp','attack_seq','weapon','armor','gear','ranks','chat_text','chat_seq')} for key,item in players.items() if key!=player_key and item.get('map_id','valoria')==map_id]
       for item in others:
        source=players[item['id']]
        item['pet']=source.get('pet',{})
