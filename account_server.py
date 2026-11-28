@@ -290,7 +290,7 @@ class Handler(BaseHTTPRequestHandler):
       idx=d.get('skill_index',-1)
       if skill and skill!=me.get('skill_ack',''):
        me['skill_ack']=skill
-       if type(idx) is int and 0<=idx<6 and me['level']>=[5,8,10,12,15,20][idx] and me['hp']>0 and me['mana']>=10+idx*3 and now>=cooldowns.get(idx,0):
+       if type(idx) is int and 0<=idx<6 and me['hp']>0 and me['mana']>=10+idx*3 and now>=cooldowns.get(idx,0):
         me['mana']-=10+idx*3
         cooldowns[idx]=now+4+idx*2
         me['skill_event']=skill
