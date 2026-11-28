@@ -477,8 +477,8 @@ func _physics_process(delta):
 			direction = offset.normalized()
 	var running: bool = not touch_run # Corrida padrão; botão redondo alterna para caminhada.
 	var speed: float = 5.2 if running else 2.8
-	player.velocity.x = move_toward(player.velocity.x,direction.x*speed,delta*20.0)
-	player.velocity.z = move_toward(player.velocity.z,direction.z*speed,delta*18.0)
+	player.velocity.x = move_toward(player.velocity.x,direction.x*speed,delta*30.0)
+	player.velocity.z = move_toward(player.velocity.z,direction.z*speed,delta*28.0)
 	var jump_now := Input.is_physical_key_pressed(KEY_SPACE) or touch_jump
 	if not player.is_on_floor():
 		player.velocity.y -= JUMP_GRAVITY * delta
