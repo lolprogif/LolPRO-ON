@@ -16,7 +16,7 @@ func cast(index: int, caster: Node3D, target: Node3D = null, apply_damage: bool 
 		target.call("take_damage", 22 + index * 7)
 
 func _play_pack_scene(index: int, origin: Vector3, destination: Vector3, caster: Node3D) -> void:
-	var key := NAMES[index].to_lower().replace(" ","_")
+	var key: String = str(NAMES[index]).to_lower().replace(" ","_")
 	var scene: PackedScene = scene_cache.get(key)
 	if scene == null:
 		var path := _find_asset(key, [".tscn",".scn",".glb",".gltf"])
@@ -33,7 +33,7 @@ func _play_pack_scene(index: int, origin: Vector3, destination: Vector3, caster:
 			_free_after(instance,3.0)
 
 func _play_pack_audio(index: int, origin: Vector3) -> void:
-	var key := NAMES[index].to_lower().replace(" ","_")
+	var key: String = str(NAMES[index]).to_lower().replace(" ","_")
 	var stream: AudioStream = audio_cache.get(key)
 	if stream == null:
 		var path := _find_asset(key, [".ogg",".wav",".mp3"])
@@ -58,14 +58,14 @@ func _find_asset(keyword: String, extensions: Array) -> String:
 		return ""
 	var stack: Array[String] = [root]
 	while not stack.is_empty():
-		var folder := stack.pop_back()
+		var folder: String = stack.pop_back()
 		var dir := DirAccess.open(folder)
 		if dir == null:
 			continue
 		dir.list_dir_begin()
 		var name := dir.get_next()
 		while not name.is_empty():
-			var path := folder.path_join(name)
+			var path: String = folder.path_join(name)
 			if dir.current_is_dir():
 				stack.append(path)
 			elif name.to_lower().contains(keyword):
