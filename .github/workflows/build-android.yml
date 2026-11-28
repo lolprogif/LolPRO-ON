@@ -140,6 +140,9 @@ jobs:
         run: |
           python3 -c 'import zipfile,pathlib; z=zipfile.ZipFile("assets/The_Secret_Agent.zip"); n=next(n for n in z.namelist() if n.lower().endswith(".glb")); pathlib.Path("assets/The_Secret_Agent.glb").write_bytes(z.read(n))'
 
+      - name: Extrair pacotes de habilidades
+        run: python3 tools/extract_spell_packs.py
+
       - name: Importar jogo e validar scripts
         shell: bash
         run: |
