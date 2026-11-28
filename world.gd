@@ -300,7 +300,7 @@ func animate(state):
 				for candidate in wanted:
 					for clip in ap.get_animation_list():
 						var normalized := String(clip).to_lower().replace("_"," ").replace("-"," ").strip_edges()
-						if clip != "RESET" and normalized == candidate:
+						if clip != "RESET" and (normalized == candidate or normalized.ends_with("/"+candidate)):
 							desired = String(clip)
 							break
 					if not desired.is_empty():
