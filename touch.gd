@@ -5,7 +5,7 @@ var zoom_touches := {}
 var pinch_span := 0.0
 var pinch_locked := false
 var tap_origins := {}
-var defaults := {"move":Vector2(0.15,0.78),"jump":Vector2(0.92,0.78),"attack":Vector2(0.78,0.78),"run":Vector2(0.78,0.56),"mic":Vector2(0.08,0.43)}
+var defaults := {"move":Vector2(0.15,0.78),"jump":Vector2(0.92,0.78),"attack":Vector2(0.78,0.78),"run":Vector2(0.78,0.56),"mic":Vector2(0.08,0.43),"crouch":Vector2(0.92,0.56)}
 var positions := {}
 var radii := {}
 var editing := false
@@ -92,7 +92,7 @@ func drag_toolbar(event: InputEvent):
 func reset_layout():
 	if is_instance_valid(toolbar): toolbar.position = Vector2(8,8)
 	positions = defaults.duplicate()
-	radii = {"move":45.0,"jump":36.0,"attack":36.0,"run":36.0,"mic":28.0}
+	radii = {"move":45.0,"jump":36.0,"attack":36.0,"run":36.0,"mic":28.0,"crouch":36.0}
 func center(key: String) -> Vector2:
 	var v := get_viewport_rect().size
 	var r := float(radii[key])
@@ -152,6 +152,7 @@ func _input(event):
 			elif hit == "jump": world.touch_jump = true
 			elif hit == "attack": world.attack()
 			elif hit == "run": world.touch_run = not world.touch_run
+			elif hit == "crouch": world.toggle_crouch()
 			elif hit == "mic": toggle_mobile_mic()
 			get_viewport().set_input_as_handled()
 		elif fingers.has(-1):
@@ -192,6 +193,7 @@ func _input(event):
 				world.attack()
 				get_viewport().set_input_as_handled()
 			elif hit == "run": world.touch_run = not world.touch_run
+			elif hit == "crouch": world.toggle_crouch()
 			elif hit == "mic": toggle_mobile_mic()
 			get_viewport().set_input_as_handled()
 		elif fingers.has(event.index):
@@ -307,7 +309,7 @@ func _draw():
 					draw_rect(Rect2(p+Vector2(r+3.0+float(bar)*5.0,8.0-h),Vector2(3.0,h)),tint)
 				draw_circle(p+Vector2(r+12.0,14.0),3.0,Color("55dd88") if connected else Color("ffb347"))
 			continue
-		var caption := str({"move":"Mover","jump":"Pular","attack":"Atacar","run":"Andar" if world.touch_run else "Correr"}[key])
+		var caption := str({"crouch":"Levantar" if world.crouching else "Agachar","move":"Mover","jump":"Pular","attack":"Atacar","run":"Andar" if world.touch_run else "Correr"}[key])
 		var font := ThemeDB.fallback_font
 		var fs := int(clampf(r*0.4,12,24))
 		draw_string(font,p+Vector2(-font.get_string_size(caption,HORIZONTAL_ALIGNMENT_LEFT,-1,fs).x/2,fs/3.0),caption,HORIZONTAL_ALIGNMENT_LEFT,-1,fs)
