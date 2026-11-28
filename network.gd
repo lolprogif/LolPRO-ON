@@ -272,6 +272,9 @@ func update_remote(id,pos: Vector3,angle: float,state: String,display_name: Stri
 	if not model.has_meta("standing_scale"): model.set_meta("standing_scale",model.scale)
 	var base: Vector3 = model.get_meta("standing_scale")
 	model.scale = base * Vector3(1.0,0.78 if state in ["CrouchIdle","CrouchWalk"] else 1.0,1.0)
+	if world.play_real_crouch(model,state):
+		model.scale = base
+		return
 	var aps = model.find_children("*","AnimationPlayer",true,false)
 	if not aps.is_empty():
 		var ap: AnimationPlayer = aps[0]
