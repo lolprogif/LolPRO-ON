@@ -1,4 +1,6 @@
 extends Node
+
+const SKILL_ICONS := ["🔥","☄","❄","🧊","⚡","🌩"]
 var world: Node3D
 var status: Label
 var address: LineEdit
@@ -81,10 +83,9 @@ func _ready():
 		skill_buttons.append(skill_button)
 		skill_button.pressed.connect(request_skill.bind(i))
 	var initial_skill_catalog: Array = preload("res://class_skills.gd").skills_for("Secret Agent" if world.using_agent else skill_class)
-	var skill_icons := ["🔥","☄","❄","🧊","⚡","🌩"]
 	for i in range(mini(6,initial_skill_catalog.size())):
 		skill_buttons[i].tooltip_text = str(initial_skill_catalog[i][0])
-		skill_buttons[i].text = skill_icons[i]
+		skill_buttons[i].text = SKILL_ICONS[i]
 		skill_buttons[i].add_theme_color_override("font_color",Color(1.0,0.88,0.55))
 		skill_buttons[i].add_theme_font_size_override("font_size",20)
 	var admin = preload("res://admin_panel.gd").new()
