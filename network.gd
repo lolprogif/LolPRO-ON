@@ -339,7 +339,7 @@ func cloud_done(result: int, code: int, _headers: PackedStringArray, body: Packe
 		hud.apply_progress(own)
 		if str(own.get("item_seq","")) == item_seq: item_seq = ""; item_action = ""
 		hud.refresh()
-		var next_generation := int(own.get("generation",0))
+		var next_generation: int = int(own.get("generation",0))
 		if next_generation != generation:
 			generation = next_generation
 			world.travel_to_map(str(own.get("map_id",world.current_map)))
