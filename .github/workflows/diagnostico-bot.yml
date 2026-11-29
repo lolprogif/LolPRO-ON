@@ -59,7 +59,7 @@ jobs:
               var tap: AnimationPlayer = target_aps[0]
               var target_root: Node = tap.get_node_or_null(tap.root_node)
               print("TARGET BONES=",tsk.get_bone_count()," AP root_node=",tap.root_node," root=",target_root," skeleton_path=",target_root.get_path_to(tsk) if target_root else "NULL")
-              print("PLAYER SETTINGS active=",tap.active," speed_scale=",tap.speed_scale," callback_mode_process=",tap.callback_mode_process," process=",tap.is_processing()," physics_process=",tap.is_physics_processing()," autoplay=",tap.autoplay)
+              print("PLAYER SETTINGS active=",tap.active," speed_scale=",tap.speed_scale," callback_mode_process=",tap.callback_mode_process," process_mode=",tap.process_mode," process=",tap.is_processing()," physics_process=",tap.is_physics_processing()," autoplay=",tap.autoplay)
               print("SKELETON SETTINGS show_rest_only=",tsk.show_rest_only," inside_tree=",tsk.is_inside_tree()," visible=",target.visible)
               if target_root == null:
                   print("FAIL: AnimationPlayer root_node does not resolve"); quit(1); return
@@ -127,7 +127,10 @@ jobs:
                   for i in range(tsk.get_bone_count()): before.append(tsk.get_bone_pose_rotation(i))
                   var full = "probe/"+name
                   tap.play(full)
-                  tap.advance(0.25)
+                  await process_frame
+                  await process_frame
+                  await process_frame
+                  print("AFTER FRAMES ",name," position=",tap.current_animation_position," process=",tap.is_processing()," physics_process=",tap.is_physics_processing()," process_mode=",tap.process_mode)
                   var changed=0
                   for i in range(tsk.get_bone_count()):
                       var a: Quaternion = before[i]
