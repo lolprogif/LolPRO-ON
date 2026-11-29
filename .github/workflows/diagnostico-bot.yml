@@ -540,6 +540,11 @@ jobs:
                       zombies_ok = zombies_ok and world.zombie_arena.mobs[0].health==0 and not world.zombie_arena.mobs[0].is_in_group("attackable") and world.zombie_arena.mobs[0].ap.assigned_animation=="zombie/Death"
                   world.zombie_arena.clear()
                   world.current_map = "valoria"
+              var aim_ok: bool = is_equal_approx(world.rifle_ray_sphere(Vector3.ZERO,Vector3.FORWARD,Vector3(0,0,-5),0.4),4.6) and world.rifle_ray_sphere(Vector3.ZERO,Vector3.FORWARD,Vector3(2,0,-5),0.4)<0.0 and world.rifle_ray_sphere(Vector3.ZERO,Vector3.FORWARD,Vector3(0,0,5),0.4)<0.0
+              var reticle = shortcut_hud.rifle_crosshair
+              aim_ok = aim_ok and is_instance_valid(reticle) and reticle.mouse_filter==Control.MOUSE_FILTER_IGNORE and reticle.size.x<=20 and reticle.size.y<=20
+              print("RIFLE CENTER AIM AND SMALL CROSSHAIR RESULT ",aim_ok)
+              if not aim_ok: failed = true
               print("ZOMBIE MODEL RESULT ",zombies_ok)
               if not zombies_ok: failed = true
               quit(1 if failed else 0)
