@@ -37,11 +37,15 @@ func equip(world: Node3D, bot: Node3D, enabled: bool) -> void:
 		visual.show()
 	else:
 		if is_instance_valid(visual): visual.hide()
-	ap.stop()
-	if enabled:
-		play(world,bot,"Idle",1.0)
-	else:
-		world.play_actor_base_animation(bot,"Idle")
+	# Switch straight to a valid pose, rather than blending from the FBX rest pose.
+	var next_clip := "bot_external/BotIdle"
+	if enabled and ensure_clip(world,ap,sk,"idle"):
+		next_clip = "rifle/idle"
+	if ap.has_animation(next_clip):
+		ap.play(next_clip,0.0)
+		ap.seek(0.0,true)
+		ap.advance(0.0)
+		sk.force_update_all_bone_transforms()
 
 func request_aim(bot: Node3D) -> void:
 	if is_equipped(bot): bot.set_meta("rifle_aim_until",Time.get_ticks_msec()+700)

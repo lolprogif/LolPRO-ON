@@ -331,6 +331,8 @@ func find_compatible_bone(skeleton: Skeleton3D, source_name: String) -> int:
 func setup_bot_external_animations(actor_override: Node3D = null):
 	var actor: Node3D = actor_override if is_instance_valid(actor_override) else (models.get("Avatar") as Node3D)
 	if not is_instance_valid(actor): return
+	actor.hide()
+	actor.set_meta("bot_pose_ready",false)
 	var target_players := actor.find_children("*", "AnimationPlayer", true, false)
 	var target_skeletons := actor.find_children("*", "Skeleton3D", true, false)
 	if target_skeletons.is_empty():
@@ -378,14 +380,24 @@ func setup_bot_external_animations(actor_override: Node3D = null):
 			target_ap.advance(0.0)
 			target_skeleton.force_update_all_bone_transforms()
 			actor.set_meta("bot_pose_ready", true)
-			actor.show()
-		# Startup called animate("Idle") before deferred import; replay idle now.
+			reveal_bot_after_pose(actor,target_ap,target_skeleton)
+		# Startup pose is applied before the mesh becomes visible.
 		if actor == models.get("Avatar"):
 			current = ""
 			animate("Idle")
 	else:
 		push_warning("Nenhuma trilha compatível encontrada nas animações FBX do X Bot")
 
+
+# Keep the mesh hidden until the skeleton and render-side skin have had time to update.
+func reveal_bot_after_pose(actor: Node3D, ap: AnimationPlayer, sk: Skeleton3D) -> void:
+	await get_tree().process_frame
+	await get_tree().process_frame
+	if not is_instance_valid(actor) or not is_instance_valid(ap) or not is_instance_valid(sk): return
+	if not actor.is_inside_tree() or not bool(actor.get_meta("bot_pose_ready",false)): return
+	ap.advance(0.0)
+	sk.force_update_all_bone_transforms()
+	actor.show()
 
 func import_bot_clip(source_path: String, clip_name: String, target_skeleton: Skeleton3D, target_root: Node) -> Animation:
 	var source_scene = load(source_path)
@@ -803,7 +815,6 @@ func animate(state, playback_rate: float = 1.0):
 	var actor: Node3D = models["Avatar"]
 	if not actor.get_meta("bot_pose_ready", false): return
 	play_actor_base_animation(actor, motion, playback_rate)
-	actor.show()
 	current = motion
 
 # Copy only compatible skeletal rotation tracks; never display the source mesh.

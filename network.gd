@@ -134,6 +134,8 @@ func join():
 func leave():
 	cloud_active = false
 	cloud_request.cancel_request()
+	skill_events.clear()
+	skill_seq = ""
 	attack_queue.clear()
 	attack_seq = ""
 	attack_target_id = ""
@@ -303,6 +305,7 @@ func update_remote(id,pos: Vector3,angle: float,state: String,display_name: Stri
 			model.hide()
 			model.queue_free()
 		model = replacement
+		model.hide()
 		r.node.add_child(model)
 		r.model = model
 		r.model_path = model_path
@@ -459,13 +462,18 @@ func request_skill(index: int):
 	elif not cloud_active:
 		world.cast_spell(index,world.player,true)
 
+func accept_skill_event(id: String, seq: String, dead: bool) -> bool:
+	# The first snapshot contains history, not a new cast. Record it silently.
+	var first_snapshot := not skill_events.has(id)
+	var previous: String = str(skill_events.get(id,""))
+	skill_events[id] = seq
+	return not first_snapshot and not dead and not seq.is_empty() and previous != seq
+
 func show_skill_event(id: String, actor: Node3D, data: Dictionary, cl: String):
 	var seq := str(data.get("skill_event",""))
-	if bool(actor.get_meta("is_dead",false)):
-		skill_events[id] = seq
-		return
-	if seq.is_empty() or skill_events.get(id,"") == seq: return
-	skill_events[id] = seq
+	if not accept_skill_event(id,seq,bool(actor.get_meta("is_dead",false))): return
+	# Local casts already play on the deliberate input in request_skill().
+	if id == "self": return
 	world.cast_spell(int(data.get("skill_index",0)),actor,false)
 
 func show_remote_pet(actor: Node3D, data: Dictionary):

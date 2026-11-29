@@ -199,6 +199,7 @@ func _ready():
 	for item in [["Personagem","character"],["Inventário","inventory"],["Amigos","community"],["Opções","system"]]:
 		var n: String = item[0]
 		var icon_button := TextureButton.new()
+		icon_button.focus_mode = Control.FOCUS_NONE
 		icon_button.texture_normal = load("res://taskbar/bottons/"+item[1]+"_button_01.png") as Texture2D
 		icon_button.texture_hover = load("res://taskbar/bottons/"+item[1]+"_button_02.png") as Texture2D
 		icon_button.texture_pressed = load("res://taskbar/bottons/"+item[1]+"_button_03.png") as Texture2D
@@ -889,6 +890,8 @@ func pages(parent: Node, count: int, columns: int, slots: int):
 		grid_slots(v,columns,slots)
 func toggle(n: String):
 	if windows.has(n):
+		var focused := get_viewport().gui_get_focus_owner()
+		if focused is BaseButton: focused.release_focus()
 		windows[n].visible = not windows[n].visible
 		if windows[n].visible: windows[n].move_to_front()
 func apply_progress(data: Dictionary):
@@ -1148,6 +1151,13 @@ func merlis_image(parent: Control, path: String, pos: Vector2, dimensions: Vecto
 	image.size = dimensions
 
 func _input(event):
+	# Space is a world movement key, never the UI's accept button.
+	if event is InputEventKey and (event.physical_keycode == KEY_SPACE or event.keycode == KEY_SPACE):
+		var focused := get_viewport().gui_get_focus_owner()
+		if not focused is LineEdit and not focused is TextEdit:
+			if focused is BaseButton: focused.release_focus()
+			get_viewport().set_input_as_handled()
+			return
 	if handle_shortcut_pointer(event):
 		get_viewport().set_input_as_handled()
 		return
