@@ -358,10 +358,25 @@ func setup_bot_external_animations(actor_override: Node3D = null):
 			for key in range(source_clip.track_get_key_count(track)):
 				var key_time := source_clip.track_get_key_time(track,key)
 				var key_value = source_clip.track_get_key_value(track,key)
-				if track_type == Animation.TYPE_ROTATION_3D:
+						if track_type == Animation.TYPE_ROTATION_3D:
 					var source_rotation: Quaternion = key_value
 					var delta_rotation := source_rest.basis.get_rotation_quaternion().inverse() * source_rotation
-					var target_rotation := target_rest.basis.get_rotation_quaternion() * delta_rotation
+					# Suaviza levemente a inclinação e o recolhimento dos braços na corrida,
+					# preservando a passada original e a animação de caminhada.
+					var pose_weight := 1.0
+					if clip_name == "BotRun":
+						match normalize_bone_label(target_bone_name):
+							"spine": pose_weight = 0.78
+							"spine1": pose_weight = 0.82
+							"spine2": pose_weight = 0.90
+							"hips": pose_weight = 0.92
+							"neck": pose_weight = 0.95
+							"head": pose_weight = 0.96
+							"leftshoulder", "rightshoulder": pose_weight = 0.94
+							"leftarm", "rightarm": pose_weight = 0.92
+							"leftforearm", "rightforearm": pose_weight = 0.96
+					var softened_delta := Quaternion.IDENTITY.slerp(delta_rotation, pose_weight)
+					var target_rotation := target_rest.basis.get_rotation_quaternion() * softened_delta
 					transferred.track_insert_key(new_track,key_time,target_rotation.normalized())
 				elif track_type == Animation.TYPE_POSITION_3D:
 					var source_position: Vector3 = key_value
@@ -384,6 +399,10 @@ func setup_bot_external_animations(actor_override: Node3D = null):
 	if imported > 0:
 		if target_ap.has_animation_library("bot_external"): target_ap.remove_animation_library("bot_external")
 		target_ap.add_animation_library("bot_external", library)
+		# A movimentação do personagem é controlada pela física. Remove o deslocamento
+		# horizontal embutido nos FBX, mantendo o balanço vertical natural do corpo.
+		for locomotion_clip in ["BotIdle", "BotWalk", "BotRun"]:
+			remove_horizontal_motion(target_ap, "bot_external/" + locomotion_clip, false)
 		print("Animações X Bot carregadas: ", imported, "/3; ", library.get_animation_list())
 		# Startup called animate("Idle") before deferred import; replay idle now.
 		if actor == models.get("Avatar"):
@@ -439,6 +458,7 @@ func play_bot_punch_on_actor(actor: Node3D, clip_short_name: String) -> bool:
 		return false
 	var clip: Animation = ap.get_animation(clip_path)
 	clip.loop_mode = Animation.LOOP_NONE
+	ap.speed_scale = 1.0
 	remove_horizontal_motion(ap, clip_path, false)
 	ap.stop()
 	ap.play(clip_path, 0.06)
@@ -493,15 +513,18 @@ func ensure_damage_animations(actor: Node3D) -> AnimationPlayer:
 func play_death_animation(actor: Node3D):
 	return
 
-func play_actor_base_animation(actor: Node3D, state: String):
+func play_actor_base_animation(actor: Node3D, state: String, playback_rate: float = 1.0):
 	if not is_instance_valid(actor): return
 	var aps := actor.find_children("*", "AnimationPlayer", true, false)
 	if aps.is_empty(): return
 	var ap: AnimationPlayer = aps[0]
 	var clip: String = str({"Idle":"bot_external/BotIdle","Walking":"bot_external/BotWalk","Running":"bot_external/BotRun"}.get(state,"bot_external/BotIdle"))
+	# Acelera/desacelera o ciclo junto com a velocidade real do corpo, evitando
+	# que os pés continuem correndo no mesmo ritmo enquanto o personagem freia.
+	ap_speed_scale(ap, playback_rate if state in ["Walking", "Running"] else 1.0)
 	if ap.has_animation(clip):
 		if ap.current_animation != clip or not ap.is_playing():
-			ap.play(clip,0.10)
+			ap.play(clip,0.16)
 
 func play_damage_reaction(actor: Node3D, clip_name: String = "Hit_Chest", restore_state: String = "Idle"):
 	return
@@ -512,14 +535,14 @@ func preview_admin_animation(state: String):
 	animate(state)
 	admin_animation_until = Time.get_ticks_msec() + 2500
 
-func animate(state):
+func animate(state, playback_rate: float = 1.0):
 	if not models.has("Avatar"): return
 	var motion: String = str(state)
 	if motion == "CrouchWalk": motion = "Walking"
 	if motion not in ["Idle","Walking","Running"]: motion = "Idle"
 	var actor: Node3D = models["Avatar"]
 	actor.show()
-	play_actor_base_animation(actor, motion)
+	play_actor_base_animation(actor, motion, playback_rate)
 	current = motion
 
 # Copy only compatible skeletal rotation tracks; never display the source mesh.
@@ -581,6 +604,7 @@ func play_jump_on_selected_model() -> bool:
 		if models[key] is Node3D:
 			models[key].visible = key == "Idle"
 	ap.stop()
+	ap.speed_scale = 1.0
 	ap.play(clip_name, -1.0, ap.get_animation(clip_name).length / JUMP_DURATION)
 	return true
 
@@ -750,7 +774,20 @@ func _physics_process(delta):
 		player.velocity = Vector3.ZERO
 	if direction.length() > 0.01: player.rotation.y = lerp_angle(player.rotation.y,atan2(direction.x,direction.z),1.0-exp(-12.0*delta))
 	if Time.get_ticks_msec() >= attack_anim_until and Time.get_ticks_msec() >= damage_anim_until:
-		animate("Jumping" if jumping else (("CrouchIdle" if direction.length()<0.01 else "CrouchWalk") if crouching else ("Idle" if direction.length()<0.01 else ("Running" if running else "Walking"))))
+		# Usa a velocidade horizontal real (não só a tecla pressionada) para
+		# manter a passada até o corpo terminar de frear.
+		var planar_speed := Vector2(player.velocity.x, player.velocity.z).length()
+		var moving_now := direction.length() > 0.01 or planar_speed > 0.18
+		var locomotion_state := "Idle"
+		var animation_rate := 1.0
+		if jumping:
+			locomotion_state = "Jumping"
+		elif crouching:
+			locomotion_state = "CrouchIdle" if not moving_now else "CrouchWalk"
+		elif moving_now:
+			locomotion_state = "Running" if running else "Walking"
+			animation_rate = clampf(planar_speed / maxf(speed, 0.01), 0.55, 1.10)
+		animate(locomotion_state, animation_rate)
 	pivot.position = pivot.position.lerp(player.position + Vector3(0,1.5,0),1.0-exp(-12.0*delta))
 	pivot.rotation = Vector3(pitch,yaw,0)
 	camera.position.z = lerpf(camera.position.z,distance,1.0-exp(-12.0*delta))
@@ -758,13 +795,16 @@ func _physics_process(delta):
 
 # Physics owns jump height; remove animated vertical root motion during jumps.
 func remove_horizontal_motion(ap: AnimationPlayer, clip: String, lock_vertical: bool):
+	if not ap.has_animation(clip): return
 	var anim := ap.get_animation(clip)
 	for track in range(anim.get_track_count()):
 		if anim.track_get_type(track) != Animation.TYPE_POSITION_3D:
 			continue
-		var path := String(anim.track_get_path(track)).to_lower()
-		var bone := path.get_slice(":", 1)
-		if not (bone.ends_with("hips") or bone.ends_with("root") or bone.ends_with("pelvis") or bone.is_empty()):
+		var path: NodePath = anim.track_get_path(track)
+		var bone := ""
+		if path.get_subname_count() > 0:
+			bone = normalize_bone_label(String(path.get_subname(path.get_subname_count() - 1)))
+		if not (bone in ["hips", "root", "pelvis"] or bone.is_empty()):
 			continue
 		if anim.track_get_key_count(track) == 0:
 			continue
@@ -776,6 +816,10 @@ func remove_horizontal_motion(ap: AnimationPlayer, clip: String, lock_vertical: 
 			if lock_vertical:
 				value.y = initial.y
 			anim.track_set_key_value(track, key, value)
+
+func ap_speed_scale(ap: AnimationPlayer, rate: float) -> void:
+	if is_instance_valid(ap):
+		ap.speed_scale = clampf(rate, 0.55, 1.10)
 
 func acquire_nearby_target(max_distance: float = 7.0) -> Node3D:
 	var candidates: Array = get_tree().get_nodes_in_group("attackable")
