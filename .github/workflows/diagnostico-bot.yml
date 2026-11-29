@@ -402,6 +402,25 @@ jobs:
               print("RIFLE FACING RESULT equip=",equip_keeps_facing," camera=",camera_keeps_facing," move=",armed_move_ok," aim=",armed_aim_ok," release=",release_keeps_facing," unequip=",unequip_keeps_facing)
               if not equip_keeps_facing or not camera_keeps_facing or not armed_move_ok or not armed_aim_ok or not release_keeps_facing or not unequip_keeps_facing: failed = true
               camera_touch.queue_free()
+              var shortcut_hud = world.get_children().filter(func(node): return node is CanvasLayer)[0]
+              shortcut_hud.shortcut_profile = "diagnostic"
+              shortcut_hud.shortcut_ids = ["","","","","","","",""]
+              var shortcut_ok: bool = shortcut_hud.quick_buttons.size()==8 and shortcut_hud.skill_sources.size()==6
+              shortcut_hud.place_shortcut("weapon",-1,7)
+              shortcut_hud.place_shortcut("skill:2",-1,0)
+              shortcut_hud.place_shortcut("weapon",7,0)
+              shortcut_ok = shortcut_ok and shortcut_hud.shortcut_ids[0]=="weapon" and shortcut_hud.shortcut_ids[7]=="skill:2"
+              shortcut_hud.load_shortcuts()
+              shortcut_ok = shortcut_ok and shortcut_hud.shortcut_ids[0]=="weapon" and shortcut_hud.shortcut_ids[7]=="skill:2"
+              shortcut_hud.clear_shortcut(7)
+              shortcut_ok = shortcut_ok and shortcut_hud.shortcut_ids[7]==""
+              shortcut_hud.weapon = 0
+              shortcut_hud.activate_shortcut("weapon")
+              shortcut_ok = shortcut_ok and shortcut_hud.weapon==1 and world.rifle_mode.is_equipped(actor)
+              shortcut_hud.activate_shortcut("weapon")
+              shortcut_ok = shortcut_ok and shortcut_hud.weapon==0 and not world.rifle_mode.is_equipped(actor)
+              print("CUSTOM SHORTCUT RESULT ",shortcut_ok)
+              if not shortcut_ok: failed = true
               quit(1 if failed else 0)
           EOF
           /tmp/godot/Godot_v4.7.2-stable_linux.x86_64 --headless --path . --script res://world_check.gd

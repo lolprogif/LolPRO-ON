@@ -487,6 +487,7 @@ func done(result: int,code: int,_headers: PackedStringArray,body: PackedByteArra
 		get_tree().set_meta("online_endpoint",endpoint.text.strip_edges())
 		get_tree().set_meta("online_token",token)
 		get_tree().set_meta("hud_profile",user.text.strip_edges().to_lower())
+		get_tree().set_meta("hud_character_slot",selected_slot)
 		get_tree().set_meta("selected_avatar",preview_avatar)
 		get_tree().set_meta("saved_world_position",d.get("position",[0,0.65,0]))
 		get_tree().set_meta("saved_world_angle",d.get("angle",0.0))

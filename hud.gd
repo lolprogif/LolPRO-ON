@@ -8,6 +8,27 @@ class MiniMapWidget extends Control:
 
 var world: Node3D
 var quick_buttons: Array[Button] = []
+const SLOT_KEYS := [KEY_1,KEY_2,KEY_3,KEY_4,KEY_F1,KEY_F2,KEY_F3,KEY_F4]
+const SLOT_LABELS := ["1","2","3","4","F1","F2","F3","F4"]
+const SKILL_ICONS := ["✦","☄","❄","◆","⚡","✧"]
+const SHORTCUT_FILE := "user://quickbar.cfg"
+var shortcut_ids: Array[String] = ["","","","","","","",""]
+var shortcut_profile := "offline"
+var shortcut_settings := ConfigFile.new()
+var shortcut_sources: Dictionary = {}
+var skill_sources: Array[Button] = []
+var shortcut_catalog: Array = []
+var shortcut_class := ""
+var shortcut_pointer := -2
+var shortcut_origin := Vector2.ZERO
+var shortcut_payload := ""
+var shortcut_from := -1
+var shortcut_dragging := false
+var shortcut_ghost: Label
+var shortcut_equip_target: Button
+var shortcut_remove_target: Button
+var shortcut_last_touch_ms := -1000
+
 var drag_panel: Control
 var drag_offset := Vector2.ZERO
 var root: Control
@@ -158,6 +179,8 @@ func _ready():
 	xp_bar.size = Vector2(393,9)
 	wallet_label = label(bottom,"100 moedas  •  5 poções")
 	wallet_label.position = Vector2(10,0)
+	shortcut_profile = str(get_tree().get_meta("hud_profile","offline"))+"#"+str(get_tree().get_meta("hud_character_slot",0))
+	load_shortcuts()
 	for i in range(8):
 		var slot := Button.new()
 		slot.text = str(i+1) if i<4 else "F"+str(i-3)
@@ -167,7 +190,8 @@ func _ready():
 		bottom.add_child(slot)
 		slot.position = Vector2(301+35*i+(8 if i>=4 else 0),40)
 		slot.size = Vector2(32,32)
-		if i<6: quick_buttons.append(slot)
+		quick_buttons.append(slot)
+		slot.add_theme_font_size_override("font_size",12)
 	var menu := HBoxContainer.new()
 	bottom.add_child(menu)
 	menu.position = Vector2(660,49)
@@ -194,24 +218,17 @@ func _ready():
 			else: toggle(n))
 		extra.tooltip_text = n
 
-	# Skill window: expose the six equipped powers instead of leaving the
-	# Habilidades shortcut pointing to a window that does not exist.
-	var skills_panel := window("Habilidades",Vector2(310,300),true)
-	label(skills_panel,"Poderes do personagem • custo de mana e recarga")
-	var skill_catalog: Array = preload("res://class_skills.gd").skills_for("Guerreiro")
-	var skill_icons := ["✦","☄","❄","◆","⚡","✧"]
-	for i in range(mini(6,skill_catalog.size())):
-		var skill_name := str(skill_catalog[i][0])
-		var skill_index := i
-		var skill_button := button(skills_panel,"%d  %s  •  %s" % [i+1,skill_icons[i],skill_name],func(): activate_hud_skill(skill_index))
-		skill_button.custom_minimum_size.y = 34
-		skill_button.tooltip_text = "Ativar poder %s" % skill_name
-		if i < quick_buttons.size():
-			quick_buttons[i].tooltip_text = "%s — %s" % [str(i+1),skill_name]
-			quick_buttons[i].text = skill_icons[i]
-			quick_buttons[i].add_theme_color_override("font_color",Color(1.0,0.88,0.55))
-			quick_buttons[i].add_theme_font_size_override("font_size",20)
-			quick_buttons[i].z_index = 10
+	var skills_panel := window("Habilidades",Vector2(270,300))
+	label(skills_panel,"Arraste os poderes para a barra inferior.")
+	for i in range(6):
+		var source := Button.new()
+		source.focus_mode = Control.FOCUS_NONE
+		source.custom_minimum_size.y = 32
+		skills_panel.add_child(source)
+		skill_sources.append(source)
+		shortcut_sources[source] = "skill:"+str(i)
+	shortcut_remove_target = button(skills_panel,"Remover atalho • solte aqui",func(): pass)
+	update_shortcut_catalog("Guerreiro")
 
 	var settings_shortcut := button(root,"⚙ Opções",func(): toggle("Opções"))
 	settings_shortcut.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
@@ -301,15 +318,20 @@ func _ready():
 	var inv := window("Inventário",Vector2(300,440),true)
 	label(inv,"Equipamentos iniciais")
 	weapon_button = button(inv,"Equipar rifle",func(): item_action("weapon"))
+	shortcut_sources[weapon_button] = "weapon"
+	label(inv,"Arraste itens para os atalhos livres.")
 	armor_button = button(inv,"Equipar armadura",func(): item_action("armor"))
+	shortcut_sources[armor_button] = "armor"
 	var equipment := GridContainer.new()
 	equipment.columns = 2
 	inv.add_child(equipment)
 	for key in gear_names:
 		var kind: String = key
 		gear_buttons[kind] = button(equipment,gear_names[kind],func(): item_action(kind))
+		shortcut_sources[gear_buttons[kind]] = kind
 	money = label(inv,"Moedas: 100")
 	stock = button(inv,"Poção x5",use_potion)
+	shortcut_sources[stock] = "potion"
 	build_item_inventory(inv)
 	button(inv,"Trajes / Aura / Pet",func(): toggle("Trajes"))
 	build_appearance_preview()
@@ -320,7 +342,7 @@ func _ready():
 	stats_label = label(c,"Nível 1 • EXP 0 / 100")
 	for line in ["VIT 10   INT 10   STR 10   DEX 10","Ataque 10   Defesa 5","Velocidade: caminhada / corrida","Dano mágico • evasão • bônus: pendentes"]:
 		label(c,line)
-	for n in ["Habilidades","Emoções"]:
+	for n in ["Emoções"]:
 		var v := window(n,Vector2(300,300))
 		label(v,"Espaços reservados — ainda sem ações")
 		grid_slots(v,6,24)
@@ -403,6 +425,7 @@ func _ready():
 		world.player.position = Vector3(0,0.1,0)
 		world.player.velocity = Vector3.ZERO)
 	label(tp,"Outros mapas e NPC físico: pendentes")
+	refresh_shortcuts()
 func open_update_panel() -> void:
 	if windows.has("Opções"):
 		windows["Opções"].show()
@@ -502,6 +525,192 @@ func update_download_done(result: int, code: int, _headers: PackedStringArray, _
 			update_status.text = "Não foi possível iniciar o atualizador."
 		return
 	get_tree().quit()
+
+func valid_shortcut(id: String) -> bool:
+	if id.begins_with("skill:"):
+		var number := id.trim_prefix("skill:")
+		return number.is_valid_int() and int(number)>=0 and int(number)<6
+	return id in ["weapon","armor","potion","helmet","boots","gloves","necklace","ring","bracelet","shield"]
+
+func load_shortcuts() -> void:
+	shortcut_settings.load(SHORTCUT_FILE)
+	var saved = shortcut_settings.get_value(shortcut_profile,"slots",[])
+	shortcut_ids = ["","","","","","","",""]
+	if saved is Array:
+		for i in range(mini(saved.size(),shortcut_ids.size())):
+			if saved[i] is String and valid_shortcut(saved[i]): shortcut_ids[i] = saved[i]
+
+func save_shortcuts() -> void:
+	shortcut_settings.set_value(shortcut_profile,"slots",shortcut_ids)
+	if shortcut_settings.save(SHORTCUT_FILE) != OK: push_warning("Não foi possível salvar os atalhos.")
+
+func shortcut_name(id: String) -> String:
+	if id.begins_with("skill:"):
+		var index := int(id.trim_prefix("skill:"))
+		if index >= 0 and index < shortcut_catalog.size(): return str(shortcut_catalog[index][0])
+	if id == "weapon": return "Rifle"
+	if id == "armor": return "Armadura"
+	if id == "potion": return "Poção"
+	return str(gear_names.get(id,""))
+
+func shortcut_symbol(id: String) -> String:
+	if id.begins_with("skill:"): return SKILL_ICONS[int(id.trim_prefix("skill:"))]
+	return str({"weapon":"RFL","armor":"ARM","potion":"HP","helmet":"CAP","boots":"BOT","gloves":"LUV","necklace":"COL","ring":"ANL","bracelet":"PUL","shield":"ESC"}.get(id,""))
+
+func update_shortcut_catalog(character_class: String) -> void:
+	if shortcut_class != character_class:
+		shortcut_class = character_class
+		shortcut_catalog = preload("res://class_skills.gd").skills_for(character_class)
+		for i in range(skill_sources.size()):
+			skill_sources[i].text = SKILL_ICONS[i]+"  "+shortcut_name("skill:"+str(i))
+			skill_sources[i].tooltip_text = "Clique para usar ou arraste para um atalho."
+	refresh_shortcuts()
+
+func refresh_shortcuts() -> void:
+	for i in range(quick_buttons.size()):
+		var slot := quick_buttons[i]
+		var id: String = shortcut_ids[i]
+		var symbol := shortcut_symbol(id)
+		if id.begins_with("skill:") and is_instance_valid(world.net) and world.net.cloud_active:
+			var index := int(id.trim_prefix("skill:"))
+			if float(world.net.skill_cooldowns[index]) > 0:
+				symbol = str(ceili(float(world.net.skill_cooldowns[index])))
+		slot.text = SLOT_LABELS[i] if id.is_empty() else symbol+"\n"+SLOT_LABELS[i]
+		slot.tooltip_text = SLOT_LABELS[i]+" • "+("Espaço livre" if id.is_empty() else shortcut_name(id)+" • arraste para trocar")
+		slot.add_theme_color_override("font_color",Color("8fd5a5") if id=="weapon" and weapon!=0 else Color("efd398"))
+
+func place_shortcut(id: String, source: int, destination: int) -> void:
+	if not valid_shortcut(id) or destination<0 or destination>=shortcut_ids.size(): return
+	if source>=0 and source<shortcut_ids.size():
+		if source==destination: return
+		shortcut_ids[source] = shortcut_ids[destination]
+	shortcut_ids[destination] = id
+	save_shortcuts()
+	refresh_shortcuts()
+
+func clear_shortcut(index: int) -> void:
+	if index<0 or index>=shortcut_ids.size(): return
+	shortcut_ids[index] = ""
+	save_shortcuts()
+	refresh_shortcuts()
+
+func activate_shortcut(id: String) -> void:
+	if not valid_shortcut(id): return
+	if id.begins_with("skill:"): activate_hud_skill(int(id.trim_prefix("skill:")))
+	elif id=="potion": use_potion()
+	else: item_action(id)
+
+func shortcut_hit(control: Control, point: Vector2) -> bool:
+	if not is_instance_valid(control) or not control.is_visible_in_tree(): return false
+	if not Rect2(Vector2.ZERO,control.size).has_point(control.get_global_transform_with_canvas().affine_inverse()*point): return false
+	var parent := control.get_parent()
+	while parent is Control:
+		if parent is ScrollContainer or parent.clip_contents:
+			if not Rect2(Vector2.ZERO,parent.size).has_point(parent.get_global_transform_with_canvas().affine_inverse()*point): return false
+		parent = parent.get_parent()
+	return true
+
+func top_window_at(point: Vector2) -> Control:
+	var children := root.get_children()
+	for i in range(children.size()-1,-1,-1):
+		var child := children[i]
+		if child is PanelContainer and shortcut_hit(child,point): return child
+	return null
+
+func shortcut_source_at(point: Vector2) -> Button:
+	var top := top_window_at(point)
+	for source in shortcut_sources:
+		if is_instance_valid(source) and shortcut_hit(source,point) and (top==null or top.is_ancestor_of(source)):
+			return source
+	return null
+
+func shortcut_slot_at(point: Vector2) -> int:
+	if top_window_at(point)!=null: return -1
+	for i in range(quick_buttons.size()):
+		if shortcut_hit(quick_buttons[i],point): return i
+	return -1
+
+func blocks_world_pointer(point: Vector2) -> bool:
+	return top_window_at(point)!=null or shortcut_slot_at(point)>=0 or shortcut_source_at(point)!=null
+
+func reset_shortcut_pointer() -> void:
+	shortcut_pointer = -2
+	shortcut_payload = ""
+	shortcut_from = -1
+	shortcut_dragging = false
+	if is_instance_valid(shortcut_ghost):
+		shortcut_ghost.queue_free()
+		shortcut_ghost = null
+
+func handle_shortcut_pointer(event: InputEvent) -> bool:
+	var pointer := -2
+	var point := Vector2.ZERO
+	var pressed := false
+	var released := false
+	var moved := false
+	if event is InputEventScreenTouch:
+		pointer = event.index
+		point = event.position
+		pressed = event.pressed
+		released = not event.pressed
+	elif event is InputEventScreenDrag:
+		pointer = event.index
+		point = event.position
+		moved = true
+	elif event is InputEventMouseButton or event is InputEventMouseMotion:
+		point = event.position
+		if event.device == InputEvent.DEVICE_ID_EMULATION and (shortcut_pointer>=0 or Time.get_ticks_msec()-shortcut_last_touch_ms<250):
+			return true
+		pointer = -1
+		if event is InputEventMouseButton:
+			if event.button_index == MOUSE_BUTTON_RIGHT and event.pressed:
+				var remove := shortcut_slot_at(point)
+				if remove>=0:
+					clear_shortcut(remove)
+					return true
+			if event.button_index != MOUSE_BUTTON_LEFT: return false
+			pressed = event.pressed
+			released = not event.pressed
+		else: moved = true
+	else: return false
+	if shortcut_pointer == -2:
+		if not pressed: return false
+		var slot := shortcut_slot_at(point)
+		var source := shortcut_source_at(point)
+		if slot<0 and source==null: return false
+		shortcut_pointer = pointer
+		shortcut_origin = point
+		shortcut_from = slot
+		shortcut_payload = shortcut_ids[slot] if slot>=0 else str(shortcut_sources[source])
+		shortcut_dragging = false
+		if pointer>=0: shortcut_last_touch_ms = Time.get_ticks_msec()
+		return true
+	if pointer!=shortcut_pointer: return false
+	if pointer>=0: shortcut_last_touch_ms = Time.get_ticks_msec()
+	if moved and not shortcut_payload.is_empty():
+		if not shortcut_dragging and point.distance_to(shortcut_origin)>8.0:
+			shortcut_dragging = true
+			shortcut_ghost = Label.new()
+			shortcut_ghost.text = shortcut_name(shortcut_payload)
+			shortcut_ghost.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			shortcut_ghost.z_index = 120
+			root.add_child(shortcut_ghost)
+		if shortcut_dragging: shortcut_ghost.position = root.get_global_transform_with_canvas().affine_inverse()*point+Vector2(10,-24)
+	if released:
+		if event is InputEventScreenTouch and event.canceled:
+			reset_shortcut_pointer()
+			return true
+		if shortcut_dragging:
+			var destination := shortcut_slot_at(point)
+			if destination>=0: place_shortcut(shortcut_payload,shortcut_from,destination)
+			elif shortcut_hit(shortcut_equip_target,point) and not shortcut_payload.begins_with("skill:") and shortcut_payload!="potion":
+				item_action(shortcut_payload)
+			elif shortcut_from>=0 and (shortcut_hit(shortcut_remove_target,point) or top_window_at(point)==null):
+				clear_shortcut(shortcut_from)
+		elif point.distance_to(shortcut_origin)<=8.0:
+			activate_shortcut(shortcut_payload)
+		reset_shortcut_pointer()
+	return true
 
 func activate_hud_skill(index: int) -> void:
 	if is_instance_valid(world.net) and world.net.has_method("request_skill"):
@@ -681,6 +890,7 @@ func pages(parent: Node, count: int, columns: int, slots: int):
 func toggle(n: String):
 	if windows.has(n):
 		windows[n].visible = not windows[n].visible
+		if windows[n].visible: windows[n].move_to_front()
 func apply_progress(data: Dictionary):
 	hp_bar.max_value = int(data.get("max_hp",100))
 	update_pet(data.get("pet",{}))
@@ -720,6 +930,7 @@ func refresh():
 	money.text = "Moedas: %d" % coins
 	stock.text = "Poção x%d" % potions
 	hp_bar.value = hp
+	refresh_shortcuts()
 func use_potion():
 	if is_instance_valid(world.net) and world.net.cloud_active:
 		world.net.request_potion()
@@ -753,7 +964,14 @@ func _process(_delta):
 		preview_fx.scale = Vector3.ONE * (0.85 + float(preview_rank)*0.035 + sin(preview_time*3.0)*0.04)
 func _unhandled_key_input(event):
 	if event.pressed and not event.echo:
+		if get_viewport().gui_get_focus_owner() is LineEdit: return
+		var slot_index: int = SLOT_KEYS.find(event.keycode)
+		if slot_index >= 0:
+			activate_shortcut(shortcut_ids[slot_index])
+			get_viewport().set_input_as_handled()
+			return
 		if event.keycode == KEY_I: toggle("Inventário")
+		if event.keycode == KEY_K: toggle("Habilidades")
 		if event.keycode == KEY_ESCAPE:
 			var closed := false
 			for panel in windows.values():
@@ -782,17 +1000,10 @@ func build_item_inventory(parent: Node):
 			if category == "Proteção" and not key in ["armor","helmet","boots","gloves","shield"]: continue
 			if category == "Acessórios" and not key in ["ring","necklace","bracelet"]: continue
 			var kind: String = key
-			var item = preload("res://inventory_item.gd").new()
-			item.kind = kind
-			item.text = inventory_items[kind]
-			item.pressed.connect(func(): item_action(kind))
-			list.add_child(item)
+			var item := button(list,inventory_items[kind],func(): item_action(kind))
+			shortcut_sources[item] = kind
 			upgrade_buttons[kind] = button(list,"Melhorar "+inventory_items[kind],func(): item_action("upgrade:"+kind))
-	var target = preload("res://inventory_item.gd").new()
-	target.text = "Arraste um item aqui para equipar / desequipar"
-	target.drop_target = true
-	target.equip_requested.connect(item_action)
-	parent.add_child(target)
+	shortcut_equip_target = button(parent,"Arraste um item aqui para equipar / desequipar",func(): pass)
 
 func build_appearance_preview():
 	var v := window("Trajes",Vector2(300,330))
@@ -899,7 +1110,7 @@ func return_to_character_selection():
 
 func disconnect_to_login():
 	if is_instance_valid(world.net): world.net.leave()
-	for key in ["online_token","online_endpoint","hud_profile"]:
+	for key in ["online_token","online_endpoint","hud_profile","hud_character_slot"]:
 		if get_tree().has_meta(key): get_tree().remove_meta(key)
 	get_tree().change_scene_to_file("res://Login.tscn")
 
@@ -937,6 +1148,9 @@ func merlis_image(parent: Control, path: String, pos: Vector2, dimensions: Vecto
 	image.size = dimensions
 
 func _input(event):
+	if handle_shortcut_pointer(event):
+		get_viewport().set_input_as_handled()
+		return
 	if not is_instance_valid(drag_panel): return
 	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and not event.pressed:
 		drag_panel = null

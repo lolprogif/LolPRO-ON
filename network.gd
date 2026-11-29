@@ -28,7 +28,6 @@ var remote_attacks := {}
 var skill_seq := ""
 var skill_index := -1
 var skill_events := {}
-var skill_buttons: Array[Button] = []
 var mana_label: Label
 var outgoing_chat := ""
 var outgoing_chat_seq := ""
@@ -83,16 +82,7 @@ func _ready():
 		revive_buttons.append(revive_button)
 		revive_button.pressed.connect(request_revive.bind(choice))
 	death_panel.hide()
-	for i in range(6):
-		var skill_button: Button = hud.quick_buttons[i]
-		skill_buttons.append(skill_button)
-		skill_button.pressed.connect(request_skill.bind(i))
-	var initial_skill_catalog: Array = preload("res://class_skills.gd").skills_for(skill_class)
-	for i in range(mini(6,initial_skill_catalog.size())):
-		skill_buttons[i].tooltip_text = str(initial_skill_catalog[i][0])
-		skill_buttons[i].text = SKILL_ICONS[i]
-		skill_buttons[i].add_theme_color_override("font_color",Color(1.0,0.88,0.55))
-		skill_buttons[i].add_theme_font_size_override("font_size",20)
+	hud.update_shortcut_catalog(skill_class)
 	var admin = preload("res://admin_panel.gd").new()
 	admin.net = self
 	layer.add_child(admin)
@@ -385,11 +375,7 @@ func cloud_done(result: int, code: int, _headers: PackedStringArray, body: Packe
 		skill_cooldowns = own.get("cooldowns",[0,0,0,0,0,0])
 		mana_label.text = "MP %d/100" % skill_mana
 		world.get_children().filter(func(n): return n is CanvasLayer)[0].mana_bar.value = skill_mana
-		var catalog: Array = preload("res://class_skills.gd").skills_for(skill_class)
-		for i in range(6):
-			skill_buttons[i].disabled = health <= 0 or float(skill_cooldowns[i]) > 0 or skill_mana < 10+i*3
-			skill_buttons[i].tooltip_text = str(catalog[i][0]) if catalog.size()>i else ""
-			skill_buttons[i].text = SKILL_ICONS[i] if float(skill_cooldowns[i]) <= 0 else str(ceili(float(skill_cooldowns[i])))
+		world.get_children().filter(func(node): return node is CanvasLayer)[0].update_shortcut_catalog(skill_class)
 		if own.get("skill_ack","") == skill_seq: skill_seq = ""
 		show_skill_event("self",world.player,own,skill_class)
 		var hud = world.get_children().filter(func(n): return n is CanvasLayer)[0]
@@ -465,17 +451,13 @@ func request_item(cmd: String):
 func request_skill(index: int):
 	if index < 0 or index >= 6:
 		return
-	if cloud_active and health > 0 and skill_seq.is_empty() and not skill_buttons[index].disabled:
+	if cloud_active and health > 0 and skill_seq.is_empty() and float(skill_cooldowns[index])<=0 and skill_mana>=10+index*3:
 		skill_index = index
 		skill_seq = str(Time.get_ticks_usec())+"-"+str(randi())
 		world.cast_spell(index,world.player,true)
 		skill_events["self"] = skill_seq
 	elif not cloud_active:
 		world.cast_spell(index,world.player,true)
-
-func _unhandled_key_input(event: InputEvent):
-	if event is InputEventKey and event.pressed and not event.echo and event.keycode >= KEY_1 and event.keycode <= KEY_6:
-		request_skill(event.keycode-KEY_1)
 
 func show_skill_event(id: String, actor: Node3D, data: Dictionary, cl: String):
 	var seq := str(data.get("skill_event",""))
