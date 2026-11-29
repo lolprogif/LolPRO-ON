@@ -124,40 +124,19 @@ func _ready():
 	player.add_child(col)
 	if player.position.x > 700.0 and player.position.z > 700.0:
 		current_map = "bosses"
-	var avatar_id := str(get_tree().get_meta("selected_avatar","whiteclown"))
-	if avatar_id == "warrior_m": avatar_id = "sura"
-	if avatar_id == "secret_agent" and ResourceLoader.exists("res://assets/The_Secret_Agent.glb"):
-		var agent_scene = load("res://assets/The_Secret_Agent.glb")
-		if agent_scene is PackedScene:
-			var agent: Node3D = agent_scene.instantiate() as Node3D
-			if agent != null:
-				player.add_child(agent)
-				models["Avatar"] = agent
-				using_agent = true
-	if using_agent:
-		setup_agent_external_animations()
-	elif avatar_id in ["whiteclown","sura"]:
-		# Carrega somente o Idle ao entrar. Caminhada, corrida e ataques são
-		# carregados sob demanda para reduzir o pico de memória no Windows.
-		using_brute = true
-		brute_motion_paths = {
-			"Idle":"Idle.fbx",
-			"Walking":"Walking.fbx",
-			"Running":"Running.fbx",
-			"Jumping":"Jumping.fbx",
-			"Attack1":"Sword And Shield Slash.fbx",
-			"Attack2":"Stable Sword Outward Slash.fbx"
-		}
-		ensure_brute_motion("Idle")
+	# Single playable character for the clean rebuild: X Bot.
+	var avatar_id := "xbot"
+	var xbot_path := "res://assets/X Bot.fbx"
+	var xbot_scene = load(xbot_path)
+	if xbot_scene is PackedScene:
+		var xbot_model: Node3D = xbot_scene.instantiate() as Node3D
+		if xbot_model != null:
+			player.add_child(xbot_model)
+			models["Avatar"] = xbot_model
+			using_agent = false
+			using_brute = false
 	else:
-		var custom_path: String = "res://assets/Character.fbx"
-		var avatar_scene = load(custom_path)
-		if avatar_scene is PackedScene:
-			var avatar_model: Node3D = avatar_scene.instantiate() as Node3D
-			player.add_child(avatar_model)
-			models["Avatar"] = avatar_model
-		else:
-			push_error("Modelo não importado: "+custom_path)
+		push_error("X Bot não foi importado pelo Godot: " + xbot_path)
 	if models.is_empty():
 		push_error("Nenhum modelo FBX importado")
 	add_child(pivot)

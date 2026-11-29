@@ -282,7 +282,8 @@ func update_remote(id,pos: Vector3,angle: float,state: String,display_name: Stri
 	if bool(r.node.get_meta("is_dead",false)) and int(r.get("hp",100)) <= 0: return
 	if r.state == state and r.get("avatar","") == avatar: return
 	var motion: String = "Idle" if state in ["CrouchIdle","Attack1","Attack2"] else ("Walking" if state == "CrouchWalk" else state)
-	var model_path: String = str({"sura":"res://sura_male_novice.glb","warrior_m":"res://warrior_m_4-1.glb","secret_agent":"res://assets/The_Secret_Agent.glb","erika_archer":"res://assets/erika_archer.fbx","maria":"res://assets/maria.fbx"}.get(avatar,"res://assets/"+("Idle" if motion == "Jumping" else motion)+".fbx"))
+	# All remote playable avatars use the same X Bot base model.
+	var model_path: String = "res://assets/X Bot.fbx"
 	if state == "Jumping" and r.get("avatar","") == avatar and is_instance_valid(r.model):
 		model_path = str(r.get("model_path",model_path))
 	var model: Node3D = r.model
