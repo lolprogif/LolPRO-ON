@@ -539,6 +539,7 @@ func setup_bot_gait_layer(actor: Node3D, ap: AnimationPlayer, sk: Skeleton3D) ->
 	actor.set_meta("bot_gait_phase",0.0)
 	actor.set_meta("bot_gait_weight",0.0)
 	ap.mixer_applied.connect(apply_bot_gait_layer.bind(actor,ap,sk))
+	ap.mixer_applied.connect(align_bot_attack_forward.bind(actor,ap,sk))
 
 func update_bot_gait(actor: Node3D, state: String, rate: float, delta: float) -> void:
 	if not is_instance_valid(actor) or not actor.has_meta("bot_gait_clips"): return
@@ -586,6 +587,58 @@ func apply_bot_gait_layer(actor: Node3D, ap: AnimationPlayer, sk: Skeleton3D) ->
 				sk.set_bone_pose_position(bone,sk.get_bone_pose_position(bone).lerp(clip.position_track_interpolate(t,sample),weight))
 			Animation.TYPE_SCALE_3D:
 				sk.set_bone_pose_scale(bone,sk.get_bone_pose_scale(bone).lerp(clip.scale_track_interpolate(t,sample),weight))
+
+# Forward is the same +Z direction used by the player movement and network rotation.
+# Apply after the gait layer so an airborne hip pose cannot turn the punches sideways.
+func bot_attack_forward(actor: Node3D, sk: Skeleton3D) -> Vector3:
+	var facing: Node3D = actor.get_parent() as Node3D
+	if not is_instance_valid(facing): facing = actor
+	return (sk.global_basis.inverse() * facing.global_basis.z).normalized()
+
+func bot_attack_flat(v: Vector3, up: Vector3) -> Vector3:
+	return v - up * v.dot(up)
+
+func bot_rotate_pose_yaw(sk: Skeleton3D, bone: int, from: Vector3, toward: Vector3, up: Vector3, weight: float) -> void:
+	if bone < 0 or weight <= 0.001: return
+	var a := bot_attack_flat(from,up)
+	var b := bot_attack_flat(toward,up)
+	if a.length_squared() < 0.000001 or b.length_squared() < 0.000001: return
+	var angle := a.normalized().signed_angle_to(b.normalized(),up)
+	var pose := sk.get_bone_global_pose(bone)
+	pose.basis = Basis(up,angle*weight) * pose.basis
+	sk.set_bone_global_pose(bone,pose)
+
+func align_bot_attack_forward(actor: Node3D, ap: AnimationPlayer, sk: Skeleton3D) -> void:
+	if ap.current_animation != "bot_external/BotJabCross": return
+	var forward := bot_attack_forward(actor,sk)
+	var up := (sk.global_basis.inverse()*Vector3.UP).normalized()
+	var left := find_compatible_bone(sk,"leftarm")
+	var right := find_compatible_bone(sk,"rightarm")
+	var spine := find_compatible_bone(sk,"spine")
+	var head := find_compatible_bone(sk,"head")
+	if left < 0 or right < 0 or spine < 0: return
+	# Derive the rig's anatomical front from its rest pose, not an assumed FBX axis.
+	var rest_side := sk.get_bone_global_rest(right).origin-sk.get_bone_global_rest(left).origin
+	var sign_front := 1.0 if up.cross(rest_side).dot(forward) >= 0.0 else -1.0
+	var side := sk.get_bone_global_pose(right).origin-sk.get_bone_global_pose(left).origin
+	var chest_forward := up.cross(side)*sign_front
+	# Keep a little boxing twist, but don't let the upper body face sideways.
+	bot_rotate_pose_yaw(sk,spine,chest_forward,forward,up,0.85)
+	if head >= 0:
+		var head_local_forward := sk.get_bone_global_rest(head).basis.inverse()*forward
+		var head_forward := sk.get_bone_global_pose(head).basis*head_local_forward
+		bot_rotate_pose_yaw(sk,head,head_forward,forward,up,0.90)
+	# Correct each fist's horizontal direction around its actual impact, without
+	# changing the original elbow flex, attack cadence, legs, or vertical jump.
+	var time := ap.current_animation_position
+	for hit in [[left,"lefthand",0.40],[right,"righthand",0.67]]:
+		var arm: int = hit[0]
+		var hand := find_compatible_bone(sk,str(hit[1]))
+		if hand < 0: continue
+		var weight := 1.0-smoothstep(0.035,0.13,absf(time-float(hit[2])))
+		if weight <= 0.001: continue
+		var punch := sk.get_bone_global_pose(hand).origin-sk.get_bone_global_pose(arm).origin
+		bot_rotate_pose_yaw(sk,arm,punch,forward,up,weight)
 
 func play_actor_base_animation(actor: Node3D, state: String, playback_rate: float = 1.0):
 	if not is_instance_valid(actor): return

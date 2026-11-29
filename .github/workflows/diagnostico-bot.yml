@@ -181,15 +181,18 @@ jobs:
               print("JUMP RESULT clip=",ap.current_animation," duration=",jump_clip.length," speed=",ap.speed_scale)
               world.animate("Idle")
               var gait: Dictionary = actor.get_meta("bot_gait_clips",{})
-              for state in ["Walking","Running"]:
-                  var gait_name = "BotWalk" if state=="Walking" else "BotRun"
+              for state in ["Walking","Running","Jumping"]:
+                  var gait_name = "BotWalk" if state=="Walking" else ("BotJump" if state=="Jumping" else "BotRun")
                   if not gait.has(gait_name) or gait[gait_name]["tracks"].size()<6:
                       print("GAIT FAIL: missing lower-body tracks ",state)
                       failed = true
                       continue
                   world.play_bot_punch("BotJabCross")
                   ap.seek(0.4,true)
-                  var before_arm = sk.get_bone_pose_rotation(sk.find_bone("mixamorig_LeftArm"))
+                  var left = sk.find_bone("mixamorig_LeftArm")
+                  var right = sk.find_bone("mixamorig_RightArm")
+                  var left_hand = sk.find_bone("mixamorig_LeftHand")
+                  var right_hand = sk.find_bone("mixamorig_RightHand")
                   var leg = sk.find_bone("mixamorig_LeftUpLeg")
                   world.update_bot_gait(actor,state,1.0,0.2)
                   actor.set_meta("bot_gait_phase",0.1)
@@ -198,11 +201,16 @@ jobs:
                   actor.set_meta("bot_gait_phase",0.6)
                   ap.seek(0.4,true)
                   var second_leg = sk.get_bone_pose_rotation(leg)
-                  var after_arm = sk.get_bone_pose_rotation(sk.find_bone("mixamorig_LeftArm"))
                   var leg_changes = absf(first_leg.dot(second_leg))<0.9999
-                  var arm_same = absf(before_arm.dot(after_arm))>0.9999
-                  print("GAIT RESULT ",state," tracks=",gait[gait_name]["tracks"].size()," leg_changes=",leg_changes," arm_same=",arm_same)
-                  if not leg_changes or not arm_same: failed = true
+                  var forward: Vector3 = world.bot_attack_forward(actor,sk)
+                  var up = (sk.global_basis.inverse()*Vector3.UP).normalized()
+                  var jab_vector = sk.get_bone_global_pose(left_hand).origin-sk.get_bone_global_pose(left).origin
+                  var jab_dot = world.bot_attack_flat(jab_vector,up).normalized().dot(world.bot_attack_flat(forward,up).normalized())
+                  ap.seek(0.67,true)
+                  var cross_vector = sk.get_bone_global_pose(right_hand).origin-sk.get_bone_global_pose(right).origin
+                  var cross_dot = world.bot_attack_flat(cross_vector,up).normalized().dot(world.bot_attack_flat(forward,up).normalized())
+                  print("GAIT FORWARD RESULT ",state," leg_changes=",leg_changes," jab_dot=",jab_dot," cross_dot=",cross_dot)
+                  if not leg_changes or jab_dot<0.85 or cross_dot<0.85: failed = true
               quit(1 if failed else 0)
           EOF
           /tmp/godot/Godot_v4.7.2-stable_linux.x86_64 --headless --path . --script res://world_check.gd
