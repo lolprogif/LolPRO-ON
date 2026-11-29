@@ -97,8 +97,8 @@ var ammo_granted := 0
 var ammo_settings := ConfigFile.new()
 var ammo_save_signature := ""
 const INVENTORY_STATE := "user://inventory_v2.cfg"
-const EQUIP_TYPES := ["helmet","armor","gloves","boots","weapon","shield","necklace","ring","bracelet"]
-const SLOT_NAMES := {"helmet":"Capacete","armor":"Armadura","gloves":"Luvas","boots":"Botas","weapon":"Arma","shield":"Escudo","necklace":"Colar","ring":"Anel","bracelet":"Pulseira"}
+const EQUIP_TYPES := ["helmet","armor","gloves","boots","weapon","sword","shield","necklace","ring","bracelet"]
+const SLOT_NAMES := {"helmet":"Capacete","armor":"Armadura","gloves":"Luvas","boots":"Botas","weapon":"Arma","sword":"Espada","shield":"Escudo","necklace":"Colar","ring":"Anel","bracelet":"Pulseira"}
 
 var chat: RichTextLabel
 var chat_bubble: Label3D
@@ -421,10 +421,11 @@ func _ready():
 			coins += 5
 			refresh())
 	label(shop,"M4 e munição de teste • fale com o NPC Loja")
-	var rifle_shop_button := button(shop,"Comprar M4 • 50 moedas",func(): buy_inventory_item("weapon"))
+	var rifle_shop_button := button(shop,"M4 • Grátis (0 moedas)",func(): buy_inventory_item("weapon"))
+	button(shop,"Espada Gloom Dragon • Grátis (0 moedas)",func(): buy_inventory_item("sword"))
 	rifle_shop_button.icon = m4_icon
 	rifle_shop_button.add_theme_constant_override("icon_max_width",44)
-	button(shop,"Comprar 30 munições • 5 moedas",func(): buy_inventory_item("ammo"))
+	button(shop,"Pegar 30 munições • Grátis (0 moedas)",func(): buy_inventory_item("ammo"))
 	label(shop,"Itens comprados vão para a mochila.")
 	var opt_window := window("Opções",Vector2(300,360))
 	label(opt_window,"Qualidade gráfica")
@@ -583,7 +584,7 @@ func valid_shortcut(id: String) -> bool:
 	if id.begins_with("skill:"):
 		var number := id.trim_prefix("skill:")
 		return number.is_valid_int() and int(number)>=0 and int(number)<6
-	return id in ["weapon","armor","potion","helmet","boots","gloves","necklace","ring","bracelet","shield"]
+	return id in ["weapon","sword","armor","potion","helmet","boots","gloves","necklace","ring","bracelet","shield"]
 
 func load_shortcuts() -> void:
 	shortcut_settings.load(SHORTCUT_FILE)
@@ -602,6 +603,7 @@ func shortcut_name(id: String) -> String:
 		var index := int(id.trim_prefix("skill:"))
 		if index >= 0 and index < shortcut_catalog.size(): return str(shortcut_catalog[index][0])
 	if id == "weapon": return "M4"
+	if id == "sword": return "Espada Gloom Dragon"
 	if id == "pet": return "Medalha do Dragão"
 	if id == "armor": return "Armadura"
 	if id == "potion": return "Poção"
@@ -609,7 +611,7 @@ func shortcut_name(id: String) -> String:
 
 func shortcut_symbol(id: String) -> String:
 	if id.begins_with("skill:"): return SKILL_ICONS[int(id.trim_prefix("skill:"))]
-	return str({"weapon":"RFL","armor":"ARM","potion":"HP","helmet":"CAP","boots":"BOT","gloves":"LUV","necklace":"COL","ring":"ANL","bracelet":"PUL","shield":"ESC"}.get(id,""))
+	return str({"weapon":"RFL","sword":"ESP","armor":"ARM","potion":"HP","helmet":"CAP","boots":"BOT","gloves":"LUV","necklace":"COL","ring":"ANL","bracelet":"PUL","shield":"ESC"}.get(id,""))
 
 func update_shortcut_catalog(character_class: String) -> void:
 	if shortcut_class != character_class:
@@ -999,6 +1001,8 @@ func item_action(cmd: String):
 		if inventory_ready: world.net.request_item(cmd)
 		return
 	equipped_items[cmd] = 1-int(equipped_items.get(cmd,0))
+	if cmd=="weapon" and equipped_items[cmd]: equipped_items["sword"]=0
+	if cmd=="sword" and equipped_items[cmd]: equipped_items["weapon"]=0
 	weapon = int(equipped_items.get("weapon",0))
 	armor = int(equipped_items.get("armor",0))
 	world.show_gear(world.player,{"weapon":weapon,"armor":armor,"gear":equipped_items})
@@ -1007,14 +1011,12 @@ func item_action(cmd: String):
 
 func buy_inventory_item(kind: String) -> void:
 	if not world.near_ammo_shop(): return
-	if kind=="weapon" and owns_item("weapon"): return
-	var price := 50 if kind=="weapon" else 5
-	if coins<price: return
+	if kind not in ["weapon","sword","ammo"]: return
+	if kind in ["weapon","sword"] and owns_item(kind): return
 	if is_instance_valid(world.net) and world.net.cloud_active:
-		if inventory_ready: world.net.request_item("buy_m4" if kind=="weapon" else "buy_ammo")
+		if inventory_ready: world.net.request_item("buy_m4" if kind=="weapon" else ("buy_sword" if kind=="sword" else "buy_ammo"))
 		return
-	coins -= price
-	if kind=="weapon": owned_items["weapon"]=1
+	if kind in ["weapon","sword"]: owned_items[kind]=1
 	else: world.rifle_mode.reserve += 30
 	save_inventory_local()
 	refresh()
@@ -1187,7 +1189,7 @@ func build_new_inventory() -> void:
 		elif event is InputEventScreenDrag: preview_stage.rotate_y(event.relative.x*0.015))
 	var right := VBoxContainer.new()
 	equipment.add_child(right)
-	for kind in ["weapon","shield","necklace","ring"]:
+	for kind in ["weapon","sword","shield","necklace","ring"]:
 		add_equipment_slot(right,kind)
 	var belt := HBoxContainer.new()
 	inv.add_child(belt)
