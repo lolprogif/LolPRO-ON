@@ -12,6 +12,7 @@ on:
       - 'tools/extract_rifle_pack.py'
       - 'tools/prepare_m4.py'
       - 'assets/m4_-_fps_weapon_animations_pack_v.1.glb'
+      - 'assets/portal.glb'
       - 'rifle_mode.gd'
       - 'hud.gd'
       - 'network.gd'
@@ -469,6 +470,16 @@ jobs:
               var monster_grounded: bool = is_instance_valid(test_monster) and is_equal_approx(test_monster.position.x,14.0) and is_equal_approx(test_monster.position.z,-5.0) and absf(test_monster.position.y-0.03)<0.5
               print("TEST MONSTER LOCATION RESULT ",monster_grounded)
               if not monster_grounded: failed = true
+              var new_portal := world.get_node_or_null("BossAnimatedPortal/PortalModel") as Node3D
+              var portal_ok: bool = is_instance_valid(new_portal) and is_instance_valid(world.boss_return_guard)
+              if portal_ok:
+                  var portal_players := new_portal.find_children("*","AnimationPlayer",true,false)
+                  portal_ok = not portal_players.is_empty() and is_equal_approx(new_portal.global_position.y,1.679*0.7)
+                  if portal_ok:
+                      var portal_ap := portal_players[0] as AnimationPlayer
+                      portal_ok = portal_ap.is_playing() and portal_ap.get_animation(portal_ap.assigned_animation).loop_mode==Animation.LOOP_LINEAR
+              print("BOSS PORTAL RESULT ",portal_ok)
+              if not portal_ok: failed = true
               quit(1 if failed else 0)
           EOF
           timeout 180s /tmp/godot/Godot_v4.7.2-stable_linux.x86_64 --headless --path . --script res://world_check.gd

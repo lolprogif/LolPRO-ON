@@ -1824,8 +1824,37 @@ func create_boss_map() -> void:
 	# Novo mapa aberto, com a mesma área útil (48 x 48), sem construções,
 	# paredes ou pilares. Mantém somente o portal e o NPC de retorno.
 	map_box("BossMapFloor",BOSS_CENTER + Vector3(0,-0.25,0),Vector3(500,0.5,500),Color("34313d"))
-	castle_portal(BOSS_CENTER + Vector3(0,2.6,-12),Vector3(0,0.2,0))
+	create_boss_portal()
 	create_boss_return_guard()
+
+func create_boss_portal() -> void:
+	# Portal by gneissler (CC BY 4.0). Original asset and animation preserved.
+	# The model base reaches y=-1.679 in source coordinates; bring it to the map floor.
+	var path := "res://assets/portal.glb"
+	if not ResourceLoader.exists(path):
+		push_warning("Portal novo não encontrado.")
+		return
+	var scene := load(path) as PackedScene
+	if scene == null: return
+	var portal := scene.instantiate() as Node3D
+	if portal == null: return
+	var holder := Node3D.new()
+	holder.name = "BossAnimatedPortal"
+	add_child(holder)
+	holder.position = BOSS_CENTER + Vector3(0,0,-12.5)
+	portal.name = "PortalModel"
+	holder.add_child(portal)
+	portal.scale = Vector3.ONE * 0.7
+	portal.position.y = 1.679 * 0.7
+	for node in portal.find_children("*","AnimationPlayer",true,false):
+		var ap := node as AnimationPlayer
+		for clip in ap.get_animation_list():
+			if clip == "RESET": continue
+			var anim := ap.get_animation(clip)
+			anim.loop_mode = Animation.LOOP_LINEAR
+			ap.play(clip)
+			break
+	# Decorative only: the existing return NPC remains responsible for teleporting.
 
 func create_boss_return_guard() -> void:
 	var path := "res://assets/portal_guard.fbx"
