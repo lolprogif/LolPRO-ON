@@ -50,21 +50,28 @@ jobs:
                   print(name," players=",players.size()," skeletons=",source_skeletons.size())
                   var valid = false
                   for ap in players:
+                      var selected = null
                       for clip in ap.get_animation_list():
-                          if String(clip).get_file().to_upper() == "RESET": continue
-                          var anim = ap.get_animation(clip)
-                          var matched = 0
-                          for i in range(anim.get_track_count()):
-                              var path = anim.track_get_path(i)
-                              if path.get_subname_count() == 0: continue
-                              var bone = String(path.get_subname(path.get_subname_count()-1)).to_lower()
-                              for j in range(sk.get_bone_count()):
-                                  var label = String(sk.get_bone_name(j)).to_lower().get_slice(":",String(sk.get_bone_name(j)).count(":"))
-                                  if label == bone:
-                                      matched += 1
-                                      break
-                          print(name," clip=",clip," tracks=",anim.get_track_count()," matched=",matched," seconds=",anim.length)
-                          if matched > 0: valid = true
+                          if String(clip).get_file().to_lower() == "mixamo_com":
+                              selected = ap.get_animation(clip)
+                              break
+                      if selected == null:
+                          print("FAIL: ",name," sem clip mixamo_com")
+                          continue
+                      var matched = 0
+                      var animated = 0
+                      for i in range(selected.get_track_count()):
+                          var path = selected.track_get_path(i)
+                          if path.get_subname_count() == 0: continue
+                          var bone = String(path.get_subname(path.get_subname_count()-1)).to_lower()
+                          for j in range(sk.get_bone_count()):
+                              var label = String(sk.get_bone_name(j)).to_lower().get_slice(":",String(sk.get_bone_name(j)).count(":"))
+                              if label == bone:
+                                  matched += 1
+                                  if selected.track_get_key_count(i) > 1: animated += 1
+                                  break
+                      print(name," selected=mixamo_com tracks=",selected.get_track_count()," matched=",matched," animated_tracks=",animated," seconds=",selected.length)
+                      if matched > 0 and animated >= 20: valid = true
                   if not valid: failed = true
                   actor.free()
               quit(1 if failed else 0)

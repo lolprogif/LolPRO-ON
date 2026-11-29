@@ -308,14 +308,32 @@ func setup_bot_external_animations(actor_override: Node3D = null):
 			continue
 		var source_ap: AnimationPlayer = source_players[0]
 		var source_skeleton: Skeleton3D = source_skeletons[0]
+		# Mixamo FBX imports contain a generic "Take 001" plus the real
+		# motion clip "mixamo_com". Always prefer the real motion clip.
 		var source_clip: Animation = null
+		var fallback_clip: Animation = null
+		var fallback_key_count := -1
 		for source_name in source_ap.get_animation_list():
-			if String(source_name).get_file().to_upper() != "RESET":
-				source_clip = source_ap.get_animation(source_name)
+			var clip_label := String(source_name).get_file().to_lower()
+			if clip_label == "reset":
+				continue
+			var candidate: Animation = source_ap.get_animation(source_name)
+			if clip_label == "mixamo_com":
+				source_clip = candidate
 				break
+			var candidate_keys := 0
+			for candidate_track in range(candidate.get_track_count()):
+				candidate_keys += candidate.track_get_key_count(candidate_track)
+			if candidate_keys > fallback_key_count:
+				fallback_clip = candidate
+				fallback_key_count = candidate_keys
 		if source_clip == null:
+			source_clip = fallback_clip
+		if source_clip == null:
+			push_warning("Nenhum clip de animação válido em " + str(sources[clip_name]))
 			source_root.free()
 			continue
+		print("X Bot: selecionado clip ", clip_name, " -> ", source_clip.resource_name, " (", source_clip.length, "s)")
 		var transferred := Animation.new()
 		transferred.length = source_clip.length
 		transferred.loop_mode = Animation.LOOP_LINEAR if clip_name in ["BotIdle","BotWalk","BotRun"] else Animation.LOOP_NONE
