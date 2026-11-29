@@ -28,6 +28,12 @@ jobs:
         run: |
           cat > world_check.gd <<'EOF'
           extends SceneTree
+          class ComboTarget extends Node3D:
+              var health: int = 120
+              var hits: int = 0
+              func take_damage(amount: int):
+                  health -= amount
+                  hits += 1
           func _initialize():
               call_deferred("run_test")
           func run_test():
@@ -133,6 +139,37 @@ jobs:
                   failed = true
               else:
                   print("LOCOMOTION TEST PASS: idle reset")
+              var combo_path = "bot_external/BotJabCross"
+              if not ap.has_animation(combo_path):
+                  print("COMBO FAIL: missing FBX")
+                  quit(1)
+                  return
+              var combo: Animation = ap.get_animation(combo_path)
+              var dummy = ComboTarget.new()
+              world.add_child(dummy)
+              dummy.global_position = world.player.global_position + Vector3(0,0,1)
+              dummy.add_to_group("attackable")
+              world.combat_target = dummy
+              world.attack(false)
+              if ap.current_animation != combo_path or combo.loop_mode != Animation.LOOP_NONE:
+                  print("COMBO FAIL: wrong clip or looping")
+                  failed = true
+              await create_timer(0.48).timeout
+              if dummy.hits != 1:
+                  print("COMBO FAIL: first impact hits=",dummy.hits)
+                  failed = true
+              await create_timer(0.30).timeout
+              if dummy.hits != 2 or dummy.health != 60:
+                  print("COMBO FAIL: second impact hits=",dummy.hits," HP=",dummy.health)
+                  failed = true
+              await create_timer(maxf(combo.length-0.78,0.0)+0.2).timeout
+              if dummy.hits != 2:
+                  print("COMBO FAIL: repeated damage")
+                  failed = true
+              world.animate("Idle")
+              if ap.current_animation != "bot_external/BotIdle":
+                  failed = true
+              print("COMBO RESULT duration=",combo.length," hits=",dummy.hits," HP=",dummy.health," failed=",failed)
               quit(1 if failed else 0)
           EOF
           /tmp/godot/Godot_v4.7.2-stable_linux.x86_64 --headless --path . --script res://world_check.gd
