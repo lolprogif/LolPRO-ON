@@ -70,7 +70,7 @@ func build_mob(id: int, row: Array) -> void:
 		if target_root==null: target_root=actor
 		var fallback := {"Idle":"Idle","Walk":"Walking","Run":"Running","Attack":"Jab Cross"}
 		for clip in ["Idle","Walk","Run","Attack","Death","Rise","Hit"]:
-			var path := PACK+clip+".fbx"
+			var path: String = PACK+str(clip)+".fbx"
 			if not ResourceLoader.exists(path) and fallback.has(clip): path="res://assets/animations/agent/"+str(fallback[clip])+".fbx"
 			if not ResourceLoader.exists(path): continue
 			var anim: Animation = world.import_bot_clip(path,"Zombie"+clip,sk,target_root)

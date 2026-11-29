@@ -10,7 +10,7 @@ PATTERNS = {
     "Idle": (r"\bzombie idle\b", r"\bidle\b"),
     "Walk": (r"\bzombie walk(?:ing)?\b", r"\bwalk(?:ing)?\b", r"\bshuffle\b"),
     "Run": (r"\bzombie run(?:ning)?\b", r"\brun(?:ning)?\b", r"\bsprint\b"),
-    "Attack": (r"\bzombie attack\b", r"\battack\b", r"\b(?:bite|punch|slash|claw|strike)\b"),
+    "Attack": (r"\bzombie attack\b", r"\battack\b", r"\b(?:bite|punch(?:ing)?|slash|claw|strike)\b"),
     "Death": (r"\bzombie death\b", r"\b(?:death|dying|die|dead)\b", r"\bfall(?:ing)?\b"),
     "Rise": (r"\b(?:zombie )?(?:stand|get|rise)[ ]?up\b", r"\b(?:rising|resurrection|emerge|getting up|standing up)\b"),
     "Hit": (r"\b(?:hit|reaction|impact|damage|stagger)\b",),

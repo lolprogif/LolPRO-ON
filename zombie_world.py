@@ -53,7 +53,7 @@ def step(arena,players,now):
             if now>=m['until']:
                 m.update(x=m['sx'],z=m['sz'],hp=HP,state='rise',until=now+RISE_TIME,attack_at=now+RISE_TIME+ATTACK_INTERVAL,life=m['life']+1)
             continue
-        if m['state']=='rise' and now<m['until']: continue
+        if m['state'] in ('rise','hit') and now<m['until']: continue
         p0=(m['x'],m['z'])
         nearby=[(distance(p0,pos2(p)),key,p) for key,p in living if p.get('hp',0)>0]
         target=min(nearby,key=lambda v:v[0]) if nearby else None

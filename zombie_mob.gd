@@ -46,6 +46,12 @@ func animate_step(delta: float, player_pos: Vector3) -> void:
 	model.position.y = -1.65*clampf(remaining/1.4,0.0,1.0) if state=="rise" else 0.0
 	visible = state!="dead" or remaining>10.0
 	if not visible: return
+	# The supplied pack has no named death clip. Fall procedurally instead.
+	var fallen := state=="dead" and not ap.has_animation("zombie/Death")
+	model.rotation.x = lerpf(model.rotation.x,PI/2.0 if fallen else 0.0,1.0-exp(-8.0*delta))
+	if fallen:
+		ap.pause()
+		return
 	var distance := position.distance_to(player_pos)
 	animation_accum += delta
 	var interval := 0.0 if distance<10.0 else (0.075 if distance<28.0 else 0.2)
