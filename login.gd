@@ -836,15 +836,228 @@ func play_preview(state: String) -> bool:
 		push_warning("X Bot ainda não foi importado pelo Godot: "+model_path)
 		return false
 	if is_instance_valid(preview_actor):
+		preview_actor.hide()
 		preview_actor.queue_free()
 		preview_actor = null
 	preview_actor = scene.instantiate() as Node3D
 	if preview_actor == null:
 		return false
 	preview_stage.add_child(preview_actor)
-	# X Bot é uma base limpa, sem animações herdadas. Deixe-o em T-pose
-	# até as novas animações próprias serem integradas.
-	return true
+	return setup_preview_animations(preview_actor, state)
+
+func normalize_bone_label(value: String) -> String:
+	var label := value.to_lower().strip_edges()
+	# GLB exporters commonly prefix bone names with a rig namespace.
+	if ":" in label:
+		label = label.get_slice(":", label.get_slice_count(":") - 1)
+	for prefix in ["mixamorig", "armature", "root_"]:
+		if label.begins_with(prefix):
+			label = label.trim_prefix(prefix)
+	return label.replace("_","").replace(".","").replace("-","").replace(" ","")
+
+func find_compatible_bone(skeleton: Skeleton3D, source_name: String) -> int:
+	var wanted := normalize_bone_label(source_name)
+	for index in range(skeleton.get_bone_count()):
+		if normalize_bone_label(String(skeleton.get_bone_name(index))) == wanted:
+			return index
+	# Unreal/65-bone source rig -> Mixamo and common humanoid target names.
+	var aliases := {
+		"root":["root","armature"],
+		"pelvis":["hips","pelvis"],
+		"spine01":["spine","spine1"],
+		"spine02":["spine1","spine2"],
+		"spine03":["spine2","spine3","chest"],
+		"neck01":["neck"],
+		"head":["head"],
+		"claviclel":["leftshoulder","shoulderl","claviclel"],
+		"clavicl er":["leftshoulder","shoulderl"],
+		"upperarml":["leftarm","upperarml","leftupperarm"],
+		"lowerarml":["leftforearm","forearml","leftlowerarm"],
+		"handl":["lefthand","handl"],
+		"clavicler":["rightshoulder","shoulderr","clavicler"],
+		"upperarmr":["rightarm","upperarmr","rightupperarm"],
+		"lowerarmr":["rightforearm","forearmr","rightlowerarm"],
+		"handr":["righthand","handr"],
+		"thighl":["leftupleg","thighl","leftthigh"],
+		"calfl":["leftleg","calfl","leftlowerleg"],
+		"footl":["leftfoot","footl"],
+		"balll":["lefttoebase","lefttoe","balll"],
+		"thighr":["rightupleg","thighr","rightthigh"],
+		"calfr":["rightleg","calfr","rightlowerleg"],
+		"footr":["rightfoot","footr"],
+		"ballr":["righttoebase","righttoe","ballr"]
+	}
+	# Match source labels on the left and target labels on the right.
+	var candidates: Array = aliases.get(wanted, [])
+	for candidate_name in candidates:
+		var candidate_normalized := normalize_bone_label(String(candidate_name))
+		for index in range(skeleton.get_bone_count()):
+			if normalize_bone_label(String(skeleton.get_bone_name(index))) == candidate_normalized:
+				return index
+	return -1
+
+func setup_preview_animations(actor: Node3D, state: String) -> bool:
+	if not is_instance_valid(actor): return false
+	var target_players := actor.find_children("*", "AnimationPlayer", true, false)
+	var target_skeletons := actor.find_children("*", "Skeleton3D", true, false)
+	if target_skeletons.is_empty():
+		push_warning("Bot sem Skeleton3D")
+		return false
+	var target_ap: AnimationPlayer
+	if target_players.is_empty():
+		target_ap = AnimationPlayer.new()
+		target_ap.name = "BotAnimationPlayer"
+		actor.add_child(target_ap)
+		target_ap.root_node = NodePath("..")
+	else:
+		target_ap = target_players[0]
+	target_ap.stop()
+	for old_library in target_ap.get_animation_library_list():
+		target_ap.remove_animation_library(old_library)
+	var target_skeleton: Skeleton3D = target_skeletons[0]
+	var target_root: Node = target_ap.get_node_or_null(target_ap.root_node)
+	if target_root == null: target_root = actor
+	var library := AnimationLibrary.new()
+	var imported := 0
+	var sources := {"BotWalk":"res://assets/animations/agent/Walking.fbx"} if state == "Walking" else {"BotIdle":"res://assets/animations/agent/Idle.fbx"}
+	for clip_name in sources:
+		var source_scene = load(sources[clip_name])
+		if not source_scene is PackedScene: continue
+		var source_root: Node = source_scene.instantiate()
+		var source_players := source_root.find_children("*", "AnimationPlayer", true, false)
+		var source_skeletons := source_root.find_children("*", "Skeleton3D", true, false)
+		if source_players.is_empty() or source_skeletons.is_empty():
+			push_warning("Clip GLB sem AnimationPlayer/Skeleton3D: " + str(sources[clip_name]))
+			source_root.free()
+			continue
+		var source_ap: AnimationPlayer = source_players[0]
+		var source_skeleton: Skeleton3D = source_skeletons[0]
+		# Mixamo FBX imports contain a generic "Take 001" plus the real
+		# motion clip "mixamo_com". Always prefer the real motion clip.
+		var source_clip: Animation = null
+		var fallback_clip: Animation = null
+		var fallback_key_count := -1
+		for source_name in source_ap.get_animation_list():
+			var clip_label := String(source_name).get_file().to_lower()
+			if clip_label == "reset":
+				continue
+			var candidate: Animation = source_ap.get_animation(source_name)
+			if clip_label == "mixamo_com":
+				source_clip = candidate
+				break
+			var candidate_keys := 0
+			for candidate_track in range(candidate.get_track_count()):
+				candidate_keys += candidate.track_get_key_count(candidate_track)
+			if candidate_keys > fallback_key_count:
+				fallback_clip = candidate
+				fallback_key_count = candidate_keys
+		if source_clip == null:
+			source_clip = fallback_clip
+		if source_clip == null:
+			push_warning("Nenhum clip de animação válido em " + str(sources[clip_name]))
+			source_root.free()
+			continue
+		print("X Bot: selecionado clip ", clip_name, " -> ", source_clip.resource_name, " (", source_clip.length, "s)")
+		var transferred := Animation.new()
+		transferred.length = source_clip.length
+		transferred.loop_mode = Animation.LOOP_LINEAR if clip_name in ["BotIdle","BotWalk","BotRun"] else Animation.LOOP_NONE
+		for track in range(source_clip.get_track_count()):
+			var track_type := source_clip.track_get_type(track)
+			if track_type not in [Animation.TYPE_ROTATION_3D, Animation.TYPE_POSITION_3D, Animation.TYPE_SCALE_3D]: continue
+			var path: NodePath = source_clip.track_get_path(track)
+			if path.get_subname_count() < 1: continue
+			# Mixamo FBX bone paths may split "mixamorig:Hips" into NodePath subnames.
+			# Resolve by normalized skeleton labels instead of exact raw find_bone().
+			var source_bone_name := String(path.get_concatenated_subnames())
+			var source_bone_index := find_compatible_bone(source_skeleton, source_bone_name)
+			var target_bone_index := find_compatible_bone(target_skeleton, source_bone_name)
+			if source_bone_index < 0 or target_bone_index < 0:
+				continue
+			var target_bone_name := String(target_skeleton.get_bone_name(target_bone_index))
+			var source_rest: Transform3D = source_skeleton.get_bone_rest(source_bone_index)
+			var target_rest: Transform3D = target_skeleton.get_bone_rest(target_bone_index)
+			var rotation_correction: Basis = target_rest.basis * source_rest.basis.inverse()
+			var new_track := transferred.add_track(track_type)
+			transferred.track_set_path(new_track, NodePath(str(target_root.get_path_to(target_skeleton))+":"+target_bone_name))
+			for key in range(source_clip.track_get_key_count(track)):
+				var key_time := source_clip.track_get_key_time(track,key)
+				var key_value = source_clip.track_get_key_value(track,key)
+				if track_type == Animation.TYPE_ROTATION_3D:
+					var source_rotation: Quaternion = key_value
+					var delta_rotation := source_rest.basis.get_rotation_quaternion().inverse() * source_rotation
+					# Suaviza levemente a inclinação e o recolhimento dos braços na corrida,
+					# preservando a passada original e a animação de caminhada.
+					var pose_weight := 1.0
+					if clip_name == "BotRun":
+						match normalize_bone_label(target_bone_name):
+							"spine": pose_weight = 0.78
+							"spine1": pose_weight = 0.82
+							"spine2": pose_weight = 0.90
+							"hips": pose_weight = 0.92
+							"neck": pose_weight = 0.95
+							"head": pose_weight = 0.96
+							"leftshoulder", "rightshoulder": pose_weight = 0.94
+							"leftarm", "rightarm": pose_weight = 0.92
+							"leftforearm", "rightforearm": pose_weight = 0.96
+					var softened_delta := Quaternion.IDENTITY.slerp(delta_rotation, pose_weight)
+					var target_rotation := target_rest.basis.get_rotation_quaternion() * softened_delta
+					transferred.track_insert_key(new_track,key_time,target_rotation.normalized())
+				elif track_type == Animation.TYPE_POSITION_3D:
+					var source_position: Vector3 = key_value
+					var delta_position := source_position - source_rest.origin
+					transferred.track_insert_key(new_track,key_time,target_rest.origin + rotation_correction * delta_position)
+				elif track_type == Animation.TYPE_SCALE_3D:
+					var source_scale: Vector3 = key_value
+					var source_rest_scale := source_rest.basis.get_scale()
+					var target_rest_scale := target_rest.basis.get_scale()
+					var ratio := Vector3(
+						source_scale.x / maxf(absf(source_rest_scale.x),0.0001),
+						source_scale.y / maxf(absf(source_rest_scale.y),0.0001),
+						source_scale.z / maxf(absf(source_rest_scale.z),0.0001)
+					)
+					transferred.track_insert_key(new_track,key_time,target_rest_scale * ratio)
+		if transferred.get_track_count() > 0:
+			library.add_animation(clip_name, transferred)
+			imported += 1
+		source_root.free()
+	if imported > 0:
+		if target_ap.has_animation_library("bot_external"): target_ap.remove_animation_library("bot_external")
+		target_ap.add_animation_library("bot_external", library)
+		# A movimentação do personagem é controlada pela física. Remove o deslocamento
+		# horizontal embutido nos FBX, mantendo o balanço vertical natural do corpo.
+		for locomotion_clip in ["BotIdle", "BotWalk", "BotRun"]:
+			remove_horizontal_motion(target_ap, "bot_external/" + locomotion_clip, false)
+		print("Animações X Bot carregadas: ", imported, "/3; ", library.get_animation_list())
+		var clip := "bot_external/BotWalk" if state == "Walking" else "bot_external/BotIdle"
+		if target_ap.has_animation(clip):
+			target_ap.play(clip)
+			target_ap.advance(0.0)
+			return true
+	return false
+
+func remove_horizontal_motion(ap: AnimationPlayer, clip: String, lock_vertical: bool):
+	if not ap.has_animation(clip): return
+	var anim := ap.get_animation(clip)
+	for track in range(anim.get_track_count()):
+		if anim.track_get_type(track) != Animation.TYPE_POSITION_3D:
+			continue
+		var path: NodePath = anim.track_get_path(track)
+		var bone := ""
+		if path.get_subname_count() > 0:
+			bone = normalize_bone_label(String(path.get_subname(path.get_subname_count() - 1)))
+		if not (bone in ["hips", "root", "pelvis"] or bone.is_empty()):
+			continue
+		if anim.track_get_key_count(track) == 0:
+			continue
+		var initial: Vector3 = anim.track_get_key_value(track, 0)
+		for key in range(anim.track_get_key_count(track)):
+			var value: Vector3 = anim.track_get_key_value(track, key)
+			value.x = initial.x
+			value.z = initial.z
+			if lock_vertical:
+				value.y = initial.y
+			anim.track_set_key_value(track, key, value)
+
 
 func rotate_preview(degrees: float):
 	if is_instance_valid(preview_actor):
