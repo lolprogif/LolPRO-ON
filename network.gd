@@ -86,7 +86,7 @@ func _ready():
 		var skill_button: Button = hud.quick_buttons[i]
 		skill_buttons.append(skill_button)
 		skill_button.pressed.connect(request_skill.bind(i))
-	var initial_skill_catalog: Array = preload("res://class_skills.gd").skills_for("Secret Agent" if world.using_agent else skill_class)
+	var initial_skill_catalog: Array = preload("res://class_skills.gd").skills_for(skill_class)
 	for i in range(mini(6,initial_skill_catalog.size())):
 		skill_buttons[i].tooltip_text = str(initial_skill_catalog[i][0])
 		skill_buttons[i].text = SKILL_ICONS[i]
@@ -301,7 +301,7 @@ func update_remote(id,pos: Vector3,angle: float,state: String,display_name: Stri
 		r.node.add_child(model)
 		r.model = model
 		r.model_path = model_path
-		world.setup_agent_external_animations(model)
+		world.setup_bot_external_animations(model)
 	r.avatar = avatar
 	r.state = state
 	if state in ["CrouchIdle","CrouchWalk"]:
@@ -313,7 +313,7 @@ func update_remote(id,pos: Vector3,angle: float,state: String,display_name: Stri
 		var ap: AnimationPlayer = aps[0]
 		var wanted: Array = {"Idle":["idle loop","idle","standing","stand","wait"],"Walking":["walk loop","walking","walk"],"Running":["run loop","running","run"],"Jumping":["jump","jumping","jump loop"]}.get(motion,["idle loop","idle"])
 		var chosen := ""
-		var bot_clip: String = {"Idle":"agent_external/AgentIdle","Walking":"agent_external/AgentWalk","Running":"agent_external/AgentRun"}.get(motion,"")
+		var bot_clip: String = {"Idle":"bot_external/BotIdle","Walking":"bot_external/BotWalk","Running":"bot_external/BotRun"}.get(motion,"")
 		if not bot_clip.is_empty() and ap.has_animation(bot_clip):
 			ap.play(bot_clip,0.10)
 			return
@@ -326,14 +326,7 @@ func update_remote(id,pos: Vector3,angle: float,state: String,display_name: Stri
 			if not chosen.is_empty(): break
 		if chosen.is_empty() and state == "Jumping":
 			return
-		if chosen.is_empty() and avatar == "secret_agent":
-			for clip in ap.get_animation_list():
-				var clip_name := String(clip).to_lower().replace("_"," ").replace("-"," ").strip_edges()
-				if clip == "RESET" or "parachute" in clip_name or "fall" in clip_name or "jump" in clip_name or "death" in clip_name or "walk" in clip_name or "run" in clip_name:
-					continue
-				chosen = String(clip)
-				break
-		if chosen.is_empty() and avatar != "secret_agent":
+		if chosen.is_empty():
 			for clip in ap.get_animation_list():
 				if clip != "RESET":
 					chosen = String(clip)
@@ -401,7 +394,7 @@ func cloud_done(result: int, code: int, _headers: PackedStringArray, body: Packe
 		skill_cooldowns = own.get("cooldowns",[0,0,0,0,0,0])
 		mana_label.text = "MP %d/100" % skill_mana
 		world.get_children().filter(func(n): return n is CanvasLayer)[0].mana_bar.value = skill_mana
-		var catalog: Array = preload("res://class_skills.gd").skills_for("Secret Agent" if world.using_agent else skill_class)
+		var catalog: Array = preload("res://class_skills.gd").skills_for(skill_class)
 		for i in range(6):
 			skill_buttons[i].disabled = health <= 0 or float(skill_cooldowns[i]) > 0 or skill_mana < 10+i*3
 			skill_buttons[i].tooltip_text = str(catalog[i][0]) if catalog.size()>i else ""
@@ -450,12 +443,7 @@ func cloud_done(result: int, code: int, _headers: PackedStringArray, body: Packe
 			var seq := str(item.get("attack_event",item.get("attack_seq","")))
 			if remote_attacks.has(id) and remote_attacks[id] != seq and not seq.is_empty() and int(item.get("hp",100)) > 0:
 				world.attack_effect(node)
-				if str(item.get("avatar","")) == "secret_agent" and is_instance_valid(remotes[id].get("model")):
-					var punch_index := int(remotes[id].get("punch_index",0)) + 1
-					remotes[id].punch_index = punch_index
-					world.play_agent_punch_on_actor(remotes[id].model,"AgentJab" if punch_index % 2 == 1 else "AgentCross")
-				else:
-					world.punch_pose(node)
+				world.punch_pose(node)
 			remote_attacks[id] = seq
 	for id in remotes.keys():
 		if not seen.has(id): remove_remote(id)
