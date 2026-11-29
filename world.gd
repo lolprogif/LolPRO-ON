@@ -287,6 +287,9 @@ func setup_bot_external_animations(actor_override: Node3D = null):
 		target_ap.root_node = NodePath("..")
 	else:
 		target_ap = target_players[0]
+	target_ap.stop()
+	for old_library in target_ap.get_animation_library_list():
+		target_ap.remove_animation_library(old_library)
 	var target_skeleton: Skeleton3D = target_skeletons[0]
 	var target_root: Node = target_ap.get_node_or_null(target_ap.root_node)
 	if target_root == null: target_root = actor
@@ -470,49 +473,21 @@ func ensure_damage_animations(actor: Node3D) -> AnimationPlayer:
 	return ap
 
 func play_death_animation(actor: Node3D):
-	if not is_instance_valid(actor): return
-	var ap := ensure_damage_animations(actor)
-	if ap == null: return
-	if ap.has_animation("damage/Death"):
-		ap.stop()
-		ap.play("damage/Death",0.08)
-		var clip: Animation = ap.get_animation("damage/Death")
-		clip.loop_mode = Animation.LOOP_NONE
-		ap.animation_finished.connect(func(_name):
-			if is_instance_valid(actor) and actor.has_meta("is_dead") and actor.get_meta("is_dead"):
-				ap.pause()
-		, CONNECT_ONE_SHOT)
-	else:
-		push_warning("Animação Death não encontrada no esqueleto do personagem")
+	return
 
 func play_actor_base_animation(actor: Node3D, state: String):
-	if not is_instance_valid(actor) or bool(actor.get_meta("is_dead",false)): return
+	if not is_instance_valid(actor): return
 	var aps := actor.find_children("*", "AnimationPlayer", true, false)
 	if aps.is_empty(): return
 	var ap: AnimationPlayer = aps[0]
-	var wanted: Array = {"Idle":["idle loop","idle","standing","stand","wait"],"Walking":["walk loop","walking","walk"],"Running":["botrun","run loop","running","run"],"Jumping":["jump","jumping"]}.get(state,["idle loop","idle"])
-	for candidate in wanted:
-		for clip in ap.get_animation_list():
-			var normalized := String(clip).to_lower().replace("_"," ").replace("-"," ").strip_edges()
-			if clip != "RESET" and (normalized == candidate or normalized.ends_with("/"+candidate)): ap.play(clip,0.10); return
+	var clip: String = str({"Idle":"bot_external/BotIdle","Walking":"bot_external/BotWalk","Running":"bot_external/BotRun"}.get(state,"bot_external/BotIdle"))
+	if ap.has_animation(clip):
+		if ap.current_animation != clip or not ap.is_playing():
+			ap.play(clip,0.10)
 
 func play_damage_reaction(actor: Node3D, clip_name: String = "Hit_Chest", restore_state: String = "Idle"):
-	if not is_instance_valid(actor) or bool(actor.get_meta("is_dead",false)): return
-	var ap := ensure_damage_animations(actor)
-	if ap == null or not ap.has_animation("damage/"+clip_name): return
-	var local_actor: bool = (actor == player) or (actor == models.get("Avatar"))
-	if local_actor: damage_anim_until = Time.get_ticks_msec()+900
-	ap.stop()
-	ap.play("damage/"+clip_name,0.08)
-	var duration := ap.get_animation("damage/"+clip_name).length
-	get_tree().create_timer(maxf(0.35,duration)).timeout.connect(func():
-		if not is_instance_valid(actor) or not is_instance_valid(ap) or bool(actor.get_meta("is_dead",false)): return
-		if local_actor:
-			damage_anim_until = 0
-			current = ""
-			animate(restore_state)
-		else: play_actor_base_animation(actor,restore_state)
-	)
+	return
+
 func preview_admin_animation(state: String):
 	admin_animation_until = 0
 	current = ""
@@ -520,77 +495,15 @@ func preview_admin_animation(state: String):
 	admin_animation_until = Time.get_ticks_msec() + 2500
 
 func animate(state):
-	if is_instance_valid(net) and net.cloud_active and net.health <= 0: return
-	if Time.get_ticks_msec() < admin_animation_until: return
-	if state == current: return
-	current = state
-	var low: bool = state in ["CrouchIdle","CrouchWalk"]
-	if low and models.has("Avatar"):
-		var actor: Node3D = models["Avatar"]
-		# Use the supplied crouch animation; never shrink the model as a substitute.
-		if play_real_crouch(actor,state):
-			return
-		push_warning("Animação real de agachar não pôde ser aplicada: "+state)
-		current = ""
-		animate("Walking" if state == "CrouchWalk" else "Idle")
-		return
-	if models.has("Avatar"):
-		var actor: Node3D = models["Avatar"]
-		actor.show()
-		var anim = actor.find_children("*","AnimationPlayer",true,false)
-		if not anim.is_empty():
-			var ap: AnimationPlayer = anim[0]
-			var locomotion: String = str({"Idle":"bot_external/BotIdle","Walking":"bot_external/BotWalk","Running":"bot_external/BotRun"}.get(state,""))
-			if not locomotion.is_empty():
-				if ap.has_animation(locomotion):
-					ap.play(locomotion,0.10,1.0)
-				else:
-					push_warning("Animação FBX ausente: " + locomotion)
-				return
-			var desired := ""
-			var candidates := {"Idle":["Intro_wait","onehand_idle","Idle","idle","Standing","FreeRunning"],"Walking":["Walking","Walk","walking","Run","FreeRunning"],"Running":["Running","Run","FreeRunning"],"Jumping":["Jumping","Jump","jump","Idle","idle","Intro_wait"]}
-			for candidate in candidates.get(state,["FreeRunning"]):
-				if ap.has_animation(candidate):
-					desired = candidate
-					break
-			if desired.is_empty():
-				for clip in ap.get_animation_list():
-					if clip != "RESET":
-						desired = clip
-						break
-			if not desired.is_empty():
-				remove_horizontal_motion(ap, desired, state == "Jumping")
-				ap.stop()
-				ap.get_animation(desired).loop_mode = Animation.LOOP_NONE if state == "Jumping" else Animation.LOOP_LINEAR
-				ap.play(desired)
-		return
-	if state == "Jumping" and models.has("Idle"):
-		if play_jump_on_selected_model():
-			return
-		state = "Idle"
-	if using_brute and not models.has(state):
-		if not ensure_brute_motion(state):
-			state = "Idle"
-	if not models.has(state):
-		if state == "Jumping" and models.has("Idle"):
-			state = "Idle"
-		else:
-			return
-	for key in models:
-		if models[key] is Node3D:
-			models[key].visible = key == state
-	var model: Node3D = models[state]
-	var anim = model.find_children("*","AnimationPlayer",true,false)
-	if not anim.is_empty():
-		var ap: AnimationPlayer = anim[0]
-		for clip in ap.get_animation_list():
-			if clip != "RESET" and clip != "jump_transfer/Jump":
-				var one_shot: bool = state == "Jumping" or state == "Attack1" or state == "Attack2"
-				ap.get_animation(clip).loop_mode = Animation.LOOP_NONE if one_shot else Animation.LOOP_LINEAR
-				remove_horizontal_motion(ap, clip, state == "Jumping")
-				ap.stop()
-				ap.play(clip)
-				break
+	if not models.has("Avatar"): return
+	var motion: String = str(state)
+	if motion == "CrouchWalk": motion = "Walking"
+	if motion not in ["Idle","Walking","Running"]: motion = "Idle"
+	var actor: Node3D = models["Avatar"]
+	actor.show()
+	play_actor_base_animation(actor, motion)
+	current = motion
+
 # Copy only compatible skeletal rotation tracks; never display the source mesh.
 func play_jump_on_selected_model() -> bool:
 	var actor: Node3D = models["Idle"]
