@@ -15,6 +15,12 @@ var using_brute := false
 var brute_attack_index := 0
 var current := ""
 var admin_animation_until: int = 0
+var admin_run_percent: float = 100.0
+
+func set_admin_run_percent(value: float) -> void:
+	if is_finite(value) and value >= 0.0:
+		admin_run_percent = value
+
 var pitch := -0.25
 var distance := 4.2
 var jump_held := false
@@ -995,7 +1001,8 @@ func _physics_process(delta):
 	var bot: Node3D = models.get("Avatar")
 	var armed: bool = rifle_mode.is_equipped(bot)
 	var sprinting: bool = armed and running and not typing and Input.is_physical_key_pressed(KEY_SHIFT)
-	var speed: float = 2.24 if crouching else (7.2 if sprinting else (5.2 if running else 2.8))
+	var run_speed: float = (20.0 / 3.6) * admin_run_percent / 100.0
+	var speed: float = 2.24 if crouching else (maxf(7.2, run_speed) if sprinting else (run_speed if running else 2.8))
 	player.velocity.x = move_toward(player.velocity.x,direction.x*speed,delta*30.0)
 	player.velocity.z = move_toward(player.velocity.z,direction.z*speed,delta*28.0)
 	var jump_now: bool = not typing and (Input.is_physical_key_pressed(KEY_SPACE) or touch_jump)
