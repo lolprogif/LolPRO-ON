@@ -1,6 +1,8 @@
 extends Node3D
-var health: int = 120
-var max_health: int = 120
+var health: int = 100
+var max_health: int = 100
+var hp_label: Label3D
+var damage_display_until := 0
 var mob_id: int = -1
 var life: int = -1
 var arena: Node3D
@@ -13,6 +15,16 @@ var last_clip := ""
 var state_deadline := 0
 var animation_accum := 0.0
 var initialized := false
+
+func _ready() -> void:
+	hp_label = Label3D.new()
+	hp_label.position = Vector3(0,2.15,0)
+	hp_label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	hp_label.font_size = 40
+	hp_label.outline_size = 8
+	hp_label.modulate = Color("f5e2ae")
+	hp_label.hide()
+	add_child(hp_label)
 
 func take_damage(_amount: int) -> void:
 	if health<=0 or state=="rise" or not is_instance_valid(arena): return
@@ -29,7 +41,10 @@ func update_snapshot(row: Array) -> void:
 	life = next_life
 	target_position = next_pos
 	target_angle = float(row[3])
-	health = int(row[4])
+	var next_hp := clampi(int(row[4]),0,max_health)
+	if initialized and next_hp<health: damage_display_until=Time.get_ticks_msec()+3500
+	health = next_hp
+	if is_instance_valid(hp_label): hp_label.text = "Zumbi • %d/%d HP" % [health,max_health]
 	state_deadline = Time.get_ticks_msec()+roundi(float(row[7])*1000.0)
 	if next_state!=state:
 		state = next_state
@@ -54,6 +69,7 @@ func animate_step(delta: float, player_pos: Vector3) -> void:
 		ap.pause()
 		return
 	var distance := position.distance_to(player_pos)
+	if is_instance_valid(hp_label): hp_label.visible = health>0 and distance<22.0 and (Time.get_ticks_msec()<damage_display_until or (is_instance_valid(arena) and arena.world.combat_target==self))
 	animation_accum += delta
 	var interval := 0.0 if distance<10.0 else (0.075 if distance<28.0 else 0.2)
 	if animation_accum<interval: return

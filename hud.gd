@@ -6,7 +6,21 @@ class MiniMapWidget extends Control:
 		draw_circle(center,radius,Color("101722ee"))
 		draw_arc(center,radius,0.0,TAU,64,Color("c4a15d"),2.0,true)
 
+# A tiny 14-pixel crosshair, always centered and transparent to input.
+class RifleCrosshair extends Control:
+	var on_target := false
+	func _draw():
+		var c := size*0.5
+		var tint := Color("ff4c4c") if on_target else Color("ffffff")
+		for axis in [Vector2.RIGHT,Vector2.LEFT,Vector2.UP,Vector2.DOWN]:
+			var d: Vector2 = axis
+			draw_line(c+d*3.0,c+d*7.0,Color("171717cc"),3.0,true)
+			draw_line(c+d*3.0,c+d*7.0,tint,1.25,true)
+		draw_circle(c,1.6,Color("171717cc"))
+		draw_circle(c,0.9,tint)
+
 var world: Node3D
+var rifle_crosshair: RifleCrosshair
 var quick_buttons: Array[Button] = []
 const SLOT_KEYS := [KEY_1,KEY_2,KEY_3,KEY_4,KEY_F1,KEY_F2,KEY_F3,KEY_F4]
 const SLOT_LABELS := ["1","2","3","4","F1","F2","F3","F4"]
@@ -155,6 +169,17 @@ func _ready():
 	m4_ammo_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	m4_ammo_label.add_theme_font_size_override("font_size",20)
 	m4_ammo_label.hide()
+	rifle_crosshair = RifleCrosshair.new()
+	rifle_crosshair.name = "RifleCrosshair"
+	rifle_crosshair.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(rifle_crosshair)
+	rifle_crosshair.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+	rifle_crosshair.offset_left = -9
+	rifle_crosshair.offset_right = 9
+	rifle_crosshair.offset_top = -9
+	rifle_crosshair.offset_bottom = 9
+	rifle_crosshair.z_index = 20
+	rifle_crosshair.hide()
 	for pair in [["normal","normal"],["hover","hover"],["pressed","press"]]:
 		theme_rpg.set_stylebox(pair[0],"Button",merlis_box("res://common/bottons/btn-gen-"+pair[1]+".png"))
 	theme_rpg.set_stylebox("panel","PanelContainer",merlis_box("res://board/board_base.png"))
@@ -1054,6 +1079,13 @@ func _process(_delta):
 		if m4_ammo_label.visible:
 			var status := " • Recarregando..." if world.rifle_mode.reloading() else (" • Sem munição: NPC Loja" if world.rifle_mode.ammo==0 and world.rifle_mode.reserve==0 else (" • R: recarregar" if not OS.has_feature("mobile") else ""))
 			m4_ammo_label.text = "M4  %d / %d%s" % [world.rifle_mode.ammo,world.rifle_mode.reserve,status]
+	if is_instance_valid(rifle_crosshair):
+		var menus_open := false
+		for panel in windows.values():
+			if is_instance_valid(panel) and panel.visible: menus_open = true; break
+		rifle_crosshair.visible = world.rifle_mode.is_equipped(world.models.get("Avatar")) and not menus_open and not (is_instance_valid(world.net) and world.net.cloud_active and world.net.health<=0)
+		rifle_crosshair.on_target = world.rifle_crosshair_on_target
+		rifle_crosshair.queue_redraw()
 	update_monster_target()
 	if update_download_active:
 		var total := update_download_req.get_body_size()

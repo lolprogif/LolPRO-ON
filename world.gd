@@ -93,6 +93,8 @@ var damage_anim_until: int = 0
 var attack_cooldown := 0.0
 var bot_combo_serial: int = 0
 var rifle_mode = preload("res://rifle_mode.gd").new()
+var rifle_crosshair_on_target: bool = false
+const RIFLE_RANGE := 20.0
 var portal_guard: Node3D
 var boss_return_guard: Node3D
 var ammo_shop_guard: Node3D
@@ -1103,6 +1105,11 @@ func _physics_process(delta):
 	if pitch > 0.0:
 		orbit_distance = minf(distance,maxf(0.8,(pivot.position.y-player.position.y-0.25)/maxf(sin(pitch),0.001)))
 	camera.position.z = minf(orbit_distance,lerpf(camera.position.z,orbit_distance,1.0-exp(-12.0*delta)))
+	# The reticle and manual shots use the very same center-screen ray.
+	rifle_crosshair_on_target = false
+	if armed:
+		var aim_result := rifle_aim_hit()
+		rifle_crosshair_on_target = is_instance_valid(aim_result.get("target"))
 
 
 # Physics owns jump height; remove animated vertical root motion during jumps.
@@ -1181,6 +1188,11 @@ func attack(manual: bool = true, directional: bool = false):
 		fire_rifle(manual,directional)
 		return
 	var target: Node3D = combat_target if not manual else acquire_nearby_target(2.15,directional)
+	# Prefer the selected living zombie if it is already within punch range.
+	if manual and not directional and is_instance_valid(combat_target) and combat_target.has_meta("zombie_mob") and target_is_alive(combat_target):
+		var flat_offset := combat_target.global_position-player.global_position
+		flat_offset.y=0.0
+		if flat_offset.length()<=2.4: target=combat_target
 	if not target_is_alive(target):
 		target = null
 	if not manual and target == null:
@@ -1210,7 +1222,9 @@ func attack(manual: bool = true, directional: bool = false):
 			if is_instance_valid(net) and net.cloud_active and (net.health <= 0 or net.generation != hit_generation): return
 			var impact_target: Node3D = acquire_nearby_target(2.15,true,last_attack_direction) if directional else target
 			if not is_instance_valid(impact_target) or not target_is_alive(impact_target): return
-			if impact_target.global_position.distance_to(player.global_position) > 2.15: return
+			var impact_offset: Vector3 = impact_target.global_position-player.global_position
+			if impact_target.has_meta("zombie_mob"): impact_offset.y=0.0
+			if impact_offset.length() > (2.4 if impact_target.has_meta("zombie_mob") else 2.15): return
 			if impact_target.has_method("take_damage"):
 				impact_target.take_damage(30)
 			elif free_combat and is_instance_valid(net) and net.cloud_active:
@@ -1229,43 +1243,79 @@ func reload_rifle() -> bool:
 	rifle_mode.play_prop_animation(bot,"Reload_Empty" if rifle_mode.ammo==0 else "Reload",float(rifle_mode.RELOAD_MS)/1000.0)
 	return true
 
-func fire_rifle(manual: bool, directional: bool) -> void:
-	var bot: Node3D = models.get("Avatar")
-	if not rifle_mode.is_equipped(bot) or rifle_mode.reloading(): return
-	rifle_mode.request_aim(bot)
-	if not rifle_mode.consume_round():
-		return
-	attack_cooldown = 0.24
-	bot.set_meta("m4_shot_until",Time.get_ticks_msec()+120)
-	rifle_mode.play_prop_animation(bot,"Fire",0.15)
-	# Test combat uses local attackable creatures only. Online PvP must remain server-authoritative.
-	var aim := last_attack_direction if directional else player.global_basis.z.normalized()
-	var origin := player.global_position+Vector3.UP*(0.65 if crouching else 1.0)
-	var best: Node3D
-	var distance := 20.0
+# Distance along a normalized ray to the near surface of a sphere.
+# Returns -1 for a miss; overlapping spheres approximate the humanoid torso.
+func rifle_ray_sphere(origin: Vector3, direction: Vector3, center: Vector3, radius: float) -> float:
+	var offset := center-origin
+	var forward := offset.dot(direction)
+	var perpendicular_sq := offset.length_squared()-forward*forward
+	var radius_sq := radius*radius
+	if perpendicular_sq>radius_sq: return -1.0
+	var half_chord := sqrt(maxf(0.0,radius_sq-perpendicular_sq))
+	if forward+half_chord<0.0: return -1.0
+	return maxf(0.0,forward-half_chord)
+
+func rifle_aim_hit(selected: Node3D = null) -> Dictionary:
+	var gun_origin := player.global_position+Vector3.UP*(0.65 if crouching else 1.0)
+	var center := get_viewport().get_visible_rect().size*0.5
+	var ray_origin := camera.project_ray_origin(center)
+	var direction := camera.project_ray_normal(center).normalized()
+	if is_instance_valid(selected):
+		# Preserve click-to-target auto attack; manual shooting never snaps to a selection.
+		ray_origin = gun_origin
+		direction = (selected.global_position+Vector3.UP*1.05-ray_origin).normalized()
+	var ray_range := RIFLE_RANGE+ray_origin.distance_to(gun_origin)
+	var end_point := ray_origin+direction*ray_range
+	var wall_query := PhysicsRayQueryParameters3D.create(ray_origin,end_point)
+	wall_query.exclude = [player.get_rid()]
+	var wall_hit := get_world_3d().direct_space_state.intersect_ray(wall_query)
+	if not wall_hit.is_empty(): end_point = wall_hit.position
+	var best_distance := ray_origin.distance_to(end_point)
+	var best: Node3D = null
+	var best_point := end_point
 	for node in get_tree().get_nodes_in_group("attackable"):
 		var candidate := node as Node3D
 		if not target_is_alive(candidate) or not candidate.has_method("take_damage"): continue
-		if not manual and candidate != combat_target: continue
-		var point := candidate.global_position+Vector3.UP*0.8
-		var offset := point-origin
-		if offset.length() >= distance or offset.length_squared()<0.001: continue
-		if directional and aim.dot(offset.normalized())<0.96: continue
-		if not directional and player.global_basis.z.normalized().dot(offset.normalized())<0.5: continue
-		var query := PhysicsRayQueryParameters3D.create(origin,point)
-		query.exclude = [player.get_rid()]
-		var hit := get_world_3d().direct_space_state.intersect_ray(query)
-		if not hit.is_empty() and hit.get("collider") != candidate: continue
-		best = candidate
-		distance = offset.length()
+		if is_instance_valid(selected) and candidate!=selected: continue
+		if candidate.global_position.distance_to(player.global_position)>RIFLE_RANGE: continue
+		# Ignore creatures behind the shooter, even if the orbit camera sees them.
+		if (candidate.global_position+Vector3.UP-gun_origin).dot(direction)<-0.45: continue
+		var hit_distance := -1.0
+		for height in [0.40,0.91,1.42,1.78]:
+			var hit_t := rifle_ray_sphere(ray_origin,direction,candidate.global_position+Vector3.UP*float(height),0.36 if float(height)>1.5 else 0.43)
+			if hit_t>=0.0 and (hit_distance<0.0 or hit_t<hit_distance): hit_distance=hit_t
+		if hit_distance<0.0 or hit_distance>=best_distance: continue
+		var impact := ray_origin+direction*hit_distance
+		# A camera looking around a wall cannot shoot through that wall.
+		var muzzle_query := PhysicsRayQueryParameters3D.create(gun_origin,impact)
+		muzzle_query.exclude = [player.get_rid()]
+		var blocked := get_world_3d().direct_space_state.intersect_ray(muzzle_query)
+		if not blocked.is_empty() and blocked.get("collider")!=candidate: continue
+		best=candidate
+		best_distance=hit_distance
+		best_point=impact
+	if not is_instance_valid(best):
+		var offset := best_point-gun_origin
+		if offset.length()>RIFLE_RANGE: best_point=gun_origin+offset.normalized()*RIFLE_RANGE
+		var muzzle_query := PhysicsRayQueryParameters3D.create(gun_origin,best_point)
+		muzzle_query.exclude = [player.get_rid()]
+		var blocked := get_world_3d().direct_space_state.intersect_ray(muzzle_query)
+		if not blocked.is_empty(): best_point=blocked.position
+	return {"target":best,"point":best_point}
+
+func fire_rifle(manual: bool, _directional: bool) -> void:
+	var bot: Node3D = models.get("Avatar")
+	if not rifle_mode.is_equipped(bot) or rifle_mode.reloading(): return
+	rifle_mode.request_aim(bot)
+	if not rifle_mode.consume_round(): return
+	attack_cooldown = 0.24
+	bot.set_meta("m4_shot_until",Time.get_ticks_msec()+120)
+	rifle_mode.play_prop_animation(bot,"Fire",0.15)
+	var selected: Node3D = combat_target if not manual and target_is_alive(combat_target) else null
+	var result := rifle_aim_hit(selected)
+	var best: Node3D = result.get("target")
 	if is_instance_valid(best): best.take_damage(15)
-	var end_point := origin+aim*20.0
-	var visual_ray := PhysicsRayQueryParameters3D.create(origin,end_point)
-	visual_ray.exclude = [player.get_rid()]
-	var wall_hit := get_world_3d().direct_space_state.intersect_ray(visual_ray)
-	if not wall_hit.is_empty(): end_point = wall_hit.position
-	if is_instance_valid(best): end_point = best.global_position+Vector3.UP*0.8
-	show_m4_effect(bot,end_point)
+	show_m4_effect(bot,result["point"])
 
 func show_m4_effect(bot: Node3D, end_point: Vector3) -> void:
 	var model := bot.get_node_or_null("RiflePreview/M4Model")

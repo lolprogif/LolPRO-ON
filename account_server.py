@@ -203,7 +203,7 @@ class Handler(BaseHTTPRequestHandler):
      with world_lock:
       # Serialize the shared arena tick across server workers before reading presence.
       arena_row=db.execute('SELECT payload FROM zombie_arena WHERE id=1'+(' FOR UPDATE' if DATABASE_URL else '')).fetchone()
-      arena=json.loads(arena_row[0])
+      arena=zombie_world.migrate(json.loads(arena_row[0]))
       db.execute('DELETE FROM world_presence WHERE seen<?',(now-15,))
       players.clear()
       for presence_user,payload,seen_at in db.execute('SELECT username,payload,seen FROM world_presence WHERE seen>?',(now-15,)).fetchall():
