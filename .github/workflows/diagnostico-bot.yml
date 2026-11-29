@@ -1,0 +1,73 @@
+name: Diagnostico FBX Bot
+on:
+  push:
+    paths:
+      - '.github/workflows/diagnostico-bot.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Godot
+        run: |
+          curl -fL https://github.com/godotengine/godot-builds/releases/download/4.5.1-stable/Godot_v4.5.1-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -o /tmp/godot.zip -d /tmp
+          chmod +x /tmp/Godot_v4.5.1-stable_linux.x86_64
+      - name: Testar FBX isoladamente
+        run: |
+          mkdir -p /tmp/bot-test
+          cp 'assets/X Bot.fbx' /tmp/bot-test/bot.fbx
+          cp assets/animations/agent/*.fbx /tmp/bot-test/
+          printf '[application]\nconfig/name="Bot diagnostic"\n' > /tmp/bot-test/project.godot
+          cat > /tmp/bot-test/check.gd <<'EOF'
+          extends SceneTree
+          func _initialize():
+              call_deferred("inspect")
+          func inspect():
+              var target = load("res://bot.fbx").instantiate()
+              root.add_child(target)
+              var skeletons = target.find_children("*","Skeleton3D",true,false)
+              if skeletons.is_empty():
+                  print("FAIL: bot sem esqueleto")
+                  quit(1)
+                  return
+              var sk: Skeleton3D = skeletons[0]
+              print("BOT BONES: ",sk.get_bone_count())
+              var failed = false
+              for name in ["Idle","Walking","Running"]:
+                  var scene = load("res://"+name+".fbx")
+                  if not scene is PackedScene:
+                      print("FAIL import: ",name)
+                      failed = true
+                      continue
+                  var actor = scene.instantiate()
+                  root.add_child(actor)
+                  var players = actor.find_children("*","AnimationPlayer",true,false)
+                  var source_skeletons = actor.find_children("*","Skeleton3D",true,false)
+                  print(name," players=",players.size()," skeletons=",source_skeletons.size())
+                  var valid = false
+                  for ap in players:
+                      for clip in ap.get_animation_list():
+                          if String(clip).get_file().to_upper() == "RESET": continue
+                          var anim = ap.get_animation(clip)
+                          var matched = 0
+                          for i in range(anim.get_track_count()):
+                              var path = anim.track_get_path(i)
+                              if path.get_subname_count() == 0: continue
+                              var bone = String(path.get_subname(path.get_subname_count()-1)).to_lower()
+                              for j in range(sk.get_bone_count()):
+                                  var label = String(sk.get_bone_name(j)).to_lower().get_slice(":",String(sk.get_bone_name(j)).count(":"))
+                                  if label == bone:
+                                      matched += 1
+                                      break
+                          print(name," clip=",clip," tracks=",anim.get_track_count()," matched=",matched," seconds=",anim.length)
+                          if matched > 0: valid = true
+                  if not valid: failed = true
+                  actor.free()
+              quit(1 if failed else 0)
+          EOF
+          /tmp/Godot_v4.5.1-stable_linux.x86_64 --headless --editor --path /tmp/bot-test --import
+          /tmp/Godot_v4.5.1-stable_linux.x86_64 --headless --path /tmp/bot-test --script res://check.gd
