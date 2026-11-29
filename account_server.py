@@ -237,7 +237,7 @@ class Handler(BaseHTTPRequestHandler):
        players[row[0]]=fresh
       me=players[row[0]]
       me.update(slot=slot,level=saved[0],xp=saved[1],coins=saved[2],potions=saved[3],weapon=saved[4],armor=saved[5])
-      kinds=('helmet','boots','gloves','necklace','ring','bracelet','shield')
+      kinds=('helmet','boots','gloves','necklace','ring','bracelet','shield','sword')
       gear={k:0 for k in kinds}
       gear.update(dict(db.execute('SELECT kind,equipped FROM gear WHERE username=? AND slot=?',(row[0],slot))))
       db.execute('INSERT OR IGNORE INTO pets(username,slot) VALUES(?,?)',(row[0],slot))
@@ -256,13 +256,21 @@ class Handler(BaseHTTPRequestHandler):
        if cmd=='buy_potion' and me['coins']>=10: me['coins']-=10; me['potions']+=1
        elif cmd=='sell_potion' and me['potions']>0: me['coins']+=5; me['potions']-=1
        elif cmd=='pet_toggle': pet[3]=1-pet[3]
-       elif cmd=='buy_m4' and not owned.get('weapon') and me['coins']>=50 and map_id=='valoria' and math.dist(pos,[-14,0.03,-5])<=6:
-        me['coins']-=50
+       elif cmd=='buy_m4' and not owned.get('weapon') and map_id=='valoria' and math.dist(pos,[-14,0.03,-5])<=6:
         owned['weapon']=1
-       elif cmd=='buy_ammo' and me['coins']>=5 and map_id=='valoria' and math.dist(pos,[-14,0.03,-5])<=6:
-        me['coins']-=5
+       elif cmd=='buy_sword' and not owned.get('sword') and map_id=='valoria' and math.dist(pos,[-14,0.03,-5])<=6:
+        owned['sword']=1
+       elif cmd=='buy_ammo' and map_id=='valoria' and math.dist(pos,[-14,0.03,-5])<=6:
         ammo_total+=30
-       elif cmd=='weapon' and owned.get('weapon'): me['weapon']=1-me['weapon']
+       elif cmd=='weapon' and owned.get('weapon'):
+        me['weapon']=1-me['weapon']
+        if me['weapon']:
+         gear['sword']=0
+         db.execute('INSERT OR REPLACE INTO gear VALUES(?,?,?,?)',(row[0],slot,'sword',0))
+       elif cmd=='sword' and owned.get('sword'):
+        gear['sword']=1-gear['sword']
+        if gear['sword']: me['weapon']=0
+        db.execute('INSERT OR REPLACE INTO gear VALUES(?,?,?,?)',(row[0],slot,'sword',gear['sword']))
        elif cmd=='armor' and owned.get('armor'): me['armor']=1-me['armor']
        elif isinstance(cmd,str) and cmd.startswith('upgrade:'):
         kind=cmd.split(':',1)[1]

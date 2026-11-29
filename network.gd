@@ -315,7 +315,7 @@ func update_remote(id,pos: Vector3,angle: float,state: String,display_name: Stri
 	r.avatar = avatar
 	r.state = state
 	if state in ["Attack1","Attack2"] and not world.rifle_mode.is_equipped(model):
-		world.play_bot_punch_on_actor(model,"BotJabCross")
+		world.play_bot_punch_on_actor(model,"BotSwordCombo" if world.sword_equipped(model) else "BotJabCross")
 	else:
 		world.play_actor_base_animation(model,motion)
 

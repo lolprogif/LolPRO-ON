@@ -467,7 +467,13 @@ jobs:
                   ammo_mode.reserve = 0
                   shortcut_hud.coins = 100
                   shortcut_hud.buy_inventory_item("ammo")
-                  shop_ok = ammo_mode.reserve==30 and shortcut_hud.coins==95
+                  shop_ok = ammo_mode.reserve==30 and shortcut_hud.coins==100
+                  shortcut_hud.buy_inventory_item("sword")
+                  shop_ok = shop_ok and shortcut_hud.owns_item("sword") and shortcut_hud.coins==100
+                  shortcut_hud.item_action("sword")
+                  shop_ok = shop_ok and world.sword_equipped(actor) and not world.rifle_mode.is_equipped(actor) and ap.has_animation("bot_external/BotSwordCombo")
+                  shortcut_hud.item_action("sword")
+                  shop_ok = shop_ok and not world.sword_equipped(actor)
                   world.player.position = saved_pos
                   world.current_map = saved_map
               var prop_players := m4_prop.find_children("*","AnimationPlayer",true,false)

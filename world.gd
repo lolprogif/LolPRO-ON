@@ -359,7 +359,7 @@ func setup_bot_external_animations(actor_override: Node3D = null):
 	if target_root == null: target_root = actor
 	var library := AnimationLibrary.new()
 	var imported := 0
-	var sources := {"BotIdle":"res://assets/animations/agent/Idle.fbx", "BotWalk":"res://assets/animations/agent/Walking.fbx", "BotRun":"res://assets/animations/agent/Running.fbx", "BotJabCross":"res://assets/animations/agent/Jab Cross.fbx", "BotJump":"res://assets/animations/agent/Jump.fbx.fbx", "BotCrouchIdle":"res://assets/animations/agent/Crouch Idle.fbx", "BotCrouchWalk":"res://assets/animations/agent/Crouched Walking.fbx"}
+	var sources := {"BotSwordCombo":"res://assets/Sword_-_heavy_combo.glb","BotIdle":"res://assets/animations/agent/Idle.fbx", "BotWalk":"res://assets/animations/agent/Walking.fbx", "BotRun":"res://assets/animations/agent/Running.fbx", "BotJabCross":"res://assets/animations/agent/Jab Cross.fbx", "BotJump":"res://assets/animations/agent/Jump.fbx.fbx", "BotCrouchIdle":"res://assets/animations/agent/Crouch Idle.fbx", "BotCrouchWalk":"res://assets/animations/agent/Crouched Walking.fbx"}
 	for clip_name in sources:
 		var transferred: Animation = import_bot_clip(str(sources[clip_name]),str(clip_name),target_skeleton,target_root)
 		if clip_name == "BotJump" and transferred == null:
@@ -373,7 +373,7 @@ func setup_bot_external_animations(actor_override: Node3D = null):
 		target_ap.add_animation_library("bot_external", library)
 		# A movimentação do personagem é controlada pela física. Remove o deslocamento
 		# horizontal embutido nos FBX, mantendo o balanço vertical natural do corpo.
-		for locomotion_clip in ["BotIdle", "BotWalk", "BotRun", "BotJabCross", "BotCrouchIdle", "BotCrouchWalk"]:
+		for locomotion_clip in ["BotIdle", "BotWalk", "BotRun", "BotJabCross", "BotCrouchIdle", "BotCrouchWalk", "BotSwordCombo"]:
 			remove_horizontal_motion(target_ap, "bot_external/" + locomotion_clip, false)
 		remove_horizontal_motion(target_ap, "bot_external/BotJump", true)
 		actor.set_meta("bot_actor",true)
@@ -448,6 +448,7 @@ func import_bot_clip(source_path: String, clip_name: String, target_skeleton: Sk
 	for track in range(source_clip.get_track_count()):
 		var track_type := source_clip.track_get_type(track)
 		if track_type not in [Animation.TYPE_ROTATION_3D, Animation.TYPE_POSITION_3D, Animation.TYPE_SCALE_3D]: continue
+		if clip_name=="BotSwordCombo" and track_type!=Animation.TYPE_ROTATION_3D: continue
 		var path: NodePath = source_clip.track_get_path(track)
 		if path.get_subname_count() < 1: continue
 		# Mixamo FBX bone paths may split "mixamorig:Hips" into NodePath subnames.
@@ -485,6 +486,11 @@ func import_bot_clip(source_path: String, clip_name: String, target_skeleton: Sk
 						"leftforearm", "rightforearm": pose_weight = 0.96
 				var softened_delta := Quaternion.IDENTITY.slerp(delta_rotation, pose_weight)
 				var target_rotation := target_rest.basis.get_rotation_quaternion() * softened_delta
+				if clip_name=="BotSwordCombo":
+					var source_axes := source_skeleton.get_bone_global_rest(source_bone_index).basis.orthonormalized().get_rotation_quaternion()
+					var target_axes := target_skeleton.get_bone_global_rest(target_bone_index).basis.orthonormalized().get_rotation_quaternion()
+					var correction := target_axes.inverse()*source_axes
+					target_rotation = target_rest.basis.get_rotation_quaternion()*correction*delta_rotation*correction.inverse()
 				transferred.track_insert_key(new_track,key_time,target_rotation.normalized())
 			elif track_type == Animation.TYPE_POSITION_3D:
 				var source_position: Vector3 = key_value
@@ -1217,9 +1223,11 @@ func attack(manual: bool = true, directional: bool = false):
 	var players := actor.find_children("*","AnimationPlayer",true,false)
 	if players.is_empty(): return
 	var ap: AnimationPlayer = players[0]
-	if not ap.has_animation("bot_external/BotJabCross"): return
-	var duration: float = ap.get_animation("bot_external/BotJabCross").length
-	if not play_bot_punch("BotJabCross"): return
+	var using_sword := sword_equipped(actor)
+	var attack_clip := "BotSwordCombo" if using_sword else "BotJabCross"
+	if not ap.has_animation("bot_external/"+attack_clip): return
+	var duration: float = ap.get_animation("bot_external/"+attack_clip).length
+	if not play_bot_punch(attack_clip): return
 	bot_combo_serial += 1
 	var serial := bot_combo_serial
 	current = "Attack1" if serial % 2 == 1 else "Attack2"
@@ -1228,11 +1236,11 @@ func attack(manual: bool = true, directional: bool = false):
 	var hit_map := current_map
 	var hit_generation: int = net.generation if is_instance_valid(net) and net.cloud_active else -1
 	# Mixamo FBX: left elbow extension at 0.40s, right at 0.67s.
-	for hit_time in [0.40, 0.67]:
+	for hit_time in ([0.75,1.65,2.65,3.55] if using_sword else [0.40,0.67]):
 		get_tree().create_timer(float(hit_time), false).timeout.connect(func():
 			if serial != bot_combo_serial or current_map != hit_map or not is_instance_valid(player): return
 			if is_instance_valid(net) and net.cloud_active and (net.health <= 0 or net.generation != hit_generation): return
-			var impact_target: Node3D = acquire_nearby_target(2.15,true,last_attack_direction) if directional else target
+			var impact_target: Node3D = acquire_nearby_target(2.4 if using_sword else 2.15,true,last_attack_direction) if directional else target
 			if not is_instance_valid(impact_target) or not target_is_alive(impact_target): return
 			var impact_offset: Vector3 = impact_target.global_position-player.global_position
 			if impact_target.has_meta("zombie_mob"): impact_offset.y=0.0
@@ -1473,12 +1481,53 @@ func clear_punch(sk: Skeleton3D, upper: int, fore: int):
 func signature_reset_gear(actor: Node3D) -> void:
 	actor.remove_meta("gear_signature")
 
+func sword_equipped(actor: Node3D) -> bool:
+	return is_instance_valid(actor) and bool(actor.get_meta("sword_equipped",false))
+
+func equip_sword(bot: Node3D, enabled: bool) -> void:
+	if not is_instance_valid(bot): return
+	var skeletons := bot.find_children("*","Skeleton3D",true,false)
+	if skeletons.is_empty(): return
+	var sk: Skeleton3D = skeletons[0]
+	var old := sk.get_node_or_null("OneHandSword")
+	if is_instance_valid(old):
+		sk.remove_child(old)
+		old.queue_free()
+	bot.set_meta("sword_equipped",false)
+	if not enabled: return
+	var hand := find_compatible_bone(sk,"mixamorig_RightHand")
+	if hand<0: return
+	var scene := load("res://assets/metin2atlas-3230-gloom-dragon-blade.glb") as PackedScene
+	if scene==null: return
+	var attachment := BoneAttachment3D.new()
+	attachment.name = "OneHandSword"
+	sk.add_child(attachment)
+	attachment.bone_name = sk.get_bone_name(hand)
+	var blade := scene.instantiate() as Node3D
+	if blade==null:
+		attachment.queue_free()
+		return
+	blade.name = "SwordModel"
+	attachment.add_child(blade)
+	var unit_scale := sk.global_basis.get_scale()
+	blade.scale = Vector3(0.62/maxf(absf(unit_scale.x),0.0001),0.62/maxf(absf(unit_scale.y),0.0001),0.62/maxf(absf(unit_scale.z),0.0001))
+	blade.rotation.y = PI*0.5
+	blade.position.y = 0.045/maxf(absf(unit_scale.y),0.0001)
+	bot.set_meta("sword_equipped",true)
+
 func show_gear(actor: Node3D, data: Dictionary):
 	var flags: Dictionary = data.get("gear",{}).duplicate()
 	flags["weapon"] = int(data.get("weapon",0))
 	flags["armor"] = int(data.get("armor",0))
 	var bot: Node3D = rifle_mode.find_bot(actor)
 	if is_instance_valid(bot):
+		var sword_on: bool = bool(flags.get("sword",0)) and not bool(flags["weapon"])
+		if sword_equipped(bot)!=sword_on:
+			if actor==player:
+				bot_combo_serial += 1
+				attack_anim_until = 0
+				attack_cooldown = 0.0
+			equip_sword(bot,sword_on)
 		var equipped: bool = bool(flags["weapon"])
 		if rifle_mode.is_equipped(bot) != equipped:
 			if actor == player:
