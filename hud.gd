@@ -300,7 +300,7 @@ func _ready():
 
 	var inv := window("Inventário",Vector2(300,440),true)
 	label(inv,"Equipamentos iniciais")
-	weapon_button = button(inv,"Equipar espada",func(): item_action("weapon"))
+	weapon_button = button(inv,"Equipar rifle",func(): item_action("weapon"))
 	armor_button = button(inv,"Equipar armadura",func(): item_action("armor"))
 	var equipment := GridContainer.new()
 	equipment.columns = 2
@@ -702,7 +702,9 @@ func apply_progress(data: Dictionary):
 func item_action(cmd: String):
 	if is_instance_valid(world.net) and world.net.cloud_active: world.net.request_item(cmd)
 	else:
-		if cmd == "weapon": weapon = 1-weapon
+		if cmd == "weapon":
+			weapon = 1-weapon
+			world.show_gear(world.player,{"weapon":weapon,"armor":armor})
 		if cmd == "armor": armor = 1-armor
 		refresh()
 func refresh():
@@ -713,7 +715,7 @@ func refresh():
 	xp_bar.max_value = target_xp
 	xp_bar.value = target_xp if level >= 99 else xp
 	wallet_label.text = "%d moedas • %d poções" % [coins,potions]
-	weapon_button.text = "Desequipar espada" if weapon else "Equipar espada"
+	weapon_button.text = "Desequipar rifle" if weapon else "Equipar rifle"
 	armor_button.text = "Desequipar armadura" if armor else "Equipar armadura"
 	money.text = "Moedas: %d" % coins
 	stock.text = "Poção x%d" % potions
@@ -764,7 +766,7 @@ func _unhandled_key_input(event):
 
 func build_item_inventory(parent: Node):
 	inventory_items = gear_names.duplicate()
-	inventory_items["weapon"] = "Espada"
+	inventory_items["weapon"] = "Rifle"
 	inventory_items["armor"] = "Armadura"
 	var tabs := TabContainer.new()
 	tabs.custom_minimum_size.y = 180

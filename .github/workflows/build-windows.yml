@@ -43,7 +43,9 @@ jobs:
           "GODOT_EXE=$godot" | Out-File -Append $env:GITHUB_ENV
 
       - name: Extrair pacotes de habilidades
-        run: python tools/extract_spell_packs.py
+        run: |
+          python tools/extract_spell_packs.py
+          python tools/extract_rifle_pack.py
 
       - name: Importar projeto e validar scripts do jogo
         shell: pwsh

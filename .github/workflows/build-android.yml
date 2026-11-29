@@ -137,7 +137,9 @@ jobs:
           PY
 
       - name: Extrair pacotes de habilidades
-        run: python3 tools/extract_spell_packs.py
+        run: |
+          python3 tools/extract_spell_packs.py
+          python3 tools/extract_rifle_pack.py
 
       - name: Importar jogo e validar scripts
         shell: bash

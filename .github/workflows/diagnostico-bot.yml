@@ -7,6 +7,9 @@ on:
       - 'World.tscn'
       - 'assets/X Bot.fbx'
       - 'assets/animations/agent/*.fbx'
+      - 'assets/animations/agent/*.zip'
+      - 'tools/extract_rifle_pack.py'
+      - 'rifle_mode.gd'
   workflow_dispatch:
 permissions:
   contents: read
@@ -22,6 +25,8 @@ jobs:
           curl -fL "$URL/Godot_v$V-stable_linux.x86_64.zip" -o /tmp/godot.zip
           unzip -o /tmp/godot.zip -d /tmp/godot
           chmod +x /tmp/godot/Godot_v$V-stable_linux.x86_64
+      - name: Extrair animações de rifle
+        run: python3 tools/extract_rifle_pack.py
       - name: Importar recursos do projeto
         run: /tmp/godot/Godot_v4.7.2-stable_linux.x86_64 --headless --editor --path . --import
       - name: Testar animação dentro da cena real World
@@ -211,6 +216,19 @@ jobs:
                   var cross_dot = world.bot_attack_flat(cross_vector,up).normalized().dot(world.bot_attack_flat(forward,up).normalized())
                   print("GAIT FORWARD RESULT ",state," leg_changes=",leg_changes," jab_dot=",jab_dot," cross_dot=",cross_dot)
                   if not leg_changes or jab_dot<0.85 or cross_dot<0.85: failed = true
+              world.show_gear(world.player,{"weapon":1})
+              if not world.rifle_mode.is_equipped(actor) or not ap.has_animation("rifle/idle"):
+                  print("RIFLE FAIL: equip or idle")
+                  failed = true
+              for state in ["Walking","Running","CrouchIdle","CrouchWalk","Jumping"]:
+                  if not world.rifle_mode.play(world,actor,state,1.0):
+                      print("RIFLE FAIL: ",state)
+                      failed = true
+              world.show_gear(world.player,{"weapon":0})
+              if world.rifle_mode.is_equipped(actor) or ap.assigned_animation!="bot_external/BotIdle" or not ap.has_animation("bot_external/BotJabCross"):
+                  print("RIFLE FAIL: unarmed restoration")
+                  failed = true
+              print("RIFLE RESULT equip, move, crouch, jump, unequip; failed=",failed)
               quit(1 if failed else 0)
           EOF
           /tmp/godot/Godot_v4.7.2-stable_linux.x86_64 --headless --path . --script res://world_check.gd

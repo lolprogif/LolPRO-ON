@@ -195,6 +195,11 @@ func _process(delta):
 			var speech: Label3D = r.get("chat_bubble")
 			if is_instance_valid(speech): speech.visible = false
 		r.node.rotation.y = lerp_angle(r.node.rotation.y,r.angle,1.0-exp(-20.0*delta))
+		if is_instance_valid(r.get("model")) and world.rifle_mode.is_equipped(r.model) and not bool(r.node.get_meta("is_dead",false)):
+			var vel: Vector3 = r.get("remote_velocity",Vector3.ZERO)
+			var sprint: bool = Vector2(vel.x,vel.z).length() > 6.2
+			world.rifle_mode.set_motion(r.model,r.node,vel,sprint,r.state=="Jumping",vel.y)
+			world.play_actor_base_animation(r.model,str(r.state))
 	elapsed += delta
 	if elapsed < (0.07 if cloud_active else 0.05): return
 	if cloud_active:
@@ -291,7 +296,7 @@ func update_remote(id,pos: Vector3,angle: float,state: String,display_name: Stri
 			r.hp = new_hp
 	if bool(r.node.get_meta("is_dead",false)) and int(r.get("hp",100)) <= 0: return
 	if r.state == state and r.get("avatar","") == avatar: return
-	var motion: String = "Idle" if state in ["CrouchIdle","Attack1","Attack2"] else ("Walking" if state == "CrouchWalk" else state)
+	var motion: String = "Idle" if state in ["Attack1","Attack2"] else state
 	# All remote playable avatars use the same X Bot base model.
 	var model_path: String = "res://assets/X Bot.fbx"
 	if state == "Jumping" and r.get("avatar","") == avatar and is_instance_valid(r.model):
@@ -314,7 +319,7 @@ func update_remote(id,pos: Vector3,angle: float,state: String,display_name: Stri
 		world.setup_bot_external_animations(model)
 	r.avatar = avatar
 	r.state = state
-	if state in ["Attack1","Attack2"]:
+	if state in ["Attack1","Attack2"] and not world.rifle_mode.is_equipped(model):
 		world.play_bot_punch_on_actor(model,"BotJabCross")
 	else:
 		world.play_actor_base_animation(model,motion)
