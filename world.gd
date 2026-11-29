@@ -532,18 +532,11 @@ func animate(state):
 	if state == current: return
 	current = state
 	var low: bool = state in ["CrouchIdle","CrouchWalk"]
-	for key in models:
-		var visual = models[key]
-		if visual is Node3D:
-			if not visual.has_meta("standing_scale"): visual.set_meta("standing_scale",visual.scale)
-			var base: Vector3 = visual.get_meta("standing_scale")
-			visual.scale = base * Vector3(1.0,0.78 if low else 1.0,1.0)
 	if low and models.has("Avatar"):
 		var actor: Node3D = models["Avatar"]
-		if play_real_crouch(actor,state):
-			actor.scale = actor.get_meta("standing_scale",actor.scale)
-			return
-	if low: state = "Walking" if state == "CrouchWalk" else "Idle"
+		# Use only the supplied crouch animations. Never fake crouching by scaling the model.
+		play_real_crouch(actor,state)
+		return
 	if models.has("Avatar"):
 		var actor: Node3D = models["Avatar"]
 		actor.show()
@@ -1673,41 +1666,84 @@ func apply_graphics(quality: int) -> void:
 func play_real_crouch(actor: Node3D, state: String) -> bool:
 	if state not in ["CrouchIdle","CrouchWalk"]: return false
 	var aps := actor.find_children("*","AnimationPlayer",true,false)
-	var bones := actor.find_children("*","Skeleton3D",true,false)
-	if aps.is_empty() or bones.is_empty(): return false
+	var target_skeletons := actor.find_children("*","Skeleton3D",true,false)
+	if aps.is_empty() or target_skeletons.is_empty():
+		push_warning("Agachar: personagem sem AnimationPlayer/Skeleton3D")
+		return true
 	var ap: AnimationPlayer = aps[0]
-	var sk: Skeleton3D = bones[0]
-	var root := ap.get_node_or_null(ap.root_node)
-	if root == null: return false
-	var clip_name := "crouch/"+state
-	if not ap.has_animation(clip_name):
-		var file := "Crouch Idle.fbx" if state == "CrouchIdle" else "Crouched Walking.fbx"
-		var packed = load("res://assets/animations/agent/"+file)
-		if not packed is PackedScene: return false
-		var source: Node = packed.instantiate()
-		var players := source.find_children("*","AnimationPlayer",true,false)
-		var clip := Animation.new()
-		if not players.is_empty():
-			var sap: AnimationPlayer = players[0]
-			for name in sap.get_animation_list():
-				if name == "RESET": continue
-				var original := sap.get_animation(name)
-				clip.length = original.length
-				for track in range(original.get_track_count()):
-					if original.track_get_type(track) != Animation.TYPE_ROTATION_3D: continue
-					var path := original.track_get_path(track)
-					if path.get_subname_count() == 0: continue
-					var bone := String(path.get_subname(path.get_subname_count()-1))
-					if sk.find_bone(bone) < 0: continue
-					var index := clip.add_track(Animation.TYPE_ROTATION_3D)
-					clip.track_set_path(index,NodePath(str(root.get_path_to(sk))+":"+bone))
-					for key in range(original.track_get_key_count(track)):
-						clip.track_insert_key(index,original.track_get_key_time(track,key),original.track_get_key_value(track,key))
-				break
-		source.free()
-		if clip.get_track_count() < 10: return false
-		clip.loop_mode = Animation.LOOP_LINEAR
-		if not ap.has_animation_library("crouch"): ap.add_animation_library("crouch",AnimationLibrary.new())
-		ap.get_animation_library("crouch").add_animation(state,clip)
-	ap.play(clip_name,0.12)
+	var target: Skeleton3D = target_skeletons[0]
+	var root: Node = ap.get_node_or_null(ap.root_node)
+	if root == null: root = actor
+	var library_name := "crouch"
+	if not ap.has_animation_library(library_name):
+		var library := AnimationLibrary.new()
+		var sources := {
+			"CrouchIdle":"res://assets/animations/agent/Crouch Idle.fbx",
+			"CrouchWalk":"res://assets/animations/agent/Crouched Walking.fbx"
+		}
+		for clip_name in sources:
+			var packed = load(sources[clip_name])
+			if not packed is PackedScene:
+				push_warning("Animação de agachar não encontrada: " + str(sources[clip_name]))
+				continue
+			var source: Node = packed.instantiate()
+			var source_aps := source.find_children("*","AnimationPlayer",true,false)
+			var source_skeletons := source.find_children("*","Skeleton3D",true,false)
+			if source_aps.is_empty() or source_skeletons.is_empty():
+				push_warning("Arquivo de agachar sem AnimationPlayer/Skeleton3D: " + str(sources[clip_name]))
+				source.free()
+				continue
+			var source_ap: AnimationPlayer = source_aps[0]
+			var source_skeleton: Skeleton3D = source_skeletons[0]
+			var original: Animation = null
+			for source_name in source_ap.get_animation_list():
+				if source_name != "RESET":
+					original = source_ap.get_animation(source_name)
+					break
+			if original == null:
+				source.free()
+				continue
+			var clip := Animation.new()
+			clip.length = original.length
+			clip.loop_mode = Animation.LOOP_LINEAR
+			for track in range(original.get_track_count()):
+				if original.track_get_type(track) != Animation.TYPE_ROTATION_3D:
+					continue
+				var path: NodePath = original.track_get_path(track)
+				if path.get_subname_count() == 0:
+					continue
+				var source_bone_name := String(path.get_subname(path.get_subname_count()-1))
+				var source_index := source_skeleton.find_bone(source_bone_name)
+				var target_index := find_compatible_bone(target,source_bone_name)
+				if source_index < 0 or target_index < 0:
+					continue
+				var target_bone_name := String(target.get_bone_name(target_index))
+				var source_rest: Transform3D = source_skeleton.get_bone_rest(source_index)
+				var target_rest: Transform3D = target.get_bone_rest(target_index)
+				var source_rest_rotation := source_rest.basis.get_rotation_quaternion()
+				var target_rest_rotation := target_rest.basis.get_rotation_quaternion()
+				var new_track := clip.add_track(Animation.TYPE_ROTATION_3D)
+				clip.track_set_path(new_track,NodePath(str(root.get_path_to(target))+":"+target_bone_name))
+				for key in range(original.track_get_key_count(track)):
+					var source_rotation: Quaternion = original.track_get_key_value(track,key)
+					var delta_rotation := source_rest_rotation.inverse() * source_rotation
+					clip.track_insert_key(new_track,original.track_get_key_time(track,key),(target_rest_rotation * delta_rotation).normalized())
+			if clip.get_track_count() >= 4:
+				library.add_animation(clip_name,clip)
+			else:
+				push_warning("Poucos ossos compatíveis na animação: " + clip_name)
+			source.free()
+		if library.get_animation_list().is_empty():
+			push_warning("Nenhuma animação real de agachar pôde ser adaptada ao personagem")
+			return true
+		ap.add_animation_library(library_name,library)
+	var desired := library_name + "/" + state
+	if not ap.has_animation(desired):
+		push_warning("Animação real de agachar indisponível: " + desired)
+		return true
+	var clip_to_play: Animation = ap.get_animation(desired)
+	clip_to_play.loop_mode = Animation.LOOP_LINEAR
+	if ap.current_animation != desired:
+		ap.stop()
+		ap.play(desired,0.12)
 	return true
