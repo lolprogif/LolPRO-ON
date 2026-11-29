@@ -2,14 +2,15 @@
 import math
 
 COUNT = 100
-HP = 120
+HP = 100
+HIT_DAMAGE = 5
 DAMAGE = 10
 DETECT = 16.0
 LEASH = 35.0
 SPEED = 2.8
 ATTACK_RANGE = 1.75
 ATTACK_INTERVAL = 1.5
-RESPAWN = 12.0
+RESPAWN = 8.0
 RISE_TIME = 1.4
 TICK = 0.15
 CENTER = (1000.0, 1000.0)
@@ -35,7 +36,15 @@ def initial(now):
             if safe((x,z)): x += 5.0 if x>=1000 else -5.0
             m={'id':len(mobs),'x':round(x,3),'z':round(z,3),'sx':round(x,3),'sz':round(z,3),'hp':HP,'angle':round(a,4),'state':'idle','until':0.0,'attack_at':now+1.0+(i%5)*0.12,'life':0}
             mobs.append(m)
-    return {'at':now,'mobs':mobs}
+    return {'at':now,'mobs':mobs,'hp_version':2}
+
+def migrate(arena):
+    # Existing persisted arenas must also use the new HP, not just fresh spawns.
+    if arena.get('hp_version')!=2:
+        for m in arena['mobs']:
+            m['hp']=min(HP,max(0,int(m['hp'])))
+        arena['hp_version']=2
+    return arena
 
 def pos2(p):
     p=p.get('pos',[0,0,0])
@@ -114,16 +123,17 @@ def apply_hits(arena,me,hits,now,generation):
         seen.append(seq)
         del seen[:-96]
         i=hit.get('id')
-        if type(i) is not int or not 0<=i<len(arena['mobs']): continue
-        m=arena['mobs'][i]
+        # Godot JSON may encode integral IDs as floating-point numbers.
+        if type(i) not in (int,float) or not math.isfinite(i) or not 0<=i<len(arena['mobs']) or int(i)!=i: continue
+        m=arena['mobs'][int(i)]
         if m['hp']<=0 or m['state']=='rise' or hit.get('life')!=m['life']: continue
         armed=bool(me.get('weapon',0))
-        max_range=20.5 if armed else 2.4
+        max_range=21.5 if armed else 3.2
         if distance(pos2(me),(m['x'],m['z']))>max_range: continue
         # Server determines damage and rate; the client does not send damage.
-        if now-me.get('zombie_last_hit',-100)<(0.20 if armed else 0.20): continue
+        if now-me.get('zombie_last_hit',-100)<0.16: continue
         me['zombie_last_hit']=now
-        m['hp']=max(0,m['hp']-(15 if armed else 30))
+        m['hp']=max(0,m['hp']-HIT_DAMAGE)
         if m['hp']==0: m.update(state='dead',until=now+RESPAWN)
         else: m.update(state='hit',until=now+0.18)
 

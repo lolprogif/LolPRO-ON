@@ -1181,6 +1181,11 @@ func attack(manual: bool = true, directional: bool = false):
 		fire_rifle(manual,directional)
 		return
 	var target: Node3D = combat_target if not manual else acquire_nearby_target(2.15,directional)
+	# Prefer the selected living zombie if it is already within punch range.
+	if manual and not directional and is_instance_valid(combat_target) and combat_target.has_meta("zombie_mob") and target_is_alive(combat_target):
+		var flat_offset := combat_target.global_position-player.global_position
+		flat_offset.y=0.0
+		if flat_offset.length()<=2.4: target=combat_target
 	if not target_is_alive(target):
 		target = null
 	if not manual and target == null:
@@ -1210,7 +1215,9 @@ func attack(manual: bool = true, directional: bool = false):
 			if is_instance_valid(net) and net.cloud_active and (net.health <= 0 or net.generation != hit_generation): return
 			var impact_target: Node3D = acquire_nearby_target(2.15,true,last_attack_direction) if directional else target
 			if not is_instance_valid(impact_target) or not target_is_alive(impact_target): return
-			if impact_target.global_position.distance_to(player.global_position) > 2.15: return
+			var impact_offset: Vector3 = impact_target.global_position-player.global_position
+			if impact_target.has_meta("zombie_mob"): impact_offset.y=0.0
+			if impact_offset.length() > (2.4 if impact_target.has_meta("zombie_mob") else 2.15): return
 			if impact_target.has_method("take_damage"):
 				impact_target.take_damage(30)
 			elif free_combat and is_instance_valid(net) and net.cloud_active:
@@ -1250,8 +1257,9 @@ func fire_rifle(manual: bool, directional: bool) -> void:
 		var point := candidate.global_position+Vector3.UP*0.8
 		var offset := point-origin
 		if offset.length() >= distance or offset.length_squared()<0.001: continue
-		if directional and aim.dot(offset.normalized())<0.96: continue
-		if not directional and player.global_basis.z.normalized().dot(offset.normalized())<0.5: continue
+		var selected_zombie := candidate==combat_target and candidate.has_meta("zombie_mob")
+		if directional and aim.dot(offset.normalized())<(0.88 if candidate.has_meta("zombie_mob") else 0.96): continue
+		if not directional and not selected_zombie and player.global_basis.z.normalized().dot(offset.normalized())<0.5: continue
 		var query := PhysicsRayQueryParameters3D.create(origin,point)
 		query.exclude = [player.get_rid()]
 		var hit := get_world_3d().direct_space_state.intersect_ray(query)

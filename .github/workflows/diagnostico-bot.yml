@@ -19,6 +19,7 @@ on:
       - 'network.gd'
       - 'account_server.py'
       - 'zombie_world.py'
+      - 'test_zombie_world.py'
       - 'zombie_arena.gd'
       - 'zombie_mob.gd'
       - 'tools/prepare_zombies.py'
@@ -527,14 +528,16 @@ jobs:
               var zombies_ok: bool = is_instance_valid(world.zombie_arena)
               if zombies_ok:
                   world.current_map = "bosses"
-                  world.zombie_arena.sync([[0,1010.0,1005.0,0.0,120,"idle",0,0.0],[1,1012.0,1005.0,0.0,120,"walk",0,0.0]])
+                  world.zombie_arena.sync([[0,1010.0,1005.0,0.0,100,"idle",0,0.0],[1,1012.0,1005.0,0.0,100,"walk",0,0.0]])
                   await process_frame
                   await process_frame
                   zombies_ok = world.zombie_arena.mobs.size()==2 and world.zombie_arena.library.has_animation("Idle") and world.zombie_arena.library.has_animation("Walk") and world.zombie_arena.library.has_animation("Death") and world.zombie_arena.library.get_animation("Death").loop_mode==Animation.LOOP_NONE and world.zombie_arena.library.get_animation("Death").get_track_count()>0
                   if zombies_ok:
-                      world.zombie_arena.sync([[0,1010.0,1005.0,0.0,0,"dead",0,12.0]])
+                      world.zombie_arena.sync([[0,1010.0,1005.0,0.0,95,"hit",0,0.18]])
+                      zombies_ok = world.zombie_arena.mobs[0].health==95 and world.zombie_arena.mobs[0].max_health==100
+                      world.zombie_arena.sync([[0,1010.0,1005.0,0.0,0,"dead",0,8.0]])
                       world.zombie_arena.mobs[0].animate_step(0.25,Vector3(1010,0,1005))
-                      zombies_ok = world.zombie_arena.mobs[0].health==0 and not world.zombie_arena.mobs[0].is_in_group("attackable") and world.zombie_arena.mobs[0].ap.assigned_animation=="zombie/Death"
+                      zombies_ok = zombies_ok and world.zombie_arena.mobs[0].health==0 and not world.zombie_arena.mobs[0].is_in_group("attackable") and world.zombie_arena.mobs[0].ap.assigned_animation=="zombie/Death"
                   world.zombie_arena.clear()
                   world.current_map = "valoria"
               print("ZOMBIE MODEL RESULT ",zombies_ok)

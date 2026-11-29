@@ -8,6 +8,7 @@ var model_scene: PackedScene
 var materials: Dictionary = {}
 var hits: Array[Dictionary] = []
 var batch: Array[Dictionary] = []
+var next_hit_send_ms: int = 0
 const MOB = preload("res://zombie_mob.gd")
 const PACK := "res://assets/animations/zombies/"
 const COLORS := [Color("728b62"),Color("8e9380"),Color("687d78"),Color("997d62"),Color("697b59")]
@@ -37,12 +38,16 @@ func request_hit(id: int, life: int) -> void:
 	hits.append({"seq":str(Time.get_ticks_usec())+"-"+str(randi()),"id":id,"life":life})
 
 func outgoing_hits() -> Array:
-	if batch.is_empty():
-		for i in range(mini(8,hits.size())): batch.append(hits.pop_front())
+	# Send one queued impact per request. A multi-hit batch previously discarded
+	# all but the first hit when the server applied its cooldown.
+	if batch.is_empty() and not hits.is_empty() and Time.get_ticks_msec()>=next_hit_send_ms:
+		batch.append(hits.pop_front())
 	return batch
 
 func acknowledge() -> void:
-	batch.clear()
+	if not batch.is_empty():
+		next_hit_send_ms = Time.get_ticks_msec()+180
+		batch.clear()
 
 func build_mob(id: int, row: Array) -> void:
 	if model_scene==null: model_scene = load("res://assets/X Bot.fbx") as PackedScene
@@ -50,6 +55,7 @@ func build_mob(id: int, row: Array) -> void:
 	var mob := MOB.new()
 	mob.name = "Zombie_%03d" % id
 	mob.mob_id = id
+	mob.set_meta("zombie_mob",true)
 	mob.arena = self
 	add_child(mob)
 	var actor := model_scene.instantiate() as Node3D

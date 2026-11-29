@@ -13,9 +13,12 @@ class ArenaTest(unittest.TestCase):
         z.step(a,{'p':p},12)
         self.assertLess(p['hp'],100)
         p['hp']=100
-        for i in range(4):
-            z.apply_hits(a,p,[{'seq':str(i),'id':m['id'],'life':0}],13+i,0)
+        for i in range(20):
+            z.apply_hits(a,p,[{'seq':str(i),'id':float(m['id']),'life':0}],13+i,0)
+            self.assertEqual(m['hp'],100-(i+1)*5)
+        self.assertEqual(m['state'],'dead')
         self.assertEqual(m['hp'],0)
+        self.assertEqual(m['until'],32+8)
         z.step(a,{},m['until']+0.1)
         self.assertEqual(m['state'],'rise')
         self.assertEqual(m['hp'],z.HP)
@@ -28,5 +31,18 @@ class ArenaTest(unittest.TestCase):
         hit={'seq':'a','id':0,'life':0}
         z.apply_hits(a,p,[hit],11,0)
         z.apply_hits(a,p,[hit],12,0)
-        self.assertEqual(m['hp'],105)
+        self.assertEqual(m['hp'],95)
+    def test_rifle_twenty_hits_and_migration(self):
+        a=z.initial(10); m=a['mobs'][0]
+        a.pop('hp_version'); m['hp']=120
+        z.migrate(a)
+        self.assertEqual(m['hp'],100)
+        p={'map_id':'bosses','pos':[m['x']+8,0,m['z']],'hp':100,'generation':0,'weapon':1}
+        for i in range(20):
+            z.apply_hits(a,p,[{'seq':str(i),'id':0.0,'life':0}],11+i*0.25,0)
+            self.assertEqual(m['hp'],100-(i+1)*5)
+        self.assertEqual(m['state'],'dead')
+        z.step(a,{},m['until']+0.2)
+        self.assertEqual(m['hp'],100)
+        self.assertEqual(m['state'],'rise')
 if __name__=='__main__': unittest.main()
