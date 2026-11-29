@@ -304,37 +304,7 @@ func update_remote(id,pos: Vector3,angle: float,state: String,display_name: Stri
 		world.setup_bot_external_animations(model)
 	r.avatar = avatar
 	r.state = state
-	if state in ["CrouchIdle","CrouchWalk"]:
-		# Remote players use the same supplied crouch clips; no model shrinking.
-		world.play_real_crouch(model,state)
-		return
-	var aps = model.find_children("*","AnimationPlayer",true,false)
-	if not aps.is_empty():
-		var ap: AnimationPlayer = aps[0]
-		var wanted: Array = {"Idle":["idle loop","idle","standing","stand","wait"],"Walking":["walk loop","walking","walk"],"Running":["run loop","running","run"],"Jumping":["jump","jumping","jump loop"]}.get(motion,["idle loop","idle"])
-		var chosen := ""
-		var bot_clip: String = {"Idle":"bot_external/BotIdle","Walking":"bot_external/BotWalk","Running":"bot_external/BotRun"}.get(motion,"")
-		if not bot_clip.is_empty() and ap.has_animation(bot_clip):
-			ap.play(bot_clip,0.10)
-			return
-		for candidate in wanted:
-			for clip in ap.get_animation_list():
-				var clip_name := String(clip).to_lower().replace("_"," ").replace("-"," ").strip_edges()
-				if clip != "RESET" and clip_name == candidate:
-					chosen = String(clip)
-					break
-			if not chosen.is_empty(): break
-		if chosen.is_empty() and state == "Jumping":
-			return
-		if chosen.is_empty():
-			for clip in ap.get_animation_list():
-				if clip != "RESET":
-					chosen = String(clip)
-					break
-		if not chosen.is_empty():
-			world.remove_horizontal_motion(ap,chosen,state == "Jumping")
-			ap.get_animation(chosen).loop_mode = Animation.LOOP_NONE if state == "Jumping" else Animation.LOOP_LINEAR
-			ap.play(chosen)
+	world.play_actor_base_animation(model,motion)
 
 func cloud_done(result: int, code: int, _headers: PackedStringArray, body: PackedByteArray):
 	if not cloud_active: return
