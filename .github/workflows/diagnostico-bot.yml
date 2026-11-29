@@ -218,6 +218,12 @@ jobs:
                           if angle>0.05: diff_count+=1
                           max_angle=maxf(max_angle,angle)
                       print("RETARGET COMPARE ",name," mode=",mode," source_pos=",source_ap.current_animation_position," target_pos=",tap.current_animation_position," compared=",compared," diff_over_0_05rad=",diff_count," max_angle=",max_angle)
+                      var li = match_bone(source_sk,"mixamorig_LeftArm")
+                      var ri = match_bone(source_sk,"mixamorig_RightArm")
+                      if li>=0 and ri>=0:
+                          var lq: Quaternion=source_sk.get_bone_pose_rotation(li)
+                          var rq: Quaternion=source_sk.get_bone_pose_rotation(ri)
+                          print("ARM SAMPLE ",name," mode=",mode," left_angle_from_identity=",lq.angle_to(Quaternion.IDENTITY)," right_angle_from_identity=",rq.angle_to(Quaternion.IDENTITY)," left_pose=",lq," right_pose=",rq)
                   source.queue_free()
               quit(1 if failed else 0)
           EOF
