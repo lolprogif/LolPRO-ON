@@ -278,10 +278,17 @@ func setup_agent_external_animations(actor_override: Node3D = null):
 	if not is_instance_valid(actor): return
 	var target_players := actor.find_children("*", "AnimationPlayer", true, false)
 	var target_skeletons := actor.find_children("*", "Skeleton3D", true, false)
-	if target_players.is_empty() or target_skeletons.is_empty():
-		push_warning("Agente sem AnimationPlayer/Skeleton3D")
+	if target_skeletons.is_empty():
+		push_warning("Bot sem Skeleton3D")
 		return
-	var target_ap: AnimationPlayer = target_players[0]
+	var target_ap: AnimationPlayer
+	if target_players.is_empty():
+		target_ap = AnimationPlayer.new()
+		target_ap.name = "BotAnimationPlayer"
+		actor.add_child(target_ap)
+		target_ap.root_node = NodePath("..")
+	else:
+		target_ap = target_players[0]
 	var target_skeleton: Skeleton3D = target_skeletons[0]
 	var target_root: Node = target_ap.get_node_or_null(target_ap.root_node)
 	if target_root == null: target_root = actor
