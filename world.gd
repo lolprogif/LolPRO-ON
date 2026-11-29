@@ -27,6 +27,7 @@ var net: Node
 var touch_sensitivity := 50.0
 var touch_dir := Vector2.ZERO
 var touch_attack_active := false
+var mouse_attack_active := false
 
 func begin_touch_attack() -> void:
 	if is_instance_valid(net) and net.cloud_active and net.health <= 0: return
@@ -734,6 +735,7 @@ func _notification(what: int):
 		camera_mouse_pending = false
 		camera_mouse_dragging = false
 		end_touch_attack()
+		mouse_attack_active = false
 
 func rotate_camera_drag(relative: Vector2, sensitivity: float = 1.0) -> void:
 	yaw -= relative.x * 0.003 * sensitivity
@@ -783,7 +785,12 @@ func _unhandled_input(event):
 		return
 	if not OS.has_feature("mobile") and event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
 		if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
-			if not try_guard_click(event.position): attack()
+			if not try_guard_click(event.position) and not get_viewport().gui_get_focus_owner() is LineEdit:
+				mouse_attack_active = true
+				player.rotation.y = yaw+PI
+				click_moving = false
+				auto_attack = false
+				attack(true,true)
 		elif Input.mouse_mode == Input.MOUSE_MODE_VISIBLE:
 			camera_mouse_origin = event.position
 			camera_mouse_pending = true
@@ -843,6 +850,7 @@ func _physics_process(delta):
 	if is_instance_valid(net) and net.cloud_active and net.health <= 0:
 		player.velocity = Vector3.ZERO
 		end_touch_attack()
+		mouse_attack_active = false
 		return
 	var focused: LineEdit = get_viewport().gui_get_focus_owner() as LineEdit
 	var typing: bool = false
@@ -853,12 +861,19 @@ func _physics_process(delta):
 	var direction := Vector3(float(Input.is_physical_key_pressed(KEY_D))-float(Input.is_physical_key_pressed(KEY_A)),0,float(Input.is_physical_key_pressed(KEY_S))-float(Input.is_physical_key_pressed(KEY_W)))
 	if typing:
 		end_touch_attack()
+		mouse_attack_active = false
 		direction = Vector3.ZERO
 		click_moving = false
 		auto_attack = false
 	else:
 		direction += Vector3(touch_dir.x,0,touch_dir.y)
 	direction = direction.normalized().rotated(Vector3.UP,yaw)
+	if mouse_attack_active and (OS.has_feature("mobile") or Input.mouse_mode != Input.MOUSE_MODE_CAPTURED or not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)):
+		mouse_attack_active = false
+	var manual_aim: bool = touch_attack_active or mouse_attack_active
+	if manual_aim:
+		click_moving = false
+		auto_attack = false
 	if direction.length()>0.01:
 		click_moving = false
 		auto_attack = false
@@ -895,11 +910,6 @@ func _physics_process(delta):
 			click_moving = false
 		else:
 			direction = offset.normalized()
-	if touch_attack_active:
-		click_moving = false
-		auto_attack = false
-	elif not typing and not OS.has_feature("mobile") and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
-		attack()
 	var running: bool = not touch_run and not crouching # Corrida padrão; botão redondo alterna para caminhada.
 	var bot: Node3D = models.get("Avatar")
 	var armed: bool = rifle_mode.is_equipped(bot)
@@ -926,11 +936,10 @@ func _physics_process(delta):
 	if player.position.y < -10:
 		player.position = (BOSS_CENTER if current_map == "bosses" else Vector3.ZERO) + Vector3(0,0.65,0)
 		player.velocity = Vector3.ZERO
-	if touch_attack_active:
+	# Camera-facing is owned by an active attack, never by the equipped weapon.
+	if manual_aim:
 		player.rotation.y = yaw+PI
 		attack(true,true)
-	elif armed and not auto_attack and not click_moving:
-		player.rotation.y = lerp_angle(player.rotation.y,yaw+PI,1.0-exp(-12.0*delta))
 	elif direction.length() > 0.01:
 		player.rotation.y = lerp_angle(player.rotation.y,atan2(direction.x,direction.z),1.0-exp(-12.0*delta))
 	# Always advance the legs, even while a combo owns the upper body.
@@ -1705,6 +1714,7 @@ func travel_to_map(destination: String) -> void:
 	attack_cooldown = 0.0
 	current_map = next_map
 	end_touch_attack()
+	mouse_attack_active = false
 	player.velocity = Vector3.ZERO
 	click_moving = false
 	auto_attack = false

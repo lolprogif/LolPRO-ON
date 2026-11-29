@@ -334,6 +334,42 @@ jobs:
               var released: bool = not world.touch_attack_active and world.bot_combo_serial == released_serial
               print("ATTACK CAMERA RESULT aim=",aim_ok," independent=",independent," repeats=",repeats," released=",released," crouch=",crouch_attack_ok)
               if not aim_ok or not independent or not repeats or not released or not crouch_attack_ok: failed = true
+              # Armed idle must not follow the camera, before or after a deliberate attack.
+              world.touch_dir = Vector2.ZERO
+              world.player.rotation.y = 0.73
+              world.yaw = -0.95
+              var original_angle: float = world.player.rotation.y
+              world.show_gear(world.player,{"weapon":1})
+              await create_timer(0.3).timeout
+              var equip_keeps_facing: bool = world.rifle_mode.is_equipped(actor) and absf(wrapf(world.player.rotation.y-original_angle,-PI,PI))<0.001
+              world.rotate_camera_drag(Vector2(180,20))
+              await create_timer(0.3).timeout
+              var camera_keeps_facing: bool = absf(wrapf(world.player.rotation.y-original_angle,-PI,PI))<0.001
+              world.touch_dir = Vector2.RIGHT
+              await create_timer(0.6).timeout
+              var move_expected: Vector3 = Vector3.RIGHT.rotated(Vector3.UP,world.yaw)
+              var armed_move_ok: bool = world.player.global_basis.z.normalized().dot(move_expected)>0.98
+              world.touch_dir = Vector2.ZERO
+              attack_start.pressed = true
+              camera_touch._input(attack_start)
+              await physics_frame
+              await physics_frame
+              var armed_aim_ok: bool = world.touch_attack_active and absf(wrapf(world.player.rotation.y-world.yaw-PI,-PI,PI))<0.001
+              world.aim_touch_attack(Vector2(-150,0))
+              await physics_frame
+              await physics_frame
+              armed_aim_ok = armed_aim_ok and absf(wrapf(world.player.rotation.y-world.yaw-PI,-PI,PI))<0.001
+              attack_start.pressed = false
+              camera_touch._input(attack_start)
+              var final_angle: float = world.player.rotation.y
+              world.rotate_camera_drag(Vector2(150,0))
+              await create_timer(0.3).timeout
+              var release_keeps_facing: bool = not world.touch_attack_active and absf(wrapf(world.player.rotation.y-final_angle,-PI,PI))<0.001
+              world.show_gear(world.player,{"weapon":0})
+              await create_timer(0.3).timeout
+              var unequip_keeps_facing: bool = not world.rifle_mode.is_equipped(actor) and absf(wrapf(world.player.rotation.y-final_angle,-PI,PI))<0.001
+              print("RIFLE FACING RESULT equip=",equip_keeps_facing," camera=",camera_keeps_facing," move=",armed_move_ok," aim=",armed_aim_ok," release=",release_keeps_facing," unequip=",unequip_keeps_facing)
+              if not equip_keeps_facing or not camera_keeps_facing or not armed_move_ok or not armed_aim_ok or not release_keeps_facing or not unequip_keeps_facing: failed = true
               camera_touch.queue_free()
               quit(1 if failed else 0)
           EOF
