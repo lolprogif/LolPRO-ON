@@ -4,6 +4,37 @@ const DIRECTIONS = ["forward","forward right","right","backward right","backward
 const PACK = "res://assets/animations/rifle/"
 const M4_PROP = "res://assets/weapons/M4ThirdPerson.glb"
 var clip_cache: Dictionary = {}
+const MAG_CAPACITY := 30
+const RELOAD_MS := 1800
+var ammo := MAG_CAPACITY
+var reserve := 120
+var reload_until := 0
+var shot_until := 0
+
+func reloading() -> bool:
+	return reload_until > 0
+
+func start_reload() -> bool:
+	if reloading() or ammo >= MAG_CAPACITY or reserve <= 0: return false
+	reload_until = Time.get_ticks_msec()+RELOAD_MS
+	return true
+
+func cancel_reload(bot: Node3D) -> void:
+	reload_until = 0
+	if is_instance_valid(bot): bot.set_meta("m4_reload_until",0)
+
+func finish_reload() -> void:
+	if not reloading(): return
+	var amount := mini(MAG_CAPACITY-ammo,reserve)
+	ammo += amount
+	reserve -= amount
+	reload_until = 0
+
+func consume_round() -> bool:
+	if reloading() or ammo <= 0: return false
+	ammo -= 1
+	return true
+
 
 func find_bot(node: Node3D) -> Node3D:
 	if not is_instance_valid(node): return null
@@ -128,10 +159,38 @@ func update_visual(bot: Node3D, sk: Skeleton3D, visual: Node3D) -> void:
 	if r<0 or l<0: return
 	var grip := sk.to_global(sk.get_bone_global_pose(r).origin)
 	var support := sk.to_global(sk.get_bone_global_pose(l).origin)
+	# Use palm centers when the Mixamo finger bones exist, rather than wrist origins.
+	var rm := sk.find_bone("mixamorig_RightHandMiddle1")
+	var lm := sk.find_bone("mixamorig_LeftHandMiddle1")
+	if rm >= 0: grip = grip.lerp(sk.to_global(sk.get_bone_global_pose(rm).origin),0.65)
+	if lm >= 0: support = support.lerp(sk.to_global(sk.get_bone_global_pose(lm).origin),0.65)
+	var palm_distance := grip.distance_to(support)
 	var forward := support-grip
 	if forward.length_squared()<0.00001: return
 	forward = forward.normalized()
 	var side := Vector3.UP.cross(forward).normalized()
 	if side.length_squared()<0.00001: return
 	var up := forward.cross(side).normalized()
-	visual.global_transform = Transform3D(Basis(side,up,forward),grip)
+	# Source model reference palms differ slightly in height. Align their axis.
+	var source_forward := Vector3(-0.002,0.060,0.295).normalized()
+	var source_side := Vector3.UP.cross(source_forward).normalized()
+	var source_up := source_forward.cross(source_side).normalized()
+	var fit := clampf(palm_distance/0.301,0.78,1.04)
+	var basis := (Basis(side,up,forward)*Basis(source_side,source_up,source_forward).inverse()).scaled(Vector3.ONE*fit)
+	var now := Time.get_ticks_msec()
+	var recoil := clampf(float(int(bot.get_meta("m4_shot_until",0))-now)/120.0,0.0,1.0)
+	var end := int(bot.get_meta("m4_reload_until",0))
+	var phase := clampf(1.0-float(end-now)/float(RELOAD_MS),0.0,1.0) if end > now else 0.0
+	var reload_blend := sin(phase*PI)
+	basis = Basis(side,-0.18*reload_blend)*basis
+	visual.global_transform = Transform3D(basis,grip-forward*0.022*recoil)
+	var model := visual.get_node_or_null("M4Model")
+	if model == null: return
+	var mags := model.find_children("*Mag1*","MeshInstance3D",true,false)
+	if not mags.is_empty():
+		var mag := mags[0] as Node3D
+		if not mag.has_meta("m4_rest"): mag.set_meta("m4_rest",mag.position)
+		var rest: Vector3 = mag.get_meta("m4_rest")
+		mag.position = rest + Vector3(0,-0.16*reload_blend,0)
+		mag.visible = not (phase>0.38 and phase<0.62)
+

@@ -430,6 +430,19 @@ jobs:
               m4_ok = m4_ok and is_instance_valid(m4_prop) and m4_prop.find_children("*Mag2*","Node",true,false).is_empty() and m4_prop.find_children("*Hand*","Node",true,false).is_empty()
               m4_ok = m4_ok and shortcut_hud.quick_buttons[0].icon == shortcut_hud.m4_icon
               shortcut_hud.activate_shortcut("weapon")
+              var ammo_mode = world.rifle_mode
+              ammo_mode.ammo = 30
+              ammo_mode.reserve = 120
+              var ammo_ok: bool = ammo_mode.consume_round() and ammo_mode.ammo==29
+              ammo_ok = ammo_ok and ammo_mode.start_reload() and not ammo_mode.consume_round()
+              ammo_mode.finish_reload()
+              ammo_ok = ammo_ok and ammo_mode.ammo==30 and ammo_mode.reserve==119 and not ammo_mode.reloading()
+              ammo_mode.ammo = 0
+              ammo_ok = ammo_ok and not ammo_mode.consume_round() and ammo_mode.start_reload()
+              ammo_mode.finish_reload()
+              ammo_ok = ammo_ok and ammo_mode.ammo==30 and ammo_mode.reserve==89
+              print("M4 AMMO AND RELOAD RESULT ",ammo_ok)
+              if not ammo_ok: failed = true
               print("M4 MODEL AND ICON RESULT ",m4_ok)
               if not m4_ok: failed = true
               print("CUSTOM SHORTCUT RESULT ",shortcut_ok)

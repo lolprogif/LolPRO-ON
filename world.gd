@@ -867,6 +867,12 @@ func _input(event):
 		get_viewport().set_input_as_handled()
 
 func _unhandled_input(event):
+	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_R:
+		var focused := get_viewport().gui_get_focus_owner()
+		if not focused is LineEdit and not focused is TextEdit and rifle_mode.is_equipped(models.get("Avatar")):
+			reload_rifle()
+			get_viewport().set_input_as_handled()
+			return
 	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_C:
 		if not get_viewport().gui_get_focus_owner() is LineEdit:
 			toggle_crouch()
@@ -938,6 +944,13 @@ func select_remote_at(screen_pos: Vector2, approach: bool = false) -> bool:
 	return true
 func _physics_process(delta):
 	attack_cooldown = maxf(0.0, attack_cooldown - delta)
+	if rifle_mode.reloading():
+		var armed_bot: Node3D = models.get("Avatar")
+		if not rifle_mode.is_equipped(armed_bot) or (is_instance_valid(net) and net.cloud_active and net.health<=0):
+			rifle_mode.cancel_reload(armed_bot)
+		elif Time.get_ticks_msec() >= rifle_mode.reload_until:
+			rifle_mode.finish_reload()
+			armed_bot.set_meta("m4_reload_until",0)
 	if is_instance_valid(target_marker) and target_marker.visible:
 		if is_instance_valid(combat_target) and not selected_remote_id.is_empty() and target_is_alive(combat_target):
 			target_marker.global_position = combat_target.global_position + Vector3(0,0.045,0)
@@ -1148,8 +1161,7 @@ func attack(manual: bool = true, directional: bool = false):
 	if is_instance_valid(net) and net.cloud_active and net.health <= 0: return
 	if attack_cooldown > 0.0 or get_viewport().gui_get_focus_owner() is LineEdit: return
 	if rifle_mode.is_equipped(models.get("Avatar")):
-		# No firing clip was supplied; the attack button previews the armed aim pose.
-		rifle_mode.request_aim(models["Avatar"])
+		fire_rifle(manual,directional)
 		return
 	var target: Node3D = combat_target if not manual else acquire_nearby_target(2.15,directional)
 	if not target_is_alive(target):
@@ -1190,6 +1202,44 @@ func attack(manual: bool = true, directional: bool = false):
 						net.request_attack(str(id))
 						break
 		)
+
+func reload_rifle() -> bool:
+	var bot: Node3D = models.get("Avatar")
+	if not rifle_mode.is_equipped(bot): return false
+	if is_instance_valid(net) and net.cloud_active and net.health<=0: return false
+	if not rifle_mode.start_reload(): return false
+	bot.set_meta("m4_reload_until",rifle_mode.reload_until)
+	return true
+
+func fire_rifle(manual: bool, directional: bool) -> void:
+	var bot: Node3D = models.get("Avatar")
+	if not rifle_mode.is_equipped(bot) or rifle_mode.reloading(): return
+	rifle_mode.request_aim(bot)
+	if not rifle_mode.consume_round():
+		return
+	attack_cooldown = 0.24
+	bot.set_meta("m4_shot_until",Time.get_ticks_msec()+120)
+	# Test combat uses local attackable creatures only. Online PvP must remain server-authoritative.
+	var aim := last_attack_direction if directional else player.global_basis.z.normalized()
+	var origin := player.global_position+Vector3.UP*(0.65 if crouching else 1.0)
+	var best: Node3D
+	var distance := 20.0
+	for node in get_tree().get_nodes_in_group("attackable"):
+		var candidate := node as Node3D
+		if not target_is_alive(candidate) or not candidate.has_method("take_damage"): continue
+		if not manual and candidate != combat_target: continue
+		var point := candidate.global_position+Vector3.UP*0.8
+		var offset := point-origin
+		if offset.length() >= distance or offset.length_squared()<0.001: continue
+		if directional and aim.dot(offset.normalized())<0.96: continue
+		if not directional and player.global_basis.z.normalized().dot(offset.normalized())<0.5: continue
+		var query := PhysicsRayQueryParameters3D.create(origin,point)
+		query.exclude = [player.get_rid()]
+		var hit := get_world_3d().direct_space_state.intersect_ray(query)
+		if not hit.is_empty() and hit.get("collider") != candidate: continue
+		best = candidate
+		distance = offset.length()
+	if is_instance_valid(best): best.take_damage(15)
 
 func attack_effect(actor: Node3D):
 	# Não sobrepor os clipes FBX de espada com a pose procedural de soco:
@@ -1275,6 +1325,7 @@ func show_gear(actor: Node3D, data: Dictionary):
 				bot_combo_serial += 1
 				attack_anim_until = 0
 				attack_cooldown = 0.0
+				if not equipped: rifle_mode.cancel_reload(bot)
 			rifle_mode.equip(self,bot,equipped)
 			signature_reset_gear(actor)
 	var ranks: Dictionary = data.get("ranks",{})
