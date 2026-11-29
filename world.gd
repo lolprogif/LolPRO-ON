@@ -539,6 +539,9 @@ func play_bot_punch(clip_short_name: String) -> bool:
 	if not models.has("Avatar"): return false
 	return play_bot_punch_on_actor(models["Avatar"],clip_short_name)
 
+const PUNCH_SPEED := 1.25
+const PUNCH_REACH_RATIO := 0.95
+
 func play_bot_punch_on_actor(actor: Node3D, clip_short_name: String) -> bool:
 	if not is_instance_valid(actor): return false
 	var players := actor.find_children("*", "AnimationPlayer", true, false)
@@ -555,10 +558,16 @@ func play_bot_punch_on_actor(actor: Node3D, clip_short_name: String) -> bool:
 		return false
 	var clip: Animation = ap.get_animation(clip_path)
 	clip.loop_mode = Animation.LOOP_NONE
-	ap.speed_scale = 1.0
 	remove_horizontal_motion(ap, clip_path, false)
-	ap.stop()
-	ap.play(clip_path, 0.06)
+	if clip_short_name=="BotJabCross":
+		# Avoid resetting the skeleton between locomotion and the attack.
+		if ap.assigned_animation==clip_path: ap.stop(true)
+		ap.speed_scale = PUNCH_SPEED
+		ap.play(clip_path,0.09)
+	else:
+		ap.speed_scale = 1.0
+		ap.stop()
+		ap.play(clip_path,0.06)
 	return true
 
 # Retargetiza as reações GLB para os ossos compatíveis do personagem.
@@ -704,6 +713,27 @@ func bot_rotate_pose_yaw(sk: Skeleton3D, bone: int, from: Vector3, toward: Vecto
 	pose.basis = Basis(up,angle*weight) * pose.basis
 	sk.set_bone_global_pose(bone,pose)
 
+# Straighten the elbow within the original arm's length, never scale bones.
+func extend_bot_punch(sk: Skeleton3D, upper: int, fore: int, hand: int, weight: float) -> void:
+	if fore<0 or hand<0: return
+	var shoulder := sk.get_bone_global_pose(upper).origin
+	var elbow := sk.get_bone_global_pose(fore).origin
+	var wrist := sk.get_bone_global_pose(hand).origin
+	var a := elbow-shoulder
+	var b := wrist-elbow
+	var upper_len := a.length()
+	var lower_len := b.length()
+	if upper_len<0.0001 or lower_len<0.0001: return
+	var full := upper_len+lower_len
+	if (wrist-shoulder).length()>=full*PUNCH_REACH_RATIO: return
+	var axis := a/upper_len
+	var bend := b-axis*b.dot(axis)
+	if bend.length_squared()<0.0000001: return
+	var desired_length := full*PUNCH_REACH_RATIO
+	var cos_angle := clampf((desired_length*desired_length-upper_len*upper_len-lower_len*lower_len)/(2.0*upper_len*lower_len),-1.0,1.0)
+	var desired := axis*cos_angle+bend.normalized()*sqrt(maxf(0.0,1.0-cos_angle*cos_angle))
+	bot_rotate_pose_toward(sk,fore,b,desired,weight,PI)
+
 func align_bot_attack_forward(actor: Node3D, ap: AnimationPlayer, sk: Skeleton3D) -> void:
 	if String(ap.current_animation).begins_with("rifle/"):
 		apply_bot_rifle_aim(actor,ap,sk)
@@ -721,29 +751,31 @@ func align_bot_attack_forward(actor: Node3D, ap: AnimationPlayer, sk: Skeleton3D
 	var sign_front := 1.0 if up.cross(rest_side).dot(forward) >= 0.0 else -1.0
 	var side := sk.get_bone_global_pose(right).origin-sk.get_bone_global_pose(left).origin
 	var chest_forward := up.cross(side)*sign_front
-	# Keep a little boxing twist, but don't let the upper body face sideways.
-	bot_rotate_pose_yaw(sk,spine,chest_forward,forward,up,0.85)
+	# Ease the procedural pose out before the animation mixer returns to idle.
+	var time := ap.current_animation_position
+	var remaining := ap.current_animation_length-time
+	var correction_weight := smoothstep(0.0,0.18,remaining)
+	bot_rotate_pose_yaw(sk,spine,chest_forward,forward,up,0.85*correction_weight)
 	if head >= 0:
 		var head_local_forward := sk.get_bone_global_rest(head).basis.inverse()*forward
 		var head_forward := sk.get_bone_global_pose(head).basis*head_local_forward
-		bot_rotate_pose_yaw(sk,head,head_forward,forward,up,0.90)
+		bot_rotate_pose_yaw(sk,head,head_forward,forward,up,0.90*correction_weight)
 	var aim_weight: float = float(actor.get_meta("bot_aim_weight",0.0))
 	var aim_pitch: float = float(actor.get_meta("bot_aim_pitch",0.0))
 	var desired := (forward*cos(aim_pitch)+up*sin(aim_pitch)).normalized()
 	if aim_weight > 0.001:
 		var tilt_axis := forward.cross(up).normalized()
 		var spine_pose := sk.get_bone_global_pose(spine)
-		spine_pose.basis = Basis(tilt_axis,aim_pitch*0.60*aim_weight)*spine_pose.basis
+		spine_pose.basis = Basis(tilt_axis,aim_pitch*0.60*aim_weight*correction_weight)*spine_pose.basis
 		sk.set_bone_global_pose(spine,spine_pose)
-	# Correct each fist's direction around its actual impact, without
-	# changing the original elbow flex, attack cadence, legs, or vertical jump.
-	var time := ap.current_animation_position
-	for hit in [[left,"lefthand",0.40],[right,"righthand",0.67]]:
+	# At each impact, extend the active arm and preserve its forward aim.
+	for hit in [[left,"lefthand",0.40,"leftforearm"],[right,"righthand",0.67,"rightforearm"]]:
 		var arm: int = hit[0]
 		var hand := find_compatible_bone(sk,str(hit[1]))
 		if hand < 0: continue
-		var weight := 1.0-smoothstep(0.035,0.13,absf(time-float(hit[2])))
+		var weight := (1.0-smoothstep(0.035,0.13,absf(time-float(hit[2]))))*correction_weight
 		if weight <= 0.001: continue
+		extend_bot_punch(sk,arm,find_compatible_bone(sk,str(hit[3])),hand,weight)
 		var punch := sk.get_bone_global_pose(hand).origin-sk.get_bone_global_pose(arm).origin
 		bot_rotate_pose_yaw(sk,arm,punch,forward,up,weight)
 		if aim_weight > 0.001:
@@ -820,10 +852,10 @@ func play_actor_base_animation(actor: Node3D, state: String, playback_rate: floa
 		ap_speed_scale(ap, playback_rate if state in ["Walking", "Running"] else 1.0)
 	if ap.current_animation != clip or not ap.is_playing():
 		var after_combo := ap.assigned_animation == "bot_external/BotJabCross"
-		ap.play(clip,0.16)
+		ap.play(clip,0.24 if after_combo else 0.16)
 		if after_combo and state in ["Walking","Running","Jumping"] and str(actor.get_meta("bot_gait_clip","")) == clip.get_file():
 			var phase: float = float(actor.get_meta("bot_gait_phase",0.0))
-			ap.seek(clampf(phase*ap.get_animation(clip).length,0.0,maxf(0.0,ap.get_animation(clip).length-0.001)),true)
+			ap.seek(clampf(phase*ap.get_animation(clip).length,0.0,maxf(0.0,ap.get_animation(clip).length-0.001)),false)
 
 func play_damage_reaction(actor: Node3D, clip_name: String = "Hit_Chest", restore_state: String = "Idle"):
 	return
@@ -1226,7 +1258,8 @@ func attack(manual: bool = true, directional: bool = false):
 	var using_sword := sword_equipped(actor)
 	var attack_clip := "BotSwordCombo" if using_sword else "BotJabCross"
 	if not ap.has_animation("bot_external/"+attack_clip): return
-	var duration: float = ap.get_animation("bot_external/"+attack_clip).length
+	var attack_rate: float = 1.0 if using_sword else PUNCH_SPEED
+	var duration: float = ap.get_animation("bot_external/"+attack_clip).length/attack_rate
 	if not play_bot_punch(attack_clip): return
 	bot_combo_serial += 1
 	var serial := bot_combo_serial
@@ -1237,7 +1270,7 @@ func attack(manual: bool = true, directional: bool = false):
 	var hit_generation: int = net.generation if is_instance_valid(net) and net.cloud_active else -1
 	# Mixamo FBX: left elbow extension at 0.40s, right at 0.67s.
 	for hit_time in ([0.75,1.65,2.65,3.55] if using_sword else [0.40,0.67]):
-		get_tree().create_timer(float(hit_time), false).timeout.connect(func():
+		get_tree().create_timer(float(hit_time)/attack_rate, false).timeout.connect(func():
 			if serial != bot_combo_serial or current_map != hit_map or not is_instance_valid(player): return
 			if is_instance_valid(net) and net.cloud_active and (net.health <= 0 or net.generation != hit_generation): return
 			var impact_target: Node3D = acquire_nearby_target(2.4 if using_sword else 2.15,true,last_attack_direction) if directional else target
