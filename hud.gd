@@ -14,6 +14,7 @@ const SKILL_ICONS := ["✦","☄","❄","◆","⚡","✧"]
 const SHORTCUT_FILE := "user://quickbar.cfg"
 const M4_ICON_PATH := "res://assets/weapons/M4Icon.png"
 var m4_icon: Texture2D
+var m4_ammo_label: Label
 var shortcut_ids: Array[String] = ["","","","","","","",""]
 var shortcut_profile := "offline"
 var shortcut_settings := ConfigFile.new()
@@ -119,6 +120,16 @@ func _ready():
 	Input.set_custom_mouse_cursor(null,Input.CURSOR_POINTING_HAND)
 	# Merlis2 artwork by werednnbs, used with permission reported by project owner.
 	root.theme = theme_rpg
+	m4_ammo_label = Label.new()
+	m4_ammo_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(m4_ammo_label)
+	m4_ammo_label.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
+	m4_ammo_label.offset_left = -110
+	m4_ammo_label.offset_right = 110
+	m4_ammo_label.offset_top = 12
+	m4_ammo_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	m4_ammo_label.add_theme_font_size_override("font_size",20)
+	m4_ammo_label.hide()
 	for pair in [["normal","normal"],["hover","hover"],["pressed","press"]]:
 		theme_rpg.set_stylebox(pair[0],"Button",merlis_box("res://common/bottons/btn-gen-"+pair[1]+".png"))
 	theme_rpg.set_stylebox("panel","PanelContainer",merlis_box("res://board/board_base.png"))
@@ -954,6 +965,11 @@ func use_potion():
 		hp = mini(100,hp+20)
 		refresh()
 func _process(_delta):
+	if is_instance_valid(m4_ammo_label):
+		m4_ammo_label.visible = world.rifle_mode.is_equipped(world.models.get("Avatar"))
+		if m4_ammo_label.visible:
+			var status := "Recarregando..." if world.rifle_mode.reloading() else (" • R: recarregar" if not OS.has_feature("mobile") else "")
+			m4_ammo_label.text = "M4  %d / %d%s" % [world.rifle_mode.ammo,world.rifle_mode.reserve,status]
 	update_monster_target()
 	if update_download_active:
 		var total := update_download_req.get_body_size()

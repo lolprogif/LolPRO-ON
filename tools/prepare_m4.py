@@ -13,7 +13,7 @@ DEST = ROOT / "assets/weapons"
 PARTS = ["Main_M4_D_0", "Mag1_M4_D_0", "Bolt_M4_D_0",
          "BoltCatch_M4_D_0", "Trigger_M4_D_0", "Safety_M4_D_0"]
 # Local prop origin near the right grip, barrel toward +Z, units in metres.
-ANCHOR = (-0.060, 1.390, 0.015)
+ANCHOR = (-0.073, 1.360, 0.065)
 I = [[float(i == j) for j in range(4)] for i in range(4)]
 
 def mul(a, b):
