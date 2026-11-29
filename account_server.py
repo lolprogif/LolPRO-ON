@@ -68,6 +68,8 @@ with connect_db() as db:
  db.execute('CREATE TABLE IF NOT EXISTS bans (username TEXT PRIMARY KEY)')
 with connect_db() as db:
  db.execute('CREATE TABLE IF NOT EXISTS pets (username TEXT, slot INTEGER, level INTEGER DEFAULT 1, xp INTEGER DEFAULT 0, mission INTEGER DEFAULT 0, summoned INTEGER DEFAULT 0, PRIMARY KEY(username,slot))')
+with connect_db() as db:
+ db.execute('CREATE TABLE IF NOT EXISTS inventory_v2 (username TEXT, slot INTEGER, owned TEXT NOT NULL, ammo_total INTEGER DEFAULT 0, PRIMARY KEY(username,slot))')
 def pet_bonuses(pet):
  if not pet.get('summoned',False): return (0,0,0)
  lv=max(1,min(99,int(pet.get('level',1))))
@@ -205,6 +207,16 @@ class Handler(BaseHTTPRequestHandler):
        except (ValueError,TypeError):
         continue
       db.execute('INSERT OR IGNORE INTO progress(username,slot) VALUES(?,?)',(row[0],slot))
+      inv=db.execute('SELECT owned,ammo_total FROM inventory_v2 WHERE username=? AND slot=?',(row[0],slot)).fetchone()
+      if inv is None:
+       # Replace the old trial items once per character. Keep money, level and pet.
+       db.execute('INSERT OR IGNORE INTO inventory_v2(username,slot,owned,ammo_total) VALUES(?,?,?,?)',(row[0],slot,'{}',0))
+       db.execute('UPDATE progress SET potions=0,weapon=0,armor=0 WHERE username=? AND slot=?',(row[0],slot))
+       db.execute('DELETE FROM gear WHERE username=? AND slot=?',(row[0],slot))
+       db.execute('DELETE FROM upgrades WHERE username=? AND slot=?',(row[0],slot))
+       inv=db.execute('SELECT owned,ammo_total FROM inventory_v2 WHERE username=? AND slot=?',(row[0],slot)).fetchone()
+      owned=json.loads(inv[0])
+      ammo_total=int(inv[1])
       saved=db.execute('SELECT level,xp,coins,potions,weapon,armor FROM progress WHERE username=? AND slot=?',(row[0],slot)).fetchone()
       if row[0] in players and players[row[0]].get('slot')!=slot: del players[row[0]]
       if row[0] not in players:
@@ -237,17 +249,23 @@ class Handler(BaseHTTPRequestHandler):
        if cmd=='buy_potion' and me['coins']>=10: me['coins']-=10; me['potions']+=1
        elif cmd=='sell_potion' and me['potions']>0: me['coins']+=5; me['potions']-=1
        elif cmd=='pet_toggle': pet[3]=1-pet[3]
-       elif cmd=='weapon': me['weapon']=1-me['weapon']
-       elif cmd=='armor': me['armor']=1-me['armor']
+       elif cmd=='buy_m4' and not owned.get('weapon') and me['coins']>=50 and map_id=='valoria' and math.dist(pos,[-14,0.03,-5])<=6:
+        me['coins']-=50
+        owned['weapon']=1
+       elif cmd=='buy_ammo' and me['coins']>=5 and map_id=='valoria' and math.dist(pos,[-14,0.03,-5])<=6:
+        me['coins']-=5
+        ammo_total+=30
+       elif cmd=='weapon' and owned.get('weapon'): me['weapon']=1-me['weapon']
+       elif cmd=='armor' and owned.get('armor'): me['armor']=1-me['armor']
        elif isinstance(cmd,str) and cmd.startswith('upgrade:'):
         kind=cmd.split(':',1)[1]
         rank=max(1,ranks.get(kind,1))
         cost=25*(rank+1)
-        if kind in (*kinds,'weapon','armor') and rank<9 and me['coins']>=cost:
+        if kind in (*kinds,'weapon','armor') and owned.get(kind) and rank<9 and me['coins']>=cost:
          me['coins']-=cost
          ranks[kind]=rank+1
          db.execute('INSERT OR REPLACE INTO upgrades VALUES(?,?,?,?)',(row[0],slot,kind,rank+1))
-       elif cmd in kinds:
+       elif cmd in kinds and owned.get(cmd):
         gear[cmd]=1-gear[cmd]
         db.execute('INSERT OR REPLACE INTO gear VALUES(?,?,?,?)',(row[0],slot,cmd,gear[cmd]))
       if me['hp']==0:
@@ -349,6 +367,8 @@ class Handler(BaseHTTPRequestHandler):
       own['pet']=me['pet']
       own['gear']=gear
       own['ranks']=ranks
+      db.execute('UPDATE inventory_v2 SET owned=?,ammo_total=? WHERE username=? AND slot=?',(json.dumps(owned),ammo_total,row[0],slot))
+      own.update(inventory_version=2,owned=owned,ammo_total=ammo_total)
       own['item_seq']=me.get('item_seq','')
       db.execute('INSERT OR REPLACE INTO character_positions VALUES(?,?,?,?,?,?)',(row[0],slot,*pos,angle))
       # Publish every currently visible player to the shared database. This
@@ -370,7 +390,7 @@ class Handler(BaseHTTPRequestHandler):
      if type(slot) is not int or not 0<=slot<4: raise ValueError('Personagem inválido.')
      char=db.execute('SELECT name FROM characters WHERE username=? AND slot=?',(uid,slot)).fetchone()
      if not char: raise ValueError('Não existe personagem nesse espaço.')
-     for table in ('characters','progress','character_positions','character_vitals','gear','upgrades','class_profiles','avatar_profiles','pets'):
+     for table in ('characters','progress','character_positions','character_vitals','gear','upgrades','class_profiles','avatar_profiles','pets','inventory_v2'):
       db.execute('DELETE FROM '+table+' WHERE username=? AND slot=?',(uid,slot))
      db.execute('DELETE FROM session_slots WHERE token=?',(str(d.get('token','')),))
      remaining=db.execute("SELECT name FROM characters WHERE username=? ORDER BY slot LIMIT 1",(uid,)).fetchone()

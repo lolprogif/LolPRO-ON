@@ -6,8 +6,8 @@ const M4_PROP = "res://assets/weapons/M4ThirdPerson.glb"
 var clip_cache: Dictionary = {}
 const MAG_CAPACITY := 30
 const RELOAD_MS := 1800
-var ammo := MAG_CAPACITY
-var reserve := 120
+var ammo := 0
+var reserve := 0
 var reload_until := 0
 var shot_until := 0
 

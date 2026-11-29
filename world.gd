@@ -1875,11 +1875,6 @@ func create_ammo_shop() -> void:
 func near_ammo_shop() -> bool:
 	return current_map=="valoria" and is_instance_valid(ammo_shop_guard) and player.global_position.distance_to(ammo_shop_guard.global_position)<=6.0 and not (is_instance_valid(net) and net.cloud_active and net.health<=0)
 
-func restock_test_ammo() -> bool:
-	if not near_ammo_shop(): return false
-	rifle_mode.reserve = maxi(rifle_mode.reserve,120)
-	return true
-
 func create_test_monster() -> void:
 	var path := "res://assets/portal_guard.fbx"
 	if not ResourceLoader.exists(path):

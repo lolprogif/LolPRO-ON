@@ -16,6 +16,7 @@ on:
       - 'rifle_mode.gd'
       - 'hud.gd'
       - 'network.gd'
+      - 'account_server.py'
   workflow_dispatch:
 permissions:
   contents: read
@@ -25,6 +26,8 @@ jobs:
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
+      - name: Validar sintaxe do servidor
+        run: python3 -m py_compile account_server.py
       - name: Instalar Godot 4.7.2
         run: |
           V=4.7.2
@@ -421,6 +424,8 @@ jobs:
               shortcut_hud.clear_shortcut(7)
               shortcut_ok = shortcut_ok and shortcut_hud.shortcut_ids[7]==""
               shortcut_hud.weapon = 0
+              shortcut_hud.owned_items["weapon"] = 1
+              shortcut_hud.equipped_items["weapon"] = 0
               shortcut_hud.activate_shortcut("weapon")
               shortcut_ok = shortcut_ok and shortcut_hud.weapon==1 and world.rifle_mode.is_equipped(actor)
               shortcut_hud.activate_shortcut("weapon")
@@ -450,7 +455,9 @@ jobs:
                   world.current_map = "valoria"
                   world.player.position = shop_npc.position+Vector3(1,0,0)
                   ammo_mode.reserve = 0
-                  shop_ok = world.restock_test_ammo() and ammo_mode.reserve==120
+                  shortcut_hud.coins = 100
+                  shortcut_hud.buy_inventory_item("ammo")
+                  shop_ok = ammo_mode.reserve==30 and shortcut_hud.coins==95
                   world.player.position = saved_pos
                   world.current_map = saved_map
               var prop_players := m4_prop.find_children("*","AnimationPlayer",true,false)
@@ -466,6 +473,15 @@ jobs:
               if not m4_ok: failed = true
               print("CUSTOM SHORTCUT RESULT ",shortcut_ok)
               if not shortcut_ok: failed = true
+              shortcut_hud.owned_items.clear()
+              shortcut_hud.equipped_items.clear()
+              shortcut_hud.potions = 0
+              ammo_mode.reserve = 0
+              shortcut_hud.bag_page = 0
+              shortcut_hud.refresh_inventory_grid()
+              var inventory_ok: bool = shortcut_hud.bag_buttons.size()==32 and shortcut_hud.bag_buttons[0].get_meta("item_kind")=="pet" and shortcut_hud.bag_buttons[1].get_meta("item_kind")=="" and not shortcut_hud.owns_item("weapon")
+              print("NEW INVENTORY RESULT ",inventory_ok)
+              if not inventory_ok: failed = true
               var focus_ok: bool = true
               for control in shortcut_hud.root.find_children("*","TextureButton",true,false):
                   if control.focus_mode != Control.FOCUS_NONE: focus_ok = false
