@@ -1,6 +1,7 @@
 """Build a third-person game prop and its inventory icon from the credited original GLB.
 No first-person arms or spare magazine are included. The source remains unchanged.
 """
+import bisect
 import json
 import math
 import struct
@@ -86,6 +87,109 @@ def main():
     for i,n in enumerate(flat): n["mesh"] = i
     result = {k:doc[k] for k in ("asset","buffers","bufferViews","accessors","materials","textures","images","samplers","extensionsUsed","extensionsRequired") if k in doc}
     result["asset"]["extras"]["modifications"] = "Third-person rifle prop: removed FPS arms and spare magazine, adjusted origin, generated inventory icon."
+    # Preserve the original weapon-part animations without importing the FPS arms.
+    # Rebuild the animated parts relative to the stationary main model.
+    def trs(m):
+        pos = [m[i][3] for i in range(3)]
+        scale = [math.sqrt(sum(m[i][j]**2 for i in range(3))) for j in range(3)]
+        q = [[m[i][j]/max(scale[j],1e-12) for j in range(3)] for i in range(3)]
+        tr = q[0][0]+q[1][1]+q[2][2]
+        if tr > 0:
+            s = math.sqrt(tr+1)*2
+            rot = [(q[2][1]-q[1][2])/s,(q[0][2]-q[2][0])/s,(q[1][0]-q[0][1])/s,s/4]
+        else:
+            i = max(range(3),key=lambda j:q[j][j])
+            j,k = (i+1)%3,(i+2)%3
+            s = math.sqrt(max(1e-12,1+q[i][i]-q[j][j]-q[k][k]))*2
+            rot = [0.0]*4
+            rot[i],rot[j],rot[k],rot[3] = s/4,(q[j][i]+q[i][j])/s,(q[k][i]+q[i][k])/s,(q[k][j]-q[j][k])/s
+        norm = math.sqrt(sum(v*v for v in rot))
+        return pos,[v/norm for v in rot],scale
+
+    # Appended accessors reference the same embedded GLB buffer.
+    buffer = bytearray(binary)
+    def accessor(rows, typ):
+        width = len(rows[0])
+        buffer.extend(b"\0"*((-len(buffer))%4))
+        offset = len(buffer)
+        for row in rows: buffer.extend(struct.pack("<"+"f"*width,*row))
+        view = len(result["bufferViews"])
+        result["bufferViews"].append({"buffer":0,"byteOffset":offset,"byteLength":len(buffer)-offset})
+        idx = len(result["accessors"])
+        acc = {"bufferView":view,"componentType":5126,"count":len(rows),"type":typ}
+        if typ=="SCALAR": acc.update(min=[min(row[0] for row in rows)],max=[max(row[0] for row in rows)])
+        result["accessors"].append(acc)
+        return idx
+
+    def sample(times, vals, t, rotation):
+        i = bisect.bisect_right(times,t)-1
+        if i<0: return list(vals[0])
+        if i>=len(times)-1: return list(vals[-1])
+        u=(t-times[i])/max(1e-9,times[i+1]-times[i])
+        a,b=vals[i],vals[i+1]
+        if rotation and sum(x*y for x,y in zip(a,b))<0: b=[-v for v in b]
+        v=[x+(y-x)*u for x,y in zip(a,b)]
+        if rotation:
+            n=math.sqrt(sum(x*x for x in v))
+            v=[x/max(n,1e-12) for x in v]
+        return v
+
+    joints = {"Mag1_M4_D_0":"Mag1_j_050","Bolt_M4_D_0":"Bolt_j_052",
+              "BoltCatch_M4_D_0":"BoltCatch_j_053","Trigger_M4_D_0":"Trigger_j_054"}
+    for part,joint in joints.items():
+        idx = PARTS.index(part)
+        m=global_matrix(names[part])
+        for i in range(3): m[i][3]-=ANCHOR[i]
+        pos,rot,sc=trs(m)
+        flat[idx].pop("matrix")
+        flat[idx].update(translation=pos,rotation=rot,scale=sc)
+    animations=[]
+    for original in doc.get("animations",[]):
+        if original["name"] not in ("Fire","Reload","Reload_Empty"): continue
+        anim={"name":original["name"],"channels":[],"samplers":[]}
+        for part,joint in joints.items():
+            jidx=names[joint]
+            channels={}
+            for c in original["channels"]:
+                if c["target"]["node"]!=jidx or c["target"]["path"] not in ("translation","rotation"): continue
+                s=original["samplers"][c["sampler"]]
+                if s.get("interpolation","LINEAR")!="LINEAR": continue
+                channels[c["target"]["path"]]=([v[0] for v in values(s["input"])],values(s["output"]))
+            if not channels: continue
+            times=sorted({t for ts,vs in channels.values() for t in ts})
+            # The parent and descendants are kept in their original reference pose.
+            parent=global_matrix(parents[jidx])
+            child=I
+            chain=[]
+            i=names[part]
+            while i!=jidx:
+                chain.append(i)
+                i=parents[i]
+            for i in reversed(chain): child=mul(child,local(nodes[i]))
+            positions,rotations=[],[]
+            for time in times:
+                node=dict(nodes[jidx])
+                for key,(ts,vs) in channels.items(): node[key]=sample(ts,vs,time,key=="rotation")
+                m=mul(mul(parent,local(node)),child)
+                for i in range(3): m[i][3]-=ANCHOR[i]
+                pos,rot,_=trs(m)
+                if rotations and sum(a*b for a,b in zip(rot,rotations[-1]))<0: rot=[-v for v in rot]
+                positions.append(pos)
+                rotations.append(rot)
+            time_idx=accessor([(t,) for t in times],"SCALAR")
+            for key,rows,typ in (("translation",positions,"VEC3"),("rotation",rotations,"VEC4")):
+                si=len(anim["samplers"])
+                anim["samplers"].append({"input":time_idx,"output":accessor(rows,typ),"interpolation":"LINEAR"})
+                anim["channels"].append({"sampler":si,"target":{"node":PARTS.index(part),"path":key}})
+        if anim["channels"]: animations.append(anim)
+    if animations: result["animations"]=animations
+    # Scene marker for purely graphical shot effects, derived from the visible mesh.
+    all_points=[v for tri in triangles for v in tri]
+    end=max(v[2] for v in all_points)
+    tip=[v for v in all_points if v[2]>end-0.012]
+    flat.append({"name":"M4Effect","translation":[sum(v[0] for v in tip)/len(tip),sum(v[1] for v in tip)/len(tip),end]})
+    binary=bytes(buffer)
+    result["buffers"][0]["byteLength"]=len(binary)
     result.update(scene=0,scenes=[{"name":"M4ThirdPerson","nodes":list(range(len(flat)))}],nodes=flat,meshes=meshes)
     DEST.mkdir(parents=True,exist_ok=True)
     payload = chunk(b"JSON",json.dumps(result,separators=(",",":")).encode(),b" ")+chunk(b"BIN\0",binary)
