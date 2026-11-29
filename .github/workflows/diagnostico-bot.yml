@@ -26,8 +26,7 @@ jobs:
           extends SceneTree
           func norm(v: String) -> String:
               var s = v.to_lower().strip_edges()
-              if ":" in s:
-                  s = s.get_slice(":", s.get_slice_count(":") - 1)
+              if ":" in s: s = s.get_slice(":", s.get_slice_count(":") - 1)
               for p in ["mixamorig", "armature", "root_"]:
                   if s.begins_with(p): s = s.trim_prefix(p)
               return s.replace("_","").replace(".","").replace("-","").replace(" ","")
@@ -35,24 +34,6 @@ jobs:
               var wanted = norm(src)
               for i in range(sk.get_bone_count()):
                   if norm(String(sk.get_bone_name(i))) == wanted: return i
-              var aliases = {
-                  "root":["root","armature"], "pelvis":["hips","pelvis"],
-                  "spine01":["spine","spine1"], "spine02":["spine1","spine2"],
-                  "spine03":["spine2","spine3","chest"], "neck01":["neck"], "head":["head"],
-                  "claviclel":["leftshoulder","shoulderl","claviclel"],
-                  "upperarml":["leftarm","upperarml","leftupperarm"],
-                  "lowerarml":["leftforearm","forearml","leftlowerarm"], "handl":["lefthand","handl"],
-                  "clavicler":["rightshoulder","shoulderr","clavicler"],
-                  "upperarmr":["rightarm","upperarmr","rightupperarm"],
-                  "lowerarmr":["rightforearm","forearmr","rightlowerleg"], "handr":["righthand","handr"],
-                  "thighl":["leftupleg","thighl","leftthigh"], "calfl":["leftleg","calfl","leftlowerleg"],
-                  "footl":["leftfoot","footl"], "balll":["lefttoebase","lefttoe","balll"],
-                  "thighr":["rightupleg","thighr","rightthigh"], "calfr":["rightleg","calfr","rightlowerleg"],
-                  "footr":["rightfoot","footr"], "ballr":["righttoebase","righttoe","ballr"]
-              }
-              for c in aliases.get(wanted, []):
-                  for i in range(sk.get_bone_count()):
-                      if norm(String(sk.get_bone_name(i))) == norm(c): return i
               return -1
           func _initialize():
               call_deferred("inspect")
@@ -62,16 +43,16 @@ jobs:
               await process_frame
               var target_sks = target.find_children("*","Skeleton3D",true,false)
               var target_aps = target.find_children("*","AnimationPlayer",true,false)
-              print("TARGET NODE=",target.name," skeletons=",target_sks.size()," players=",target_aps.size())
-              if target_sks.is_empty():
-                  print("FAIL: target has no skeleton"); quit(1); return
+              print("TARGET skeletons=",target_sks.size()," players=",target_aps.size())
+              if target_sks.is_empty() or target_aps.is_empty():
+                  print("FAIL: target needs Skeleton3D and AnimationPlayer"); quit(1); return
               var tsk: Skeleton3D = target_sks[0]
-              print("TARGET BONES=",tsk.get_bone_count()," NAMES=",tsk.get_bone_count())
-              for i in range(tsk.get_bone_count()):
-                  print("TARGET_BONE ",i," ",tsk.get_bone_name(i))
-              if not target_aps.is_empty():
-                  var tap: AnimationPlayer = target_aps[0]
-                  print("TARGET AP root_node=",tap.root_node," root_resolves=",tap.get_node_or_null(tap.root_node)," path=",tap.get_path())
+              var tap: AnimationPlayer = target_aps[0]
+              var target_root: Node = tap.get_node_or_null(tap.root_node)
+              print("TARGET BONES=",tsk.get_bone_count()," AP root_node=",tap.root_node," root=",target_root," skeleton_path=",target_root.get_path_to(tsk) if target_root else "NULL")
+              if target_root == null:
+                  print("FAIL: AnimationPlayer root_node does not resolve"); quit(1); return
+              var library = AnimationLibrary.new()
               var failed = false
               for name in ["Idle","Walking","Running"]:
                   var source = load("res://"+name+".fbx").instantiate()
@@ -81,31 +62,69 @@ jobs:
                   if ssk_list.is_empty() or aps.is_empty():
                       print("FAIL ",name," no source skeleton/player"); failed=true; source.free(); continue
                   var ssk: Skeleton3D = ssk_list[0]
-                  var ap: AnimationPlayer = aps[0]
+                  var sap: AnimationPlayer = aps[0]
                   var clip: Animation = null
-                  for clip_name in ap.get_animation_list():
+                  for clip_name in sap.get_animation_list():
                       if String(clip_name).get_file().to_lower()=="mixamo_com":
-                          clip=ap.get_animation(clip_name); break
+                          clip=sap.get_animation(clip_name); break
                   if clip == null:
                       print("FAIL ",name," no mixamo_com"); failed=true; source.free(); continue
-                  var matched_source=0
-                  var matched_target=0
-                  var animated=0
-                  var unmatched={}
+                  var transferred = Animation.new()
+                  transferred.length = clip.length
+                  transferred.loop_mode = Animation.LOOP_LINEAR
+                  var mapped = 0
                   for tr in range(clip.get_track_count()):
-                      var path: NodePath=clip.track_get_path(tr)
+                      var kind = clip.track_get_type(tr)
+                      if kind not in [Animation.TYPE_ROTATION_3D,Animation.TYPE_POSITION_3D,Animation.TYPE_SCALE_3D]: continue
+                      var path: NodePath = clip.track_get_path(tr)
                       if path.get_subname_count()<1: continue
-                      var bone=String(path.get_concatenated_subnames())
-                      var si=match_bone(ssk,bone)
-                      var ti=match_bone(tsk,bone)
-                      if si>=0: matched_source+=1
-                      if ti>=0:
-                          matched_target+=1
-                          if clip.track_get_key_count(tr)>1: animated+=1
-                      else: unmatched[bone]=true
-                  print("CLIP ",name," bones=",ssk.get_bone_count()," tracks=",clip.get_track_count()," source_matched=",matched_source," target_matched=",matched_target," animated_target=",animated," unmatched=",unmatched.keys())
+                      var bone = String(path.get_concatenated_subnames())
+                      var si = match_bone(ssk,bone)
+                      var ti = match_bone(tsk,bone)
+                      if si<0 or ti<0: continue
+                      var target_bone = String(tsk.get_bone_name(ti))
+                      var sr: Transform3D = ssk.get_bone_rest(si)
+                      var trf: Transform3D = tsk.get_bone_rest(ti)
+                      var correction: Basis = trf.basis * sr.basis.inverse()
+                      var new_track = transferred.add_track(kind)
+                      var new_path = NodePath(str(target_root.get_path_to(tsk))+":"+target_bone)
+                      transferred.track_set_path(new_track,new_path)
+                      mapped += 1
+                      for key in range(clip.track_get_key_count(tr)):
+                          var tm = clip.track_get_key_time(tr,key)
+                          var value = clip.track_get_key_value(tr,key)
+                          if kind == Animation.TYPE_ROTATION_3D:
+                              var delta = sr.basis.get_rotation_quaternion().inverse() * (value as Quaternion)
+                              transferred.track_insert_key(new_track,tm,(trf.basis.get_rotation_quaternion()*delta).normalized())
+                          elif kind == Animation.TYPE_POSITION_3D:
+                              transferred.track_insert_key(new_track,tm,trf.origin+correction*((value as Vector3)-sr.origin))
+                          elif kind == Animation.TYPE_SCALE_3D:
+                              var source_scale: Vector3 = sr.basis.get_scale()
+                              var target_scale: Vector3 = trf.basis.get_scale()
+                              var scale: Vector3 = value
+                              var ratio = Vector3(scale.x/maxf(absf(source_scale.x),0.0001),scale.y/maxf(absf(source_scale.y),0.0001),scale.z/maxf(absf(source_scale.z),0.0001))
+                              transferred.track_insert_key(new_track,tm,target_scale*ratio)
+                  print("TRANSFER ",name," mapped_tracks=",mapped," transferred_tracks=",transferred.get_track_count()," target_path_example=",transferred.track_get_path(0) if transferred.get_track_count()>0 else "NONE")
+                  if transferred.get_track_count()==0: failed=true
+                  else: library.add_animation(name,transferred)
                   source.free()
-                  if matched_target<20 or animated<20: failed=true
+              tap.stop()
+              tap.add_animation_library("probe",library)
+              print("PROBE animations=",tap.get_animation_list())
+              for name in ["Idle","Walking","Running"]:
+                  var before=[]
+                  for i in range(tsk.get_bone_count()): before.append(tsk.get_bone_pose_rotation(i))
+                  var full = "probe/"+name
+                  tap.play(full)
+                  tap.advance(0.25)
+                  var changed=0
+                  for i in range(tsk.get_bone_count()):
+                      var a: Quaternion = before[i]
+                      var b: Quaternion = tsk.get_bone_pose_rotation(i)
+                      if absf(a.dot(b))<0.99999: changed+=1
+                  print("PLAYBACK ",name," playing=",tap.is_playing()," current=",tap.current_animation," changed_bone_poses=",changed)
+                  if not tap.is_playing() or tap.current_animation!=full or changed==0: failed=true
+                  tap.stop()
               quit(1 if failed else 0)
           EOF
           /tmp/Godot_v4.5.1-stable_linux.x86_64 --headless --editor --path /tmp/bot-test --import
