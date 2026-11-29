@@ -155,6 +155,7 @@ func _ready():
 	if xbot_scene is PackedScene:
 		var xbot_model: Node3D = xbot_scene.instantiate() as Node3D
 		if xbot_model != null:
+			xbot_model.hide()
 			player.add_child(xbot_model)
 			models["Avatar"] = xbot_model
 			setup_bot_external_animations(xbot_model)
@@ -337,6 +338,11 @@ func setup_bot_external_animations(actor_override: Node3D = null):
 		actor.set_meta("bot_actor",true)
 		setup_bot_gait_layer(actor, target_ap, target_skeleton)
 		print("Animações X Bot carregadas: ", imported, "/", sources.size(), "; ", library.get_animation_list())
+		if target_ap.has_animation("bot_external/BotIdle"):
+			target_ap.play("bot_external/BotIdle")
+			target_ap.advance(0.0)
+			actor.set_meta("bot_pose_ready", true)
+			actor.show()
 		# Startup called animate("Idle") before deferred import; replay idle now.
 		if actor == models.get("Avatar"):
 			current = ""
@@ -710,8 +716,9 @@ func animate(state, playback_rate: float = 1.0):
 	var motion: String = str(state)
 	if motion not in ["Idle","Walking","Running","Jumping","CrouchIdle","CrouchWalk"]: motion = "Idle"
 	var actor: Node3D = models["Avatar"]
-	actor.show()
+	if not actor.get_meta("bot_pose_ready", false): return
 	play_actor_base_animation(actor, motion, playback_rate)
+	actor.show()
 	current = motion
 
 # Copy only compatible skeletal rotation tracks; never display the source mesh.
