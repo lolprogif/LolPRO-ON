@@ -286,7 +286,7 @@ func setup_agent_external_animations(actor_override: Node3D = null):
 	if target_root == null: target_root = actor
 	var library := AnimationLibrary.new()
 	var imported := 0
-	var sources := {"AgentWalk":"res://assets/animations/agent/walk.glb", "AgentJab":"res://assets/animations/agent/jab.glb", "AgentCross":"res://assets/animations/agent/cross.glb", "AgentHit":"res://assets/animations/agent/hit-chest.glb", "AgentDeath":"res://assets/animations/agent/death.glb"}
+	var sources := {"AgentWalk":"res://assets/animations/agent/walk.fbx", "AgentJab":"res://assets/animations/agent/jab.glb", "AgentCross":"res://assets/animations/agent/cross.glb", "AgentHit":"res://assets/animations/agent/hit-chest.glb", "AgentDeath":"res://assets/animations/agent/death.glb"}
 	for clip_name in sources:
 		var source_scene = load(sources[clip_name])
 		if not source_scene is PackedScene: continue
