@@ -153,6 +153,12 @@ func finish_edit():
 	editing = false
 	fingers.clear()
 	toolbar.hide()
+func gui_owns_point(point: Vector2) -> bool:
+	for child in world.get_children():
+		if child is CanvasLayer and child.has_method("blocks_world_pointer"):
+			return child.blocks_world_pointer(point)
+	return false
+
 func _input(event):
 	if is_instance_valid(world.net) and world.net.cloud_active and world.net.health <= 0:
 		stop_attack_control()
@@ -177,6 +183,7 @@ func _input(event):
 		if event.pressed:
 			if editing and toolbar.get_global_rect().has_point(event.position):
 				return
+			if not editing and gui_owns_point(event.position): return
 			var hit := ""
 			var nearest := INF
 			for key in defaults:
@@ -216,6 +223,7 @@ func _input(event):
 		if event.pressed:
 			if editing and toolbar.get_global_rect().has_point(event.position):
 				return
+			if not editing and gui_owns_point(event.position): return
 			var hit := ""
 			var nearest := INF
 			for key in defaults:
@@ -258,6 +266,7 @@ func _unhandled_input(event: InputEvent):
 	if not is_mobile_platform() or editing: return
 	if is_instance_valid(world.net) and world.net.cloud_active and world.net.health <= 0: return
 	if event is InputEventScreenTouch and event.pressed and not fingers.has(event.index):
+		if gui_owns_point(event.position): return
 		if handle_pinch(event):
 			get_viewport().set_input_as_handled()
 
