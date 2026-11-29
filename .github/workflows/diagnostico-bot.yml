@@ -36,6 +36,7 @@ jobs:
           extends SceneTree
           class ComboTarget extends Node3D:
               var health: int = 120
+              var max_health: int = 120
               var hits: int = 0
               func take_damage(amount: int):
                   health -= amount
@@ -257,6 +258,9 @@ jobs:
               print("CAMERA GESTURE RESULT left_drag=",left_drag," cancelled_tap=",cancelled_tap," no_move=",no_move)
               if not left_drag: failed = true
               # Test real HUD touch handlers, independent movement and 360-degree aim.
+              world.combat_target = null
+              dummy.remove_from_group("attackable")
+              world.set_physics_process(true)
               world.attack_cooldown = 0.0
               world.attack_anim_until = 0
               world.yaw = 0.0
