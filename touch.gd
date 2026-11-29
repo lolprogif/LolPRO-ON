@@ -6,6 +6,7 @@ var pinch_span := 0.0
 var pinch_locked := false
 var tap_origins := {}
 var tap_started_ms := {}
+const TOUCH_DRAG_THRESHOLD := 18.0
 var defaults := {"move":Vector2(0.15,0.78),"jump":Vector2(0.92,0.78),"attack":Vector2(0.78,0.78),"run":Vector2(0.78,0.56),"mic":Vector2(0.08,0.43),"crouch":Vector2(0.92,0.56)}
 var positions := {}
 var radii := {}
@@ -100,6 +101,9 @@ func center(key: String) -> Vector2:
 	return (positions[key]*v).clamp(Vector2(r,r),Vector2(maxf(r,v.x-r),maxf(r,v.y-r)))
 func edit_layout():
 	zoom_touches.clear()
+	tap_origins.clear()
+	tap_started_ms.clear()
+	pinch_locked = false
 	pinch_span = 0.0
 	fingers.clear()
 	world.touch_dir = Vector2.ZERO
@@ -140,7 +144,8 @@ func _input(event):
 	# Android emits synthetic mouse events for touches; process each physical touch once.
 	if is_mobile_platform() and (event is InputEventMouseButton or event is InputEventMouseMotion) and event.device == InputEvent.DEVICE_ID_EMULATION:
 		return
-	if OS.get_name() == "Android" and not editing:
+	# Only continue gestures already owned by the world; new touches go through GUI first.
+	if is_mobile_platform() and not editing and (event is InputEventScreenTouch or event is InputEventScreenDrag) and zoom_touches.has(event.index):
 		if handle_pinch(event):
 			get_viewport().set_input_as_handled()
 			return
@@ -222,9 +227,14 @@ func _input(event):
 				positions[key] = event.position.clamp(Vector2(r,r),Vector2(maxf(r,v.x-r),maxf(r,v.y-r)))/v
 			elif key == "move": world.touch_dir = ((event.position-fingers[event.index][1])/float(radii[key])).limit_length()
 			get_viewport().set_input_as_handled()
-		elif not editing and event.position.x > get_viewport_rect().size.x*0.5 and (OS.get_name() == "Android" or event.position.y < get_viewport_rect().size.y*0.6):
-			world.yaw -= event.relative.x*0.003*world.touch_sensitivity/50.0
-			world.pitch = clampf(world.pitch-event.relative.y*0.003*world.touch_sensitivity/50.0,-1.2,0.15)
+func _unhandled_input(event: InputEvent):
+	# The joystick, action buttons and GUI keep their own touches.
+	if not is_mobile_platform() or editing: return
+	if is_instance_valid(world.net) and world.net.cloud_active and world.net.health <= 0: return
+	if event is InputEventScreenTouch and event.pressed and not fingers.has(event.index):
+		if handle_pinch(event):
+			get_viewport().set_input_as_handled()
+
 func handle_pinch(event: InputEvent) -> bool:
 	if event is InputEventScreenTouch:
 		if not event.pressed:
@@ -232,7 +242,7 @@ func handle_pinch(event: InputEvent) -> bool:
 			var was_locked := pinch_locked
 			if tracked and not was_locked and tap_origins.has(event.index):
 				var start: Vector2 = tap_origins[event.index]
-				if start.distance_to(event.position) < 18.0:
+				if start.distance_to(event.position) < TOUCH_DRAG_THRESHOLD:
 					if not world.try_guard_click(event.position):
 						world.click_world(event.position, event.position.x < get_viewport_rect().size.x * 0.5,true)
 			zoom_touches.erase(event.index)
@@ -246,9 +256,6 @@ func handle_pinch(event: InputEvent) -> bool:
 			for key in defaults:
 				if event.position.distance_to(center(key)) <= float(radii[key]):
 					return false
-			var hovered := get_viewport().gui_get_hovered_control()
-			if is_instance_valid(hovered) and hovered.mouse_filter != Control.MOUSE_FILTER_IGNORE:
-				return false
 		zoom_touches[event.index] = event.position
 		tap_origins[event.index] = event.position
 		tap_started_ms[event.index] = Time.get_ticks_msec()
@@ -264,11 +271,15 @@ func handle_pinch(event: InputEvent) -> bool:
 		return true
 	elif event is InputEventScreenDrag and zoom_touches.has(event.index):
 		zoom_touches[event.index] = event.position
+		var drag_delta: Vector2 = event.relative
 		if tap_origins.has(event.index):
 			var initial: Vector2 = tap_origins[event.index]
-			if initial.distance_to(event.position) >= 18.0:
+			if initial.distance_to(event.position) >= TOUCH_DRAG_THRESHOLD:
 				tap_origins.erase(event.index)
 				tap_started_ms.erase(event.index)
+				drag_delta = event.position-initial
+			else:
+				drag_delta = Vector2.ZERO
 		if pinch_locked:
 			world.touch_dir = Vector2.ZERO
 			world.touch_jump = false
@@ -282,9 +293,8 @@ func handle_pinch(event: InputEvent) -> bool:
 				pinch_span = span
 			world.yaw -= event.relative.x * 0.0015 * world.touch_sensitivity / 50.0
 			world.pitch = clampf(world.pitch-event.relative.y*0.0015*world.touch_sensitivity/50.0,-1.2,0.15)
-		elif event.position.x > get_viewport_rect().size.x * 0.5:
-			world.yaw -= event.relative.x * 0.003 * world.touch_sensitivity / 50.0
-			world.pitch = clampf(world.pitch-event.relative.y*0.003*world.touch_sensitivity/50.0,-1.2,0.15)
+		elif not tap_origins.has(event.index):
+			world.rotate_camera_drag(drag_delta,world.touch_sensitivity/50.0)
 		return true
 	return pinch_locked
 

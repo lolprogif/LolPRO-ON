@@ -26,6 +26,11 @@ var yaw := 0.0
 var net: Node
 var touch_sensitivity := 50.0
 var touch_dir := Vector2.ZERO
+# A click is committed only on release, after excluding a camera drag.
+const CAMERA_DRAG_THRESHOLD := 8.0
+var camera_mouse_pending := false
+var camera_mouse_dragging := false
+var camera_mouse_origin := Vector2.ZERO
 var touch_run := false
 var crouching := false
 
@@ -707,6 +712,36 @@ func _notification(what: int):
 	# travar/destravar novamente pelo botão direito do mouse.
 	if what == NOTIFICATION_WM_WINDOW_FOCUS_OUT:
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+		camera_mouse_pending = false
+		camera_mouse_dragging = false
+
+func rotate_camera_drag(relative: Vector2, sensitivity: float = 1.0) -> void:
+	yaw -= relative.x * 0.003 * sensitivity
+	pitch = clampf(pitch - relative.y * 0.003 * sensitivity,-1.2,0.15)
+
+func _input(event):
+	if not camera_mouse_pending: return
+	if Input.mouse_mode != Input.MOUSE_MODE_VISIBLE or (is_instance_valid(net) and net.cloud_active and net.health <= 0):
+		camera_mouse_pending = false
+		camera_mouse_dragging = false
+		return
+	if event is InputEventMouseMotion:
+		if not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
+			camera_mouse_pending = false
+			camera_mouse_dragging = false
+			return
+		if not camera_mouse_dragging and event.position.distance_to(camera_mouse_origin) >= CAMERA_DRAG_THRESHOLD:
+			camera_mouse_dragging = true
+			rotate_camera_drag(event.position-camera_mouse_origin)
+		elif camera_mouse_dragging:
+			rotate_camera_drag(event.relative)
+		get_viewport().set_input_as_handled()
+	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and not event.pressed:
+		var is_click := not camera_mouse_dragging and event.position.distance_to(camera_mouse_origin)<CAMERA_DRAG_THRESHOLD
+		camera_mouse_pending = false
+		camera_mouse_dragging = false
+		if is_click and not try_guard_click(event.position): click_world(event.position)
+		get_viewport().set_input_as_handled()
 
 func _unhandled_input(event):
 	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_C:
@@ -727,19 +762,16 @@ func _unhandled_input(event):
 		get_viewport().set_input_as_handled()
 		return
 	if not OS.has_feature("mobile") and event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
-		if not try_guard_click(event.position):
-			if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
-				attack()
-			else:
-				click_world(event.position)
-	if event is InputEventScreenTouch and event.pressed:
-		if OS.get_name() != "Android":
-			if not try_guard_click(event.position): click_world(event.position)
-		elif event.position.x < get_viewport().get_visible_rect().size.x * 0.5:
-			if not try_guard_click(event.position): click_world(event.position)
+		if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+			if not try_guard_click(event.position): attack()
+		elif Input.mouse_mode == Input.MOUSE_MODE_VISIBLE:
+			camera_mouse_origin = event.position
+			camera_mouse_pending = true
+			camera_mouse_dragging = false
+		get_viewport().set_input_as_handled()
+	# Free screen touches are handled exclusively by touch.gd, after the HUD.
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
-		yaw -= event.relative.x * 0.003
-		pitch = clamp(pitch-event.relative.y*0.003,-1.2,0.15)
+		rotate_camera_drag(event.relative)
 	if event is InputEventMouseButton and event.pressed:
 		if event.button_index == MOUSE_BUTTON_WHEEL_UP: distance = max(2.0,distance-0.5)
 		if event.button_index == MOUSE_BUTTON_WHEEL_DOWN: distance = min(12.0,distance+0.5)

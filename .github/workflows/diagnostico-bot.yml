@@ -4,6 +4,7 @@ on:
     paths:
       - '.github/workflows/diagnostico-bot.yml'
       - 'world.gd'
+      - 'touch.gd'
       - 'World.tscn'
       - 'assets/X Bot.fbx'
       - 'assets/animations/agent/*.fbx'
@@ -229,6 +230,33 @@ jobs:
                   print("RIFLE FAIL: unarmed restoration")
                   failed = true
               print("RIFLE RESULT equip, move, crouch, jump, unequip; failed=",failed)
+              var camera_touch = preload("res://touch.gd").new()
+              camera_touch.world = world
+              root.add_child(camera_touch)
+              var begin = InputEventScreenTouch.new()
+              begin.index = 17
+              begin.position = Vector2(300,100)
+              begin.pressed = true
+              var start_yaw: float = world.yaw
+              world.click_moving = false
+              world.auto_attack = false
+              camera_touch.handle_pinch(begin)
+              var drag = InputEventScreenDrag.new()
+              drag.index = 17
+              drag.position = Vector2(360,100)
+              drag.relative = Vector2(60,0)
+              camera_touch.handle_pinch(drag)
+              drag.position = begin.position
+              drag.relative = Vector2(-60,0)
+              camera_touch.handle_pinch(drag)
+              var cancelled_tap = not camera_touch.tap_origins.has(17)
+              begin.pressed = false
+              camera_touch.handle_pinch(begin)
+              var no_move = not world.click_moving and not world.auto_attack
+              var left_drag = cancelled_tap and no_move
+              print("CAMERA GESTURE RESULT left_drag=",left_drag," cancelled_tap=",cancelled_tap," no_move=",no_move)
+              if not left_drag: failed = true
+              camera_touch.queue_free()
               quit(1 if failed else 0)
           EOF
           /tmp/godot/Godot_v4.7.2-stable_linux.x86_64 --headless --path . --script res://world_check.gd
