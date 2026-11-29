@@ -1933,7 +1933,7 @@ func create_boss_map() -> void:
 func create_boss_portal() -> void:
 	# Portal by gneissler (CC BY 4.0). Original asset and animation preserved.
 	# The model base reaches y=-1.679 in source coordinates; bring it to the map floor.
-	var path := "res://assets/portal.glb"
+	var path := "res://assets/portal_fixed.glb"
 	if not ResourceLoader.exists(path):
 		push_warning("Portal novo não encontrado.")
 		return
@@ -1947,9 +1947,8 @@ func create_boss_portal() -> void:
 	holder.position = BOSS_CENTER + Vector3(0,0,-12.5)
 	portal.name = "PortalModel"
 	holder.add_child(portal)
-	# Scale the outer holder so the GLB animation cannot overwrite the size.
-	# 0.42 is 60% of the previous 0.70 scale.
-	holder.scale = Vector3.ONE * 0.42
+	# Restore the original structure size; prepare_portal.py fixes only oversized green meshes.
+	holder.scale = Vector3.ONE * 0.70
 	portal.position.y = 1.679
 	for node in portal.find_children("*","AnimationPlayer",true,false):
 		var ap := node as AnimationPlayer

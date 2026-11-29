@@ -11,6 +11,7 @@ on:
       - 'assets/animations/agent/*.zip'
       - 'tools/extract_rifle_pack.py'
       - 'tools/prepare_m4.py'
+      - 'tools/prepare_portal.py'
       - 'assets/m4_-_fps_weapon_animations_pack_v.1.glb'
       - 'assets/portal.glb'
       - 'rifle_mode.gd'
@@ -509,7 +510,7 @@ jobs:
               if portal_ok:
                   var portal_players := new_portal.find_children("*","AnimationPlayer",true,false)
                   var portal_holder := new_portal.get_parent() as Node3D
-                  portal_ok = not portal_players.is_empty() and portal_holder.scale.is_equal_approx(Vector3.ONE*0.42) and is_equal_approx(new_portal.global_position.y,1.679*0.42)
+                  portal_ok = not portal_players.is_empty() and portal_holder.scale.is_equal_approx(Vector3.ONE*0.70) and is_equal_approx(new_portal.global_position.y,1.679*0.70) and ResourceLoader.exists("res://assets/portal_fixed.glb")
                   if portal_ok:
                       var portal_ap := portal_players[0] as AnimationPlayer
                       portal_ok = portal_ap.is_playing() and portal_ap.get_animation(portal_ap.assigned_animation).loop_mode==Animation.LOOP_LINEAR

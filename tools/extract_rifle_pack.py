@@ -22,3 +22,7 @@ print(f"Extracted {count} rifle clips; existing X Bot untouched")
 # Prepare credited M4 prop and inventory icon before Godot imports resources.
 from prepare_m4 import main as prepare_m4
 prepare_m4()
+
+# Prepare bounded green effects without altering the original portal structure.
+from prepare_portal import main as prepare_portal
+prepare_portal()
