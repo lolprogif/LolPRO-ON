@@ -293,9 +293,9 @@ func find_compatible_bone(skeleton: Skeleton3D, source_name: String) -> int:
 				return index
 	return -1
 
-func setup_agent_external_animations():
-	if not models.has("Avatar"): return
-	var actor: Node3D = models["Avatar"]
+func setup_agent_external_animations(actor_override: Node3D = null):
+	var actor: Node3D = actor_override if is_instance_valid(actor_override) else (models.get("Avatar") as Node3D)
+	if not is_instance_valid(actor): return
 	var target_players := actor.find_children("*", "AnimationPlayer", true, false)
 	var target_skeletons := actor.find_children("*", "Skeleton3D", true, false)
 	if target_players.is_empty() or target_skeletons.is_empty():
@@ -407,12 +407,13 @@ func play_agent_procedural_punch(actor: Node3D, use_right_arm: bool) -> void:
 
 # Play the uploaded Jab/Cross clips directly, alternating hands on every hit.
 func play_agent_punch(clip_short_name: String) -> bool:
-	if not models.has("Avatar"):
-		return false
-	var actor: Node3D = models["Avatar"]
+	if not models.has("Avatar"): return false
+	return play_agent_punch_on_actor(models["Avatar"],clip_short_name)
+
+func play_agent_punch_on_actor(actor: Node3D, clip_short_name: String) -> bool:
+	if not is_instance_valid(actor): return false
 	var players := actor.find_children("*", "AnimationPlayer", true, false)
-	if players.is_empty():
-		return false
+	if players.is_empty(): return false
 	var ap: AnimationPlayer = players[0]
 	var clip_path := "agent_external/" + clip_short_name
 	if not ap.has_animation(clip_path):
@@ -497,7 +498,7 @@ func play_actor_base_animation(actor: Node3D, state: String):
 	var aps := actor.find_children("*", "AnimationPlayer", true, false)
 	if aps.is_empty(): return
 	var ap: AnimationPlayer = aps[0]
-	var wanted: Array = {"Idle":["idle loop","idle","standing","stand","wait"],"Walking":["walk loop","walking","walk"],"Running":["run loop","running","run"],"Jumping":["jump","jumping"]}.get(state,["idle loop","idle"])
+	var wanted: Array = {"Idle":["idle loop","idle","standing","stand","wait"],"Walking":["walk loop","walking","walk"],"Running":["agentwalk","walk loop","walking","walk"],"Jumping":["jump","jumping"]}.get(state,["idle loop","idle"])
 	for candidate in wanted:
 		for clip in ap.get_animation_list():
 			var normalized := String(clip).to_lower().replace("_"," ").replace("-"," ").strip_edges()
@@ -534,8 +535,12 @@ func animate(state):
 	var low: bool = state in ["CrouchIdle","CrouchWalk"]
 	if low and models.has("Avatar"):
 		var actor: Node3D = models["Avatar"]
-		# Use only the supplied crouch animations. Never fake crouching by scaling the model.
-		play_real_crouch(actor,state)
+		# Use the supplied crouch animation; never shrink the model as a substitute.
+		if play_real_crouch(actor,state):
+			return
+		push_warning("Animação real de agachar não pôde ser aplicada: "+state)
+		current = ""
+		animate("Walking" if state == "CrouchWalk" else "Idle")
 		return
 	if models.has("Avatar"):
 		var actor: Node3D = models["Avatar"]
@@ -576,7 +581,8 @@ func animate(state):
 					ap.get_animation(desired).loop_mode = Animation.LOOP_NONE if one_shot else Animation.LOOP_LINEAR
 					remove_horizontal_motion(ap, desired, state == "Jumping")
 					ap.stop()
-					ap.play(desired,0.12)
+					var playback_rate := 1.32 if state == "Running" else (0.92 if state == "Walking" else 1.0)
+					ap.play(desired,0.12,playback_rate)
 				return
 			var candidates := {"Idle":["Intro_wait","onehand_idle","Idle","idle","Standing","FreeRunning"],"Walking":["Walking","Walk","walking","Run","FreeRunning"],"Running":["Running","Run","FreeRunning"],"Jumping":["Jumping","Jump","jump","Idle","idle","Intro_wait"]}
 			for candidate in candidates.get(state,["FreeRunning"]):
@@ -1667,9 +1673,7 @@ func play_real_crouch(actor: Node3D, state: String) -> bool:
 	if state not in ["CrouchIdle","CrouchWalk"]: return false
 	var aps := actor.find_children("*","AnimationPlayer",true,false)
 	var target_skeletons := actor.find_children("*","Skeleton3D",true,false)
-	if aps.is_empty() or target_skeletons.is_empty():
-		push_warning("Agachar: personagem sem AnimationPlayer/Skeleton3D")
-		return true
+	if aps.is_empty() or target_skeletons.is_empty(): return false
 	var ap: AnimationPlayer = aps[0]
 	var target: Skeleton3D = target_skeletons[0]
 	var root: Node = ap.get_node_or_null(ap.root_node)
@@ -1683,14 +1687,11 @@ func play_real_crouch(actor: Node3D, state: String) -> bool:
 		}
 		for clip_name in sources:
 			var packed = load(sources[clip_name])
-			if not packed is PackedScene:
-				push_warning("Animação de agachar não encontrada: " + str(sources[clip_name]))
-				continue
+			if not packed is PackedScene: continue
 			var source: Node = packed.instantiate()
 			var source_aps := source.find_children("*","AnimationPlayer",true,false)
 			var source_skeletons := source.find_children("*","Skeleton3D",true,false)
 			if source_aps.is_empty() or source_skeletons.is_empty():
-				push_warning("Arquivo de agachar sem AnimationPlayer/Skeleton3D: " + str(sources[clip_name]))
 				source.free()
 				continue
 			var source_ap: AnimationPlayer = source_aps[0]
@@ -1707,43 +1708,41 @@ func play_real_crouch(actor: Node3D, state: String) -> bool:
 			clip.length = original.length
 			clip.loop_mode = Animation.LOOP_LINEAR
 			for track in range(original.get_track_count()):
-				if original.track_get_type(track) != Animation.TYPE_ROTATION_3D:
+				var track_type := original.track_get_type(track)
+				if track_type not in [Animation.TYPE_ROTATION_3D,Animation.TYPE_POSITION_3D]:
 					continue
 				var path: NodePath = original.track_get_path(track)
-				if path.get_subname_count() == 0:
-					continue
+				if path.get_subname_count() == 0: continue
 				var source_bone_name := String(path.get_subname(path.get_subname_count()-1))
 				var source_index := source_skeleton.find_bone(source_bone_name)
 				var target_index := find_compatible_bone(target,source_bone_name)
-				if source_index < 0 or target_index < 0:
-					continue
+				if source_index < 0 or target_index < 0: continue
 				var target_bone_name := String(target.get_bone_name(target_index))
 				var source_rest: Transform3D = source_skeleton.get_bone_rest(source_index)
 				var target_rest: Transform3D = target.get_bone_rest(target_index)
-				var source_rest_rotation := source_rest.basis.get_rotation_quaternion()
-				var target_rest_rotation := target_rest.basis.get_rotation_quaternion()
-				var new_track := clip.add_track(Animation.TYPE_ROTATION_3D)
+				var correction: Basis = target_rest.basis * source_rest.basis.inverse()
+				var new_track := clip.add_track(track_type)
 				clip.track_set_path(new_track,NodePath(str(root.get_path_to(target))+":"+target_bone_name))
 				for key in range(original.track_get_key_count(track)):
-					var source_rotation: Quaternion = original.track_get_key_value(track,key)
-					var delta_rotation := source_rest_rotation.inverse() * source_rotation
-					clip.track_insert_key(new_track,original.track_get_key_time(track,key),(target_rest_rotation * delta_rotation).normalized())
-			if clip.get_track_count() >= 4:
+					var key_time := original.track_get_key_time(track,key)
+					var value = original.track_get_key_value(track,key)
+					if track_type == Animation.TYPE_ROTATION_3D:
+						var source_q: Quaternion = value
+						var delta_q := source_rest.basis.get_rotation_quaternion().inverse() * source_q
+						var target_q := target_rest.basis.get_rotation_quaternion() * delta_q
+						clip.track_insert_key(new_track,key_time,target_q.normalized())
+					else:
+						var delta_p: Vector3 = value - source_rest.origin
+						clip.track_insert_key(new_track,key_time,target_rest.origin + correction * delta_p)
+			if clip.get_track_count() >= 8:
 				library.add_animation(clip_name,clip)
-			else:
-				push_warning("Poucos ossos compatíveis na animação: " + clip_name)
 			source.free()
 		if library.get_animation_list().is_empty():
-			push_warning("Nenhuma animação real de agachar pôde ser adaptada ao personagem")
-			return true
+			return false
 		ap.add_animation_library(library_name,library)
 	var desired := library_name + "/" + state
-	if not ap.has_animation(desired):
-		push_warning("Animação real de agachar indisponível: " + desired)
-		return true
-	var clip_to_play: Animation = ap.get_animation(desired)
-	clip_to_play.loop_mode = Animation.LOOP_LINEAR
-	if ap.current_animation != desired:
-		ap.stop()
-		ap.play(desired,0.12)
+	if not ap.has_animation(desired): return false
+	ap.get_animation(desired).loop_mode = Animation.LOOP_LINEAR
+	ap.stop()
+	ap.play(desired,0.12,1.0)
 	return true

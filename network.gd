@@ -300,6 +300,8 @@ func update_remote(id,pos: Vector3,angle: float,state: String,display_name: Stri
 		r.node.add_child(model)
 		r.model = model
 		r.model_path = model_path
+		if avatar == "secret_agent":
+			world.setup_agent_external_animations(model)
 	r.avatar = avatar
 	r.state = state
 	if state in ["CrouchIdle","CrouchWalk"]:
@@ -444,7 +446,12 @@ func cloud_done(result: int, code: int, _headers: PackedStringArray, body: Packe
 			var seq := str(item.get("attack_event",item.get("attack_seq","")))
 			if remote_attacks.has(id) and remote_attacks[id] != seq and not seq.is_empty() and int(item.get("hp",100)) > 0:
 				world.attack_effect(node)
-				world.punch_pose(node)
+				if str(item.get("avatar","")) == "secret_agent" and is_instance_valid(remotes[id].get("model")):
+					var punch_index := int(remotes[id].get("punch_index",0)) + 1
+					remotes[id].punch_index = punch_index
+					world.play_agent_punch_on_actor(remotes[id].model,"AgentJab" if punch_index % 2 == 1 else "AgentCross")
+				else:
+					world.punch_pose(node)
 			remote_attacks[id] = seq
 	for id in remotes.keys():
 		if not seen.has(id): remove_remote(id)
