@@ -12,6 +12,8 @@ const SLOT_KEYS := [KEY_1,KEY_2,KEY_3,KEY_4,KEY_F1,KEY_F2,KEY_F3,KEY_F4]
 const SLOT_LABELS := ["1","2","3","4","F1","F2","F3","F4"]
 const SKILL_ICONS := ["✦","☄","❄","◆","⚡","✧"]
 const SHORTCUT_FILE := "user://quickbar.cfg"
+const M4_ICON_PATH := "res://assets/weapons/M4Icon.png"
+var m4_icon: Texture2D
 var shortcut_ids: Array[String] = ["","","","","","","",""]
 var shortcut_profile := "offline"
 var shortcut_settings := ConfigFile.new()
@@ -91,6 +93,7 @@ func style(bg: Color, border: Color) -> StyleBoxFlat:
 	s.content_margin_bottom = 4
 	return s
 func _ready():
+	if ResourceLoader.exists(M4_ICON_PATH): m4_icon = load(M4_ICON_PATH) as Texture2D
 	add_child(update_req)
 	update_req.timeout = 20
 	update_req.request_completed.connect(update_manifest_done)
@@ -318,7 +321,9 @@ func _ready():
 
 	var inv := window("Inventário",Vector2(300,440),true)
 	label(inv,"Equipamentos iniciais")
-	weapon_button = button(inv,"Equipar rifle",func(): item_action("weapon"))
+	weapon_button = button(inv,"Equipar M4",func(): item_action("weapon"))
+	weapon_button.icon = m4_icon
+	weapon_button.add_theme_constant_override("icon_max_width",48)
 	shortcut_sources[weapon_button] = "weapon"
 	label(inv,"Arraste itens para os atalhos livres.")
 	armor_button = button(inv,"Equipar armadura",func(): item_action("armor"))
@@ -418,6 +423,8 @@ func _ready():
 	button(opt_window,"Teleportador",func(): toggle("Teleportador"))
 	button(opt_window,"Alterar personagem",return_to_character_selection)
 	label(opt_window,"Canal / conta / personagem: offline")
+	button(opt_window,"Créditos do modelo M4",func(): OS.shell_open("https://sketchfab.com/3d-models/m4-fps-weapon-animations-pack-v1-662fc74dda2646cfb48fc610705768ef"))
+	label(opt_window,"M4: BarcodeGames • CC BY 4.0")
 	button(opt_window,"Desconectar • voltar ao login",disconnect_to_login)
 	button(opt_window,"Sair do jogo",func(): get_tree().quit())
 	label(window("Ajuda",Vector2(320,180)),"WASD: mover • Shift: correr\\nEspaço: pular • Botão direito: câmera\\nScroll: zoom • I: inventário • Esc: opções")
@@ -549,7 +556,7 @@ func shortcut_name(id: String) -> String:
 	if id.begins_with("skill:"):
 		var index := int(id.trim_prefix("skill:"))
 		if index >= 0 and index < shortcut_catalog.size(): return str(shortcut_catalog[index][0])
-	if id == "weapon": return "Rifle"
+	if id == "weapon": return "M4"
 	if id == "armor": return "Armadura"
 	if id == "potion": return "Poção"
 	return str(gear_names.get(id,""))
@@ -576,7 +583,11 @@ func refresh_shortcuts() -> void:
 			var index := int(id.trim_prefix("skill:"))
 			if float(world.net.skill_cooldowns[index]) > 0:
 				symbol = str(ceili(float(world.net.skill_cooldowns[index])))
-		slot.text = SLOT_LABELS[i] if id.is_empty() else symbol+"\n"+SLOT_LABELS[i]
+		slot.icon = m4_icon if id=="weapon" else null
+		slot.expand_icon = true
+		slot.add_theme_constant_override("icon_max_width",28)
+		slot.text = "" if id=="weapon" and m4_icon!=null else (SLOT_LABELS[i] if id.is_empty() else symbol+"\n"+SLOT_LABELS[i])
+		slot.self_modulate = Color("a1efb6") if id=="weapon" and weapon!=0 else Color.WHITE
 		slot.tooltip_text = SLOT_LABELS[i]+" • "+("Espaço livre" if id.is_empty() else shortcut_name(id)+" • arraste para trocar")
 		slot.add_theme_color_override("font_color",Color("8fd5a5") if id=="weapon" and weapon!=0 else Color("efd398"))
 
@@ -928,7 +939,7 @@ func refresh():
 	xp_bar.max_value = target_xp
 	xp_bar.value = target_xp if level >= 99 else xp
 	wallet_label.text = "%d moedas • %d poções" % [coins,potions]
-	weapon_button.text = "Desequipar rifle" if weapon else "Equipar rifle"
+	weapon_button.text = "Desequipar M4" if weapon else "Equipar M4"
 	armor_button.text = "Desequipar armadura" if armor else "Equipar armadura"
 	money.text = "Moedas: %d" % coins
 	stock.text = "Poção x%d" % potions
@@ -987,7 +998,7 @@ func _unhandled_key_input(event):
 
 func build_item_inventory(parent: Node):
 	inventory_items = gear_names.duplicate()
-	inventory_items["weapon"] = "Rifle"
+	inventory_items["weapon"] = "M4"
 	inventory_items["armor"] = "Armadura"
 	var tabs := TabContainer.new()
 	tabs.custom_minimum_size.y = 180
@@ -1004,6 +1015,9 @@ func build_item_inventory(parent: Node):
 			if category == "Acessórios" and not key in ["ring","necklace","bracelet"]: continue
 			var kind: String = key
 			var item := button(list,inventory_items[kind],func(): item_action(kind))
+			if kind=="weapon":
+				item.icon = m4_icon
+				item.add_theme_constant_override("icon_max_width",52)
 			shortcut_sources[item] = kind
 			upgrade_buttons[kind] = button(list,"Melhorar "+inventory_items[kind],func(): item_action("upgrade:"+kind))
 	shortcut_equip_target = button(parent,"Arraste um item aqui para equipar / desequipar",func(): pass)

@@ -18,3 +18,7 @@ with ZipFile(source) as archive:
     if count != 49:
         raise ValueError(f"Expected 49 rifle clips, got {count}")
 print(f"Extracted {count} rifle clips; existing X Bot untouched")
+
+# Prepare credited M4 prop and inventory icon before Godot imports resources.
+from prepare_m4 import main as prepare_m4
+prepare_m4()
