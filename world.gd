@@ -12,7 +12,6 @@ var camera := Camera3D.new()
 var models := {}
 var brute_motion_paths := {}
 var using_brute := false
-var using_agent := false
 var brute_attack_index := 0
 var current := ""
 var admin_animation_until: int = 0
@@ -133,8 +132,7 @@ func _ready():
 		if xbot_model != null:
 			player.add_child(xbot_model)
 			models["Avatar"] = xbot_model
-			setup_agent_external_animations.call_deferred(xbot_model)
-			using_agent = false
+			setup_bot_external_animations.call_deferred(xbot_model)
 			using_brute = false
 	else:
 		push_error("X Bot não foi importado pelo Godot: " + xbot_path)
@@ -220,7 +218,7 @@ func ensure_brute_motion(state: String) -> bool:
 	models[state] = motion_model
 	return true
 
-# Importa caminhada e golpes GLB para o AnimationPlayer do Agente.
+# Importa caminhada e golpes GLB para o AnimationPlayer do Bot.
 # Resolve bone names even when an exported GLB changes case or separators.
 func normalize_bone_label(value: String) -> String:
 	var label := value.to_lower().strip_edges()
@@ -273,7 +271,7 @@ func find_compatible_bone(skeleton: Skeleton3D, source_name: String) -> int:
 				return index
 	return -1
 
-func setup_agent_external_animations(actor_override: Node3D = null):
+func setup_bot_external_animations(actor_override: Node3D = null):
 	var actor: Node3D = actor_override if is_instance_valid(actor_override) else (models.get("Avatar") as Node3D)
 	if not is_instance_valid(actor): return
 	var target_players := actor.find_children("*", "AnimationPlayer", true, false)
@@ -294,7 +292,7 @@ func setup_agent_external_animations(actor_override: Node3D = null):
 	if target_root == null: target_root = actor
 	var library := AnimationLibrary.new()
 	var imported := 0
-	var sources := {"AgentIdle":"res://assets/animations/agent/Idle.fbx", "AgentWalk":"res://assets/animations/agent/Walking.fbx", "AgentRun":"res://assets/animations/agent/Running.fbx"}
+	var sources := {"BotIdle":"res://assets/animations/agent/Idle.fbx", "BotWalk":"res://assets/animations/agent/Walking.fbx", "BotRun":"res://assets/animations/agent/Running.fbx"}
 	for clip_name in sources:
 		var source_scene = load(sources[clip_name])
 		if not source_scene is PackedScene: continue
@@ -317,7 +315,7 @@ func setup_agent_external_animations(actor_override: Node3D = null):
 			continue
 		var transferred := Animation.new()
 		transferred.length = source_clip.length
-		transferred.loop_mode = Animation.LOOP_LINEAR if clip_name in ["AgentIdle","AgentWalk","AgentRun"] else Animation.LOOP_NONE
+		transferred.loop_mode = Animation.LOOP_LINEAR if clip_name in ["BotIdle","BotWalk","BotRun"] else Animation.LOOP_NONE
 		for track in range(source_clip.get_track_count()):
 			var track_type := source_clip.track_get_type(track)
 			if track_type not in [Animation.TYPE_ROTATION_3D, Animation.TYPE_POSITION_3D, Animation.TYPE_SCALE_3D]: continue
@@ -363,8 +361,8 @@ func setup_agent_external_animations(actor_override: Node3D = null):
 			imported += 1
 		source_root.free()
 	if imported > 0:
-		if target_ap.has_animation_library("agent_external"): target_ap.remove_animation_library("agent_external")
-		target_ap.add_animation_library("agent_external", library)
+		if target_ap.has_animation_library("bot_external"): target_ap.remove_animation_library("bot_external")
+		target_ap.add_animation_library("bot_external", library)
 		print("Animações X Bot carregadas: ", imported, "/3; ", library.get_animation_list())
 		# Startup called animate("Idle") before deferred import; replay idle now.
 		if actor == models.get("Avatar"):
@@ -375,7 +373,7 @@ func setup_agent_external_animations(actor_override: Node3D = null):
 
 
 # Safe one-arm fallback while an external GLB clip is unavailable.
-func play_agent_procedural_punch(actor: Node3D, use_right_arm: bool) -> void:
+func play_bot_procedural_punch(actor: Node3D, use_right_arm: bool) -> void:
 	if not is_instance_valid(actor):
 		return
 	for candidate in actor.find_children("*", "Skeleton3D", true, false):
@@ -400,23 +398,23 @@ func play_agent_procedural_punch(actor: Node3D, use_right_arm: bool) -> void:
 			return
 
 # Play the uploaded Jab/Cross clips directly, alternating hands on every hit.
-func play_agent_punch(clip_short_name: String) -> bool:
+func play_bot_punch(clip_short_name: String) -> bool:
 	if not models.has("Avatar"): return false
-	return play_agent_punch_on_actor(models["Avatar"],clip_short_name)
+	return play_bot_punch_on_actor(models["Avatar"],clip_short_name)
 
-func play_agent_punch_on_actor(actor: Node3D, clip_short_name: String) -> bool:
+func play_bot_punch_on_actor(actor: Node3D, clip_short_name: String) -> bool:
 	if not is_instance_valid(actor): return false
 	var players := actor.find_children("*", "AnimationPlayer", true, false)
 	if players.is_empty(): return false
 	var ap: AnimationPlayer = players[0]
-	var clip_path := "agent_external/" + clip_short_name
+	var clip_path := "bot_external/" + clip_short_name
 	if not ap.has_animation(clip_path):
 		for candidate in ap.get_animation_list():
 			if String(candidate).get_file().to_lower() == clip_short_name.to_lower():
 				clip_path = String(candidate)
 				break
 	if not ap.has_animation(clip_path):
-		push_warning("Golpe do Agente não foi importado: " + clip_short_name)
+		push_warning("Golpe do Bot não foi importado: " + clip_short_name)
 		return false
 	var clip: Animation = ap.get_animation(clip_path)
 	clip.loop_mode = Animation.LOOP_NONE
@@ -492,7 +490,7 @@ func play_actor_base_animation(actor: Node3D, state: String):
 	var aps := actor.find_children("*", "AnimationPlayer", true, false)
 	if aps.is_empty(): return
 	var ap: AnimationPlayer = aps[0]
-	var wanted: Array = {"Idle":["idle loop","idle","standing","stand","wait"],"Walking":["walk loop","walking","walk"],"Running":["agentwalk","walk loop","walking","walk"],"Jumping":["jump","jumping"]}.get(state,["idle loop","idle"])
+	var wanted: Array = {"Idle":["idle loop","idle","standing","stand","wait"],"Walking":["walk loop","walking","walk"],"Running":["botrun","run loop","running","run"],"Jumping":["jump","jumping"]}.get(state,["idle loop","idle"])
 	for candidate in wanted:
 		for clip in ap.get_animation_list():
 			var normalized := String(clip).to_lower().replace("_"," ").replace("-"," ").strip_edges()
@@ -546,45 +544,12 @@ func animate(state):
 		if not anim.is_empty():
 			var ap: AnimationPlayer = anim[0]
 			# The X Bot uses the two uploaded Mixamo locomotion clips, retargeted to its skeleton.
-			var xbot_clip: String = str({"Idle":"agent_external/AgentIdle","Walking":"agent_external/AgentWalk","Running":"agent_external/AgentRun"}.get(state,""))
+			var xbot_clip: String = str({"Idle":"bot_external/BotIdle","Walking":"bot_external/BotWalk","Running":"bot_external/BotRun"}.get(state,""))
 			if not String(xbot_clip).is_empty() and ap.has_animation(String(xbot_clip)):
 				ap.stop()
 				ap.play(String(xbot_clip),0.10,1.0)
 				return
 			var desired := ""
-			if using_agent:
-				var wanted: Array = {
-					"Idle":["idle loop","idle","standing","stand","wait"],
-					"Walking":["agentwalk","walk loop","walking","walk"],
-					# Use the uploaded AgentWalk clip for running too, with a faster playback rate.
-					"Running":["agentwalk","walk loop","walking","walk","run loop","running","run"],
-					"Jumping":["jump"],
-					"Attack1":["agentjab","jab","sword slash","slash"],
-					"Attack2":["agentcross","cross","sword thrust","thrust"]
-				}.get(state,["idle loop","idle"])
-				for candidate in wanted:
-					for clip in ap.get_animation_list():
-						var normalized := String(clip).to_lower().replace("_"," ").replace("-"," ").strip_edges()
-						if clip != "RESET" and (normalized == candidate or normalized.ends_with("/"+candidate)):
-							desired = String(clip)
-							break
-					if not desired.is_empty():
-						break
-				if desired.is_empty() and state == "Idle":
-					for clip in ap.get_animation_list():
-						var normalized := String(clip).to_lower().replace("_"," ").replace("-"," ").strip_edges()
-						if clip == "RESET" or "parachute" in normalized or "fall" in normalized or "jump" in normalized or "death" in normalized or "walk" in normalized or "run" in normalized:
-							continue
-						desired = String(clip)
-						break
-				if not desired.is_empty():
-					var one_shot: bool = state in ["Jumping","Attack1","Attack2"]
-					ap.get_animation(desired).loop_mode = Animation.LOOP_NONE if one_shot else Animation.LOOP_LINEAR
-					remove_horizontal_motion(ap, desired, state == "Jumping")
-					ap.stop()
-					var playback_rate := 1.32 if state == "Running" else (0.92 if state == "Walking" else 1.0)
-					ap.play(desired,0.12,playback_rate)
-				return
 			var candidates := {"Idle":["Intro_wait","onehand_idle","Idle","idle","Standing","FreeRunning"],"Walking":["Walking","Walk","walking","Run","FreeRunning"],"Running":["Running","Run","FreeRunning"],"Jumping":["Jumping","Jump","jump","Idle","idle","Intro_wait"]}
 			for candidate in candidates.get(state,["FreeRunning"]):
 				if ap.has_animation(candidate):
@@ -929,18 +894,7 @@ func attack(manual: bool = true):
 	if manual:
 		auto_attack = false
 	attack_cooldown = 0.60
-	if using_agent:
-		brute_attack_index += 1
-		var punch_clip := "AgentJab" if brute_attack_index % 2 == 1 else "AgentCross"
-		admin_animation_until = 0
-		current = ""
-		if not play_agent_punch(punch_clip):
-			# Do not replace a missing uploaded punch with a generated or generic attack.
-			push_warning("Animação Jab/Cross não disponível: "+punch_clip)
-		current = "Attack1" if brute_attack_index % 2 == 1 else "Attack2"
-		admin_animation_until = Time.get_ticks_msec() + 580
-		attack_anim_until = admin_animation_until
-	elif using_brute:
+	if using_brute:
 		brute_attack_index += 1
 		admin_animation_until = 0
 		current = ""
