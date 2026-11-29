@@ -296,7 +296,7 @@ func setup_bot_external_animations(actor_override: Node3D = null):
 	if target_root == null: target_root = actor
 	var library := AnimationLibrary.new()
 	var imported := 0
-	var sources := {"BotIdle":"res://assets/animations/agent/Idle.fbx", "BotWalk":"res://assets/animations/agent/Walking.fbx", "BotRun":"res://assets/animations/agent/Running.fbx", "BotJabCross":"res://assets/animations/agent/Jab Cross.fbx"}
+	var sources := {"BotIdle":"res://assets/animations/agent/Idle.fbx", "BotWalk":"res://assets/animations/agent/Walking.fbx", "BotRun":"res://assets/animations/agent/Running.fbx", "BotJabCross":"res://assets/animations/agent/Jab Cross.fbx", "BotJump":"res://assets/animations/agent/Running Jump.fbx"}
 	for clip_name in sources:
 		var source_scene = load(sources[clip_name])
 		if not source_scene is PackedScene: continue
@@ -404,7 +404,9 @@ func setup_bot_external_animations(actor_override: Node3D = null):
 		# horizontal embutido nos FBX, mantendo o balanço vertical natural do corpo.
 		for locomotion_clip in ["BotIdle", "BotWalk", "BotRun", "BotJabCross"]:
 			remove_horizontal_motion(target_ap, "bot_external/" + locomotion_clip, false)
-		print("Animações X Bot carregadas: ", imported, "/4; ", library.get_animation_list())
+		remove_horizontal_motion(target_ap, "bot_external/BotJump", true)
+		setup_bot_gait_layer(actor, target_ap, target_skeleton)
+		print("Animações X Bot carregadas: ", imported, "/5; ", library.get_animation_list())
 		# Startup called animate("Idle") before deferred import; replay idle now.
 		if actor == models.get("Avatar"):
 			current = ""
@@ -514,18 +516,96 @@ func ensure_damage_animations(actor: Node3D) -> AnimationPlayer:
 func play_death_animation(actor: Node3D):
 	return
 
+# The full Jab Cross remains untouched when standing. During a combo, the
+# animation mixer applies the original upper-body attack first, then this layer
+# samples the independent locomotion cycle for hips and legs only.
+func setup_bot_gait_layer(actor: Node3D, ap: AnimationPlayer, sk: Skeleton3D) -> void:
+	var clips := {}
+	for name in ["BotWalk", "BotRun", "BotJump"]:
+		var path := "bot_external/" + name
+		if not ap.has_animation(path): continue
+		var clip := ap.get_animation(path)
+		var tracks: Array = []
+		for t in range(clip.get_track_count()):
+			var bone_name := String(clip.track_get_path(t).get_concatenated_subnames())
+			var bone := normalize_bone_label(bone_name)
+			if bone not in ["hips","leftupleg","leftleg","leftfoot","lefttoebase","lefttoeend","rightupleg","rightleg","rightfoot","righttoebase","righttoeend"]: continue
+			var idx := find_compatible_bone(sk, bone_name)
+			if idx >= 0 and clip.track_get_key_count(t) > 0:
+				tracks.append([t,idx,clip.track_get_type(t)])
+		clips[name] = {"animation":clip,"tracks":tracks}
+	actor.set_meta("bot_gait_clips", clips)
+	actor.set_meta("bot_gait_clip","BotRun")
+	actor.set_meta("bot_gait_phase",0.0)
+	actor.set_meta("bot_gait_weight",0.0)
+	ap.mixer_applied.connect(apply_bot_gait_layer.bind(actor,ap,sk))
+
+func update_bot_gait(actor: Node3D, state: String, rate: float, delta: float) -> void:
+	if not is_instance_valid(actor) or not actor.has_meta("bot_gait_clips"): return
+	var clips: Dictionary = actor.get_meta("bot_gait_clips")
+	var name: String = str({"Walking":"BotWalk","CrouchWalk":"BotWalk","Running":"BotRun","Jumping":"BotJump"}.get(state,""))
+	var weight: float = float(actor.get_meta("bot_gait_weight",0.0))
+	var previous: String = str(actor.get_meta("bot_gait_clip","BotRun"))
+	var phase: float = float(actor.get_meta("bot_gait_phase",0.0))
+	if not name.is_empty() and clips.has(name):
+		var clip: Animation = clips[name]["animation"]
+		var aps := actor.find_children("*","AnimationPlayer",true,false)
+		if not aps.is_empty():
+			var ap: AnimationPlayer = aps[0]
+			if ap.current_animation == "bot_external/" + name and ap.is_playing():
+				phase = ap.current_animation_position / maxf(clip.length,0.001)
+			else:
+				if previous != name and (name == "BotJump" or previous == "BotJump" or weight < 0.01):
+					phase = 0.0
+				phase += delta / JUMP_DURATION if name == "BotJump" else delta * clampf(rate,0.55,1.10) / maxf(clip.length,0.001)
+		phase = clampf(phase,0.0,1.0) if name == "BotJump" else fposmod(phase,1.0)
+		actor.set_meta("bot_gait_clip",name)
+		actor.set_meta("bot_gait_phase",phase)
+		weight = move_toward(weight,1.0,delta*12.0)
+	else:
+		weight = move_toward(weight,0.0,delta*12.0)
+	actor.set_meta("bot_gait_weight",weight)
+
+func apply_bot_gait_layer(actor: Node3D, ap: AnimationPlayer, sk: Skeleton3D) -> void:
+	if ap.current_animation != "bot_external/BotJabCross": return
+	var weight: float = float(actor.get_meta("bot_gait_weight",0.0))
+	if weight <= 0.001: return
+	var clips: Dictionary = actor.get_meta("bot_gait_clips",{})
+	var name: String = str(actor.get_meta("bot_gait_clip","BotRun"))
+	if not clips.has(name): return
+	var entry: Dictionary = clips[name]
+	var clip: Animation = entry["animation"]
+	var sample: float = clampf(float(actor.get_meta("bot_gait_phase",0.0))*clip.length,0.0,clip.length)
+	for item in entry["tracks"]:
+		var t: int = item[0]
+		var bone: int = item[1]
+		match int(item[2]):
+			Animation.TYPE_ROTATION_3D:
+				sk.set_bone_pose_rotation(bone,sk.get_bone_pose_rotation(bone).slerp(clip.rotation_track_interpolate(t,sample),weight))
+			Animation.TYPE_POSITION_3D:
+				sk.set_bone_pose_position(bone,sk.get_bone_pose_position(bone).lerp(clip.position_track_interpolate(t,sample),weight))
+			Animation.TYPE_SCALE_3D:
+				sk.set_bone_pose_scale(bone,sk.get_bone_pose_scale(bone).lerp(clip.scale_track_interpolate(t,sample),weight))
+
 func play_actor_base_animation(actor: Node3D, state: String, playback_rate: float = 1.0):
 	if not is_instance_valid(actor): return
 	var aps := actor.find_children("*", "AnimationPlayer", true, false)
 	if aps.is_empty(): return
 	var ap: AnimationPlayer = aps[0]
-	var clip: String = str({"Idle":"bot_external/BotIdle","Walking":"bot_external/BotWalk","Running":"bot_external/BotRun"}.get(state,"bot_external/BotIdle"))
-	# Acelera/desacelera o ciclo junto com a velocidade real do corpo, evitando
-	# que os pés continuem correndo no mesmo ritmo enquanto o personagem freia.
-	ap_speed_scale(ap, playback_rate if state in ["Walking", "Running"] else 1.0)
-	if ap.has_animation(clip):
-		if ap.current_animation != clip or not ap.is_playing():
-			ap.play(clip,0.16)
+	var clip: String = str({"Idle":"bot_external/BotIdle","Walking":"bot_external/BotWalk","Running":"bot_external/BotRun","Jumping":"bot_external/BotJump"}.get(state,"bot_external/BotIdle"))
+	if not ap.has_animation(clip): return
+	if state == "Jumping":
+		ap.speed_scale = ap.get_animation(clip).length / JUMP_DURATION
+		# One airborne cycle; do not restart if it finishes just before landing.
+		if ap.assigned_animation == clip: return
+	else:
+		ap_speed_scale(ap, playback_rate if state in ["Walking", "Running"] else 1.0)
+	if ap.current_animation != clip or not ap.is_playing():
+		var after_combo := ap.assigned_animation == "bot_external/BotJabCross"
+		ap.play(clip,0.16)
+		if after_combo and state in ["Walking","Running","Jumping"] and str(actor.get_meta("bot_gait_clip","")) == clip.get_file():
+			var phase: float = float(actor.get_meta("bot_gait_phase",0.0))
+			ap.seek(clampf(phase*ap.get_animation(clip).length,0.0,maxf(0.0,ap.get_animation(clip).length-0.001)),true)
 
 func play_damage_reaction(actor: Node3D, clip_name: String = "Hit_Chest", restore_state: String = "Idle"):
 	return
@@ -540,7 +620,7 @@ func animate(state, playback_rate: float = 1.0):
 	if not models.has("Avatar"): return
 	var motion: String = str(state)
 	if motion == "CrouchWalk": motion = "Walking"
-	if motion not in ["Idle","Walking","Running"]: motion = "Idle"
+	if motion not in ["Idle","Walking","Running","Jumping"]: motion = "Idle"
 	var actor: Node3D = models["Avatar"]
 	actor.show()
 	play_actor_base_animation(actor, motion, playback_rate)
@@ -548,65 +628,13 @@ func animate(state, playback_rate: float = 1.0):
 
 # Copy only compatible skeletal rotation tracks; never display the source mesh.
 func play_jump_on_selected_model() -> bool:
-	var actor: Node3D = models["Idle"]
-	var players := actor.find_children("*", "AnimationPlayer", true, false)
-	var skeletons := actor.find_children("*", "Skeleton3D", true, false)
-	if players.is_empty() or skeletons.is_empty():
-		return false
-	var ap: AnimationPlayer = players[0]
-	var target: Skeleton3D = skeletons[0]
-	var clip_name := "jump_transfer/Jump"
-	if not ap.has_animation(clip_name):
-		var scene = load("res://assets/Jumping.fbx")
-		if not scene is PackedScene:
-			return false
-		var source: Node = scene.instantiate()
-		var source_players := source.find_children("*", "AnimationPlayer", true, false)
-		if source_players.is_empty():
-			source.free()
-			return false
-		var source_ap: AnimationPlayer = source_players[0]
-		var source_clip: Animation = null
-		for name in source_ap.get_animation_list():
-			if name != "RESET":
-				source_clip = source_ap.get_animation(name)
-				break
-		if source_clip == null:
-			source.free()
-			return false
-		var root: Node = ap.get_node_or_null(ap.root_node)
-		if root == null:
-			source.free()
-			return false
-		var transferred := Animation.new()
-		transferred.length = source_clip.length
-		transferred.loop_mode = Animation.LOOP_NONE
-		for track in range(source_clip.get_track_count()):
-			if source_clip.track_get_type(track) != Animation.TYPE_ROTATION_3D:
-				continue
-			var path := source_clip.track_get_path(track)
-			if path.get_subname_count() != 1:
-				continue
-			var bone := String(path.get_subname(0))
-			if target.find_bone(bone) == -1:
-				continue
-			var index := transferred.add_track(Animation.TYPE_ROTATION_3D)
-			transferred.track_set_path(index, NodePath(str(root.get_path_to(target)) + ":" + bone))
-			for key in range(source_clip.track_get_key_count(track)):
-				transferred.track_insert_key(index, source_clip.track_get_key_time(track, key), source_clip.track_get_key_value(track, key))
-		source.free()
-		if transferred.get_track_count() == 0:
-			push_warning("Jump animation has no compatible bones")
-			return false
-		var library := AnimationLibrary.new()
-		library.add_animation("Jump", transferred)
-		ap.add_animation_library("jump_transfer", library)
-	for key in models:
-		if models[key] is Node3D:
-			models[key].visible = key == "Idle"
-	ap.stop()
-	ap.speed_scale = 1.0
-	ap.play(clip_name, -1.0, ap.get_animation(clip_name).length / JUMP_DURATION)
+	if not models.has("Avatar"): return false
+	var actor: Node3D = models["Avatar"]
+	var aps := actor.find_children("*","AnimationPlayer",true,false)
+	if aps.is_empty(): return false
+	var ap: AnimationPlayer = aps[0]
+	if not ap.has_animation("bot_external/BotJump"): return false
+	animate("Jumping")
 	return true
 
 func _notification(what: int):
@@ -774,21 +802,23 @@ func _physics_process(delta):
 		player.position = (BOSS_CENTER if current_map == "bosses" else Vector3.ZERO) + Vector3(0,0.65,0)
 		player.velocity = Vector3.ZERO
 	if direction.length() > 0.01: player.rotation.y = lerp_angle(player.rotation.y,atan2(direction.x,direction.z),1.0-exp(-12.0*delta))
+	# Always advance the legs, even while a combo owns the upper body.
+	var real_velocity := player.get_real_velocity()
+	var planar_speed := Vector2(real_velocity.x,real_velocity.z).length()
+	var moving_now := planar_speed > 0.18
+	var locomotion_state := "Idle"
+	var animation_rate := 1.0
+	if jumping:
+		locomotion_state = "Jumping"
+	elif crouching:
+		locomotion_state = "CrouchIdle" if not moving_now else "CrouchWalk"
+	elif moving_now:
+		locomotion_state = "Running" if running else "Walking"
+		animation_rate = clampf(planar_speed / maxf(speed,0.01),0.55,1.10)
+	if models.has("Avatar"):
+		update_bot_gait(models["Avatar"],locomotion_state,animation_rate,delta)
 	if Time.get_ticks_msec() >= attack_anim_until and Time.get_ticks_msec() >= damage_anim_until:
-		# Usa a velocidade horizontal real (não só a tecla pressionada) para
-		# manter a passada até o corpo terminar de frear.
-		var planar_speed := Vector2(player.velocity.x, player.velocity.z).length()
-		var moving_now := direction.length() > 0.01 or planar_speed > 0.18
-		var locomotion_state := "Idle"
-		var animation_rate := 1.0
-		if jumping:
-			locomotion_state = "Jumping"
-		elif crouching:
-			locomotion_state = "CrouchIdle" if not moving_now else "CrouchWalk"
-		elif moving_now:
-			locomotion_state = "Running" if running else "Walking"
-			animation_rate = clampf(planar_speed / maxf(speed, 0.01), 0.55, 1.10)
-		animate(locomotion_state, animation_rate)
+		animate(locomotion_state,animation_rate)
 	pivot.position = pivot.position.lerp(player.position + Vector3(0,1.5,0),1.0-exp(-12.0*delta))
 	pivot.rotation = Vector3(pitch,yaw,0)
 	camera.position.z = lerpf(camera.position.z,distance,1.0-exp(-12.0*delta))
