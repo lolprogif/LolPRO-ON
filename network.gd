@@ -301,8 +301,7 @@ func update_remote(id,pos: Vector3,angle: float,state: String,display_name: Stri
 		r.node.add_child(model)
 		r.model = model
 		r.model_path = model_path
-		if avatar == "secret_agent":
-			world.setup_agent_external_animations(model)
+		world.setup_agent_external_animations(model)
 	r.avatar = avatar
 	r.state = state
 	if state in ["CrouchIdle","CrouchWalk"]:
@@ -314,6 +313,10 @@ func update_remote(id,pos: Vector3,angle: float,state: String,display_name: Stri
 		var ap: AnimationPlayer = aps[0]
 		var wanted: Array = {"Idle":["idle loop","idle","standing","stand","wait"],"Walking":["walk loop","walking","walk"],"Running":["run loop","running","run"],"Jumping":["jump","jumping","jump loop"]}.get(motion,["idle loop","idle"])
 		var chosen := ""
+		var bot_clip: String = {"Idle":"agent_external/AgentIdle","Walking":"agent_external/AgentWalk","Running":"agent_external/AgentRun"}.get(motion,"")
+		if not bot_clip.is_empty() and ap.has_animation(bot_clip):
+			ap.play(bot_clip,0.10)
+			return
 		for candidate in wanted:
 			for clip in ap.get_animation_list():
 				var clip_name := String(clip).to_lower().replace("_"," ").replace("-"," ").strip_edges()
