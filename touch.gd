@@ -1,6 +1,25 @@
 extends Control
 var world: Node3D
 var fingers := {}
+var attack_finger := -2
+var attack_drag := Vector2.ZERO
+
+func start_attack_control(index: int) -> void:
+	if attack_finger != -2: return
+	attack_finger = index
+	attack_drag = Vector2.ZERO
+	world.begin_touch_attack()
+
+func drag_attack_control(index: int, position_on_screen: Vector2) -> void:
+	if attack_finger != index or not fingers.has(index): return
+	attack_drag = ((position_on_screen-fingers[index][1])/float(radii["attack"])).limit_length()
+	world.aim_touch_attack(attack_drag)
+
+func stop_attack_control(index: int = -2) -> void:
+	if index != -2 and attack_finger != index: return
+	attack_finger = -2
+	attack_drag = Vector2.ZERO
+	if is_instance_valid(world): world.end_touch_attack()
 var zoom_touches := {}
 var pinch_span := 0.0
 var pinch_locked := false
@@ -100,6 +119,7 @@ func center(key: String) -> Vector2:
 	var r := float(radii[key])
 	return (positions[key]*v).clamp(Vector2(r,r),Vector2(maxf(r,v.x-r),maxf(r,v.y-r)))
 func edit_layout():
+	stop_attack_control()
 	zoom_touches.clear()
 	tap_origins.clear()
 	tap_started_ms.clear()
@@ -127,11 +147,13 @@ func cancel_layout():
 		radii[key] = clampf(float(settings.get_value(profile,key+"_radius",radii[key])),24,85)
 	finish_edit()
 func finish_edit():
+	stop_attack_control()
 	editing = false
 	fingers.clear()
 	toolbar.hide()
 func _input(event):
 	if is_instance_valid(world.net) and world.net.cloud_active and world.net.health <= 0:
+		stop_attack_control()
 		fingers.clear()
 		zoom_touches.clear()
 		tap_origins.clear()
@@ -166,7 +188,7 @@ func _input(event):
 				selected = hit
 				size_slider.set_value_no_signal(radii[hit])
 			elif hit == "jump": world.touch_jump = true
-			elif hit == "attack": world.attack()
+			elif hit == "attack": start_attack_control(-1)
 			elif hit == "run": world.touch_run = not world.touch_run
 			elif hit == "crouch": world.toggle_crouch()
 			elif hit == "mic": toggle_mobile_mic()
@@ -175,6 +197,7 @@ func _input(event):
 			var released_key: String = fingers[-1][0]
 			if released_key == "move": world.touch_dir = Vector2.ZERO
 			if released_key == "jump": world.touch_jump = false
+			if released_key == "attack": stop_attack_control(-1)
 			fingers.erase(-1)
 			get_viewport().set_input_as_handled()
 	elif event is InputEventMouseMotion and fingers.has(-1):
@@ -185,6 +208,7 @@ func _input(event):
 			positions[mouse_key] = event.position.clamp(Vector2(radius,radius),Vector2(maxf(radius,viewport_size.x-radius),maxf(radius,viewport_size.y-radius)))/viewport_size
 		elif mouse_key == "move":
 			world.touch_dir = ((event.position-fingers[-1][1])/float(radii[mouse_key])).limit_length()
+		elif mouse_key == "attack": drag_attack_control(-1,event.position)
 		get_viewport().set_input_as_handled()
 	elif event is InputEventScreenTouch:
 		if event.pressed:
@@ -205,9 +229,7 @@ func _input(event):
 				selected = hit
 				size_slider.set_value_no_signal(radii[hit])
 			elif hit == "jump": world.touch_jump = true
-			elif hit == "attack":
-				world.attack()
-				get_viewport().set_input_as_handled()
+			elif hit == "attack": start_attack_control(event.index)
 			elif hit == "run": world.touch_run = not world.touch_run
 			elif hit == "crouch": world.toggle_crouch()
 			elif hit == "mic": toggle_mobile_mic()
@@ -216,6 +238,7 @@ func _input(event):
 			var key: String = fingers[event.index][0]
 			if key == "move": world.touch_dir = Vector2.ZERO
 			if key == "jump": world.touch_jump = false
+			if key == "attack": stop_attack_control(event.index)
 			fingers.erase(event.index)
 			get_viewport().set_input_as_handled()
 	elif event is InputEventScreenDrag:
@@ -226,6 +249,7 @@ func _input(event):
 				var r := float(radii[key])
 				positions[key] = event.position.clamp(Vector2(r,r),Vector2(maxf(r,v.x-r),maxf(r,v.y-r)))/v
 			elif key == "move": world.touch_dir = ((event.position-fingers[event.index][1])/float(radii[key])).limit_length()
+			elif key == "attack": drag_attack_control(event.index,event.position)
 			get_viewport().set_input_as_handled()
 func _unhandled_input(event: InputEvent):
 	# The joystick, action buttons and GUI keep their own touches.
@@ -261,6 +285,7 @@ func handle_pinch(event: InputEvent) -> bool:
 		tap_started_ms[event.index] = Time.get_ticks_msec()
 		if zoom_touches.size() >= 2:
 			pinch_locked = true
+			stop_attack_control()
 			fingers.clear()
 			world.touch_dir = Vector2.ZERO
 			world.touch_jump = false
@@ -306,6 +331,9 @@ func toggle_mobile_mic():
 		push_warning("Controle de voz ainda não foi inicializado")
 
 func _process(_delta):
+	if attack_finger != -2 and not world.touch_attack_active:
+		fingers.erase(attack_finger)
+		stop_attack_control()
 	queue_redraw()
 func _draw():
 	for key in defaults:
@@ -317,6 +345,10 @@ func _draw():
 		draw_arc(p,r*0.84,0,TAU,48,Color("b69a5944"),1.0,true)
 		if key == "move":
 			draw_circle(p+world.touch_dir*r*0.45,r*0.27,Color("b69a5977"))
+		if key == "attack" and world.touch_attack_active:
+			draw_arc(p,r-2.0,0,TAU,64,Color("f7d88a"),3.0,true)
+			if attack_drag.length() >= 0.12:
+				draw_circle(p+attack_drag.normalized()*r*0.78,maxf(2.0,r*0.08),Color("f7d88a"))
 		if key == "mic":
 			var voice = get_tree().get_first_node_in_group("voice_controls")
 			var active: bool = is_instance_valid(voice) and voice.enabled
