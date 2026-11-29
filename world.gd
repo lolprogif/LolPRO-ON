@@ -45,7 +45,7 @@ func update_attack_aim(bot: Node3D, held: bool, delta: float) -> void:
 	else:
 		aim_pitch = move_toward(aim_pitch,0.0,delta*5.0)
 		weight = move_toward(weight,0.0,delta*8.0)
-		if rifle_mode.is_equipped(bot): bot.set_meta("rifle_aim_until",0)
+		if bool(bot.get_meta("bot_aim_held",false)) and rifle_mode.is_equipped(bot): bot.set_meta("rifle_aim_until",0)
 	bot.set_meta("bot_aim_pitch",aim_pitch)
 	bot.set_meta("bot_aim_weight",weight)
 	bot.set_meta("bot_aim_held",held)
