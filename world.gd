@@ -532,7 +532,7 @@ func animate(state):
 		if not anim.is_empty():
 			var ap: AnimationPlayer = anim[0]
 			# The X Bot uses the two uploaded Mixamo locomotion clips, retargeted to its skeleton.
-			var xbot_clip := {"Walking":"agent_external/AgentWalk","Running":"agent_external/AgentRun"}.get(state,"")
+			var xbot_clip: String = str({"Walking":"agent_external/AgentWalk","Running":"agent_external/AgentRun"}.get(state,""))
 			if not String(xbot_clip).is_empty() and ap.has_animation(String(xbot_clip)):
 				ap.stop()
 				ap.play(String(xbot_clip),0.10,1.0)
