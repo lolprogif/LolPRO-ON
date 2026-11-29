@@ -264,9 +264,9 @@ jobs:
               attack_start.index = 21
               attack_start.position = camera_touch.center("attack")
               attack_start.pressed = true
-              camera_touch._input(attack_start)
               var serial_before: int = world.bot_combo_serial
-              var aim_ok: bool = world.touch_attack_active
+              camera_touch._input(attack_start)
+              var aim_ok: bool = world.touch_attack_active and world.bot_combo_serial == serial_before+1
               for vector in [Vector2.UP,Vector2.RIGHT,Vector2.DOWN,Vector2.LEFT]:
                   var attack_drag = InputEventScreenDrag.new()
                   attack_drag.index = 21

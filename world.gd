@@ -36,6 +36,7 @@ func begin_touch_attack() -> void:
 	touch_attack_active = true
 	click_moving = false
 	auto_attack = false
+	attack(true,true) # A quick tap still starts a single combo.
 
 func aim_touch_attack(drag: Vector2) -> void:
 	if not touch_attack_active or drag.length() < 0.12: return
