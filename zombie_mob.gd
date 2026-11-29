@@ -44,9 +44,10 @@ func animate_step(delta: float, player_pos: Vector3) -> void:
 	rotation.y = lerp_angle(rotation.y,target_angle,1.0-exp(-12.0*delta))
 	var remaining := maxf(0.0,float(state_deadline-Time.get_ticks_msec())/1000.0)
 	model.position.y = -1.65*clampf(remaining/1.4,0.0,1.0) if state=="rise" else 0.0
-	visible = state!="dead" or remaining>10.0
+	# Keep the corpse visible until the server respawns it.
+	visible = true
 	if not visible: return
-	# The supplied pack has no named death clip. Fall procedurally instead.
+	# Emergency fallback only if the dedicated death animation fails to import.
 	var fallen := state=="dead" and not ap.has_animation("zombie/Death")
 	model.rotation.x = lerpf(model.rotation.x,PI/2.0 if fallen else 0.0,1.0-exp(-8.0*delta))
 	if fallen:
