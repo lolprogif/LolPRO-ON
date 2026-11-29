@@ -522,7 +522,7 @@ func play_death_animation(actor: Node3D):
 func setup_bot_gait_layer(actor: Node3D, ap: AnimationPlayer, sk: Skeleton3D) -> void:
 	var clips := {}
 	for name in ["BotWalk", "BotRun", "BotJump"]:
-		var path := "bot_external/" + name
+		var path: String = "bot_external/" + str(name)
 		if not ap.has_animation(path): continue
 		var clip := ap.get_animation(path)
 		var tracks: Array = []
