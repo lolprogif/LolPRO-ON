@@ -1,7 +1,7 @@
 {
-  "version": "0.9.1322",
+  "android_url": "https://github.com/lolprogif/LolPRO-ON/releases/download/v0.9.1322/LolPRO-ON.apk",
+  "version": "0.9.1325",
   "status": "published",
   "app": "LolPRO-ON",
-  "windows_url": "https://github.com/lolprogif/LolPRO-ON/releases/download/v0.9.1322/LolPRO-ON-Windows.zip",
-  "android_url": "https://github.com/lolprogif/LolPRO-ON/releases/download/v0.9.1322/LolPRO-ON.apk"
+  "windows_url": "https://github.com/lolprogif/LolPRO-ON/releases/download/v0.9.1325/LolPRO-ON-Windows.zip"
 }
