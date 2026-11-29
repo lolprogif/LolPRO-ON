@@ -442,6 +442,24 @@ jobs:
               ammo_ok = ammo_ok and not ammo_mode.consume_round() and ammo_mode.start_reload()
               ammo_mode.finish_reload()
               ammo_ok = ammo_ok and ammo_mode.ammo==30 and ammo_mode.reserve==89
+              var shop_npc: Node3D = world.get_node_or_null("AmmoShopNPC")
+              var shop_ok: bool = is_instance_valid(shop_npc)
+              if shop_ok:
+                  var saved_pos: Vector3 = world.player.position
+                  var saved_map: String = world.current_map
+                  world.current_map = "valoria"
+                  world.player.position = shop_npc.position+Vector3(1,0,0)
+                  ammo_mode.reserve = 0
+                  shop_ok = world.restock_test_ammo() and ammo_mode.reserve==120
+                  world.player.position = saved_pos
+                  world.current_map = saved_map
+              var prop_players := m4_prop.find_children("*","AnimationPlayer",true,false)
+              var original_clips_ok: bool = not prop_players.is_empty()
+              if original_clips_ok:
+                  var prop_ap := prop_players[0] as AnimationPlayer
+                  original_clips_ok = prop_ap.has_animation("Fire") and prop_ap.has_animation("Reload") and prop_ap.has_animation("Reload_Empty")
+              print("M4 SHOP AND ORIGINAL CLIPS RESULT ",shop_ok," ",original_clips_ok)
+              if not shop_ok or not original_clips_ok: failed = true
               print("M4 AMMO AND RELOAD RESULT ",ammo_ok)
               if not ammo_ok: failed = true
               print("M4 MODEL AND ICON RESULT ",m4_ok)

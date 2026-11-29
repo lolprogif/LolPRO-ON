@@ -95,6 +95,7 @@ var bot_combo_serial: int = 0
 var rifle_mode = preload("res://rifle_mode.gd").new()
 var portal_guard: Node3D
 var boss_return_guard: Node3D
+var ammo_shop_guard: Node3D
 var portal_dialog: ConfirmationDialog
 var current_map: String = "valoria"
 const BOSS_CENTER := Vector3(1000,0,1000)
@@ -749,7 +750,22 @@ func bot_rotate_pose_toward(sk: Skeleton3D, bone: int, from: Vector3, toward: Ve
 
 func apply_bot_rifle_aim(actor: Node3D, ap: AnimationPlayer, sk: Skeleton3D) -> void:
 	var weight: float = float(actor.get_meta("bot_aim_weight",0.0))
-	if weight <= 0.001 or not rifle_mode.is_equipped(actor): return
+	if not rifle_mode.is_equipped(actor): return
+	var reload_end := int(actor.get_meta("m4_reload_until",0))
+	if reload_end>Time.get_ticks_msec():
+		# Move the support arm during the original magazine clip; keep legs on their current gait.
+		var phase := 1.0-float(reload_end-Time.get_ticks_msec())/float(rifle_mode.RELOAD_MS)
+		var blend := sin(clampf(phase,0.0,1.0)*PI)
+		var arm := find_compatible_bone(sk,"leftarm")
+		var hand := find_compatible_bone(sk,"lefthand")
+		var right_hand := find_compatible_bone(sk,"righthand")
+		if arm>=0 and hand>=0 and right_hand>=0:
+			var shoulder := sk.get_bone_global_pose(arm).origin
+			var current_hand := sk.get_bone_global_pose(hand).origin
+			var target := sk.get_bone_global_pose(right_hand).origin+(sk.global_basis.inverse()*Vector3.DOWN)*0.12
+			bot_rotate_pose_toward(sk,arm,current_hand-shoulder,target-shoulder,blend,0.8)
+		return
+	if weight <= 0.001: return
 	# Reuse the two-handed aim clip only on upper-body bones; legs keep their locomotion.
 	var aim_path: String = str(actor.get_meta("rifle_upper_aim_clip",""))
 	if ap.has_animation(aim_path):
@@ -1209,6 +1225,7 @@ func reload_rifle() -> bool:
 	if is_instance_valid(net) and net.cloud_active and net.health<=0: return false
 	if not rifle_mode.start_reload(): return false
 	bot.set_meta("m4_reload_until",rifle_mode.reload_until)
+	rifle_mode.play_prop_animation(bot,"Reload_Empty" if rifle_mode.ammo==0 else "Reload",float(rifle_mode.RELOAD_MS)/1000.0)
 	return true
 
 func fire_rifle(manual: bool, directional: bool) -> void:
@@ -1219,6 +1236,7 @@ func fire_rifle(manual: bool, directional: bool) -> void:
 		return
 	attack_cooldown = 0.24
 	bot.set_meta("m4_shot_until",Time.get_ticks_msec()+120)
+	rifle_mode.play_prop_animation(bot,"Fire",0.15)
 	# Test combat uses local attackable creatures only. Online PvP must remain server-authoritative.
 	var aim := last_attack_direction if directional else player.global_basis.z.normalized()
 	var origin := player.global_position+Vector3.UP*(0.65 if crouching else 1.0)
@@ -1240,6 +1258,52 @@ func fire_rifle(manual: bool, directional: bool) -> void:
 		best = candidate
 		distance = offset.length()
 	if is_instance_valid(best): best.take_damage(15)
+	var end_point := origin+aim*20.0
+	var visual_ray := PhysicsRayQueryParameters3D.create(origin,end_point)
+	visual_ray.exclude = [player.get_rid()]
+	var wall_hit := get_world_3d().direct_space_state.intersect_ray(visual_ray)
+	if not wall_hit.is_empty(): end_point = wall_hit.position
+	if is_instance_valid(best): end_point = best.global_position+Vector3.UP*0.8
+	show_m4_effect(bot,end_point)
+
+func show_m4_effect(bot: Node3D, end_point: Vector3) -> void:
+	var model := bot.get_node_or_null("RiflePreview/M4Model")
+	if model == null: return
+	var marker := model.find_child("M4Effect",true,false) as Node3D
+	if marker == null: return
+	var origin := marker.global_position
+	var flash := MeshInstance3D.new()
+	var glow := SphereMesh.new()
+	glow.radius = 0.09
+	glow.height = 0.18
+	flash.mesh = glow
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.albedo_color = Color("fff2a4")
+	flash.material_override = mat
+	add_child(flash)
+	flash.global_position = origin
+	var light := OmniLight3D.new()
+	light.light_color = Color("ff9a38")
+	light.light_energy = 2.0
+	light.omni_range = 3.0
+	flash.add_child(light)
+	var fade := flash.create_tween()
+	fade.tween_property(flash,"scale",Vector3.ONE*0.03,0.08)
+	fade.tween_callback(flash.queue_free)
+	var length := origin.distance_to(end_point)
+	if length<0.05: return
+	var streak := MeshInstance3D.new()
+	var streak_mesh := BoxMesh.new()
+	streak_mesh.size = Vector3(0.017,0.017,minf(length,1.5))
+	streak.mesh = streak_mesh
+	streak.material_override = mat
+	add_child(streak)
+	streak.global_position = origin
+	streak.look_at(end_point,Vector3.UP if absf((end_point-origin).normalized().dot(Vector3.UP))<0.99 else Vector3.RIGHT)
+	var travel := streak.create_tween()
+	travel.tween_property(streak,"global_position",end_point,0.12)
+	travel.tween_callback(streak.queue_free)
 
 func attack_effect(actor: Node3D):
 	# Não sobrepor os clipes FBX de espada com a pose procedural de soco:
@@ -1537,6 +1601,7 @@ func create_valoria():
 	castle_portal(Vector3(0,3.6,-30.5),Vector3(0,0.2,70))
 	create_portal_guard()
 	create_test_monster()
+	create_ammo_shop()
 	for x in [-8.0,-4.0,4.0,8.0]:
 		temple_lantern(Vector3(x,3.1,-27.5))
 	for x in [-5.0,5.0]:
@@ -1772,6 +1837,49 @@ func create_portal_guard():
 	tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	guard.add_child(tag)
 
+func create_ammo_shop() -> void:
+	var path := "res://assets/portal_guard.fbx"
+	if not ResourceLoader.exists(path): return
+	var scene := load(path) as PackedScene
+	if scene == null: return
+	ammo_shop_guard = scene.instantiate() as Node3D
+	if ammo_shop_guard == null: return
+	ammo_shop_guard.name = "AmmoShopNPC"
+	add_child(ammo_shop_guard)
+	ammo_shop_guard.position = Vector3(-14.0,0.03,-5.0)
+	ammo_shop_guard.rotation.y = PI/2.0
+	ammo_shop_guard.scale = Vector3.ONE*0.9
+	for node in ammo_shop_guard.find_children("*","Skeleton3D",true,false):
+		var sk := node as Skeleton3D
+		for bone in range(sk.get_bone_count()):
+			var name_lower := sk.get_bone_name(bone).to_lower().replace("_","")
+			if not (name_lower.ends_with("leftarm") or name_lower.ends_with("rightarm")): continue
+			var rest := sk.get_bone_global_rest(bone)
+			var direction := rest.basis.y.normalized()
+			for child in sk.get_bone_children(bone):
+				var offset := sk.get_bone_global_rest(child).origin-rest.origin
+				if offset.length()>0.001:
+					direction = offset.normalized()
+					break
+			var target := Vector3(direction.x*0.15,-1,0).normalized()
+			var local_delta := rest.basis.orthonormalized().inverse()*Basis(Quaternion(direction,target))*rest.basis.orthonormalized()
+			sk.set_bone_pose_rotation(bone,sk.get_bone_pose_rotation(bone)*local_delta.get_rotation_quaternion())
+	var tag := Label3D.new()
+	tag.text = "LOJA\nM4 • Munição"
+	tag.position.y = 2.35
+	tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	tag.font_size = 44
+	tag.outline_size = 8
+	ammo_shop_guard.add_child(tag)
+
+func near_ammo_shop() -> bool:
+	return current_map=="valoria" and is_instance_valid(ammo_shop_guard) and player.global_position.distance_to(ammo_shop_guard.global_position)<=6.0 and not (is_instance_valid(net) and net.cloud_active and net.health<=0)
+
+func restock_test_ammo() -> bool:
+	if not near_ammo_shop(): return false
+	rifle_mode.reserve = maxi(rifle_mode.reserve,120)
+	return true
+
 func create_test_monster() -> void:
 	var path := "res://assets/portal_guard.fbx"
 	if not ResourceLoader.exists(path):
@@ -1881,7 +1989,7 @@ func try_guard_click(screen_pos: Vector2) -> bool:
 	var chosen: Node3D = null
 	var destination := ""
 	var best_distance := 30.0 if OS.get_name() == "Android" else 105.0
-	for entry in [{"node":portal_guard,"destination":"bosses"},{"node":boss_return_guard,"destination":"valoria"}]:
+	for entry in [{"node":portal_guard,"destination":"bosses"},{"node":boss_return_guard,"destination":"valoria"},{"node":ammo_shop_guard,"destination":"shop"}]:
 		var guard: Node3D = entry.node
 		if not is_instance_valid(guard):
 			continue
@@ -1896,6 +2004,13 @@ func try_guard_click(screen_pos: Vector2) -> bool:
 			chosen = guard
 			destination = str(entry.destination)
 	if not is_instance_valid(chosen):
+		return false
+	if destination=="shop":
+		if not near_ammo_shop(): return false
+		for child in get_children():
+			if child is CanvasLayer and child.has_method("open_ammo_shop"):
+				child.open_ammo_shop()
+				return true
 		return false
 	if is_instance_valid(portal_dialog):
 		portal_dialog.queue_free()

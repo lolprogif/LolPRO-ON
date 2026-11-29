@@ -391,7 +391,13 @@ func _ready():
 			potions -= 1
 			coins += 5
 			refresh())
-	label(shop,"Loja premium e NPC físico: pendentes")
+	label(shop,"M4 e munição de teste • fale com o NPC Loja")
+	var rifle_shop_button := button(shop,"Equipar M4",func():
+		if world.near_ammo_shop() and not world.rifle_mode.is_equipped(world.models.get("Avatar")): item_action("weapon"))
+	rifle_shop_button.icon = m4_icon
+	rifle_shop_button.add_theme_constant_override("icon_max_width",44)
+	button(shop,"Repor reserva de munição (grátis)",func():
+		if world.restock_test_ammo(): world.reload_rifle())
 	var opt_window := window("Opções",Vector2(300,360))
 	label(opt_window,"Qualidade gráfica")
 	var graphics := OptionButton.new()
@@ -910,6 +916,12 @@ func pages(parent: Node, count: int, columns: int, slots: int):
 		v.name = str(i+1)
 		tabs.add_child(v)
 		grid_slots(v,columns,slots)
+func open_ammo_shop() -> void:
+	if not world.near_ammo_shop(): return
+	if windows.has("Loja"):
+		windows["Loja"].show()
+		windows["Loja"].move_to_front()
+
 func toggle(n: String):
 	if windows.has(n):
 		var focused := get_viewport().gui_get_focus_owner()
@@ -968,7 +980,7 @@ func _process(_delta):
 	if is_instance_valid(m4_ammo_label):
 		m4_ammo_label.visible = world.rifle_mode.is_equipped(world.models.get("Avatar"))
 		if m4_ammo_label.visible:
-			var status := "Recarregando..." if world.rifle_mode.reloading() else (" • R: recarregar" if not OS.has_feature("mobile") else "")
+			var status := " • Recarregando..." if world.rifle_mode.reloading() else (" • Sem munição: NPC Loja" if world.rifle_mode.ammo==0 and world.rifle_mode.reserve==0 else (" • R: recarregar" if not OS.has_feature("mobile") else ""))
 			m4_ammo_label.text = "M4  %d / %d%s" % [world.rifle_mode.ammo,world.rifle_mode.reserve,status]
 	update_monster_target()
 	if update_download_active:

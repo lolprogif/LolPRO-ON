@@ -21,7 +21,14 @@ func start_reload() -> bool:
 
 func cancel_reload(bot: Node3D) -> void:
 	reload_until = 0
-	if is_instance_valid(bot): bot.set_meta("m4_reload_until",0)
+	if is_instance_valid(bot):
+		bot.set_meta("m4_reload_until",0)
+		var prop := bot.get_node_or_null("RiflePreview/M4Model")
+		if prop != null:
+			for node in prop.find_children("*","AnimationPlayer",true,false):
+				var ap := node as AnimationPlayer
+				if ap.has_animation("RESET"): ap.play("RESET")
+				else: ap.stop()
 
 func finish_reload() -> void:
 	if not reloading(): return
@@ -81,6 +88,20 @@ func equip(world: Node3D, bot: Node3D, enabled: bool) -> void:
 		ap.advance(0.0)
 		sk.force_update_all_bone_transforms()
 		if enabled and is_instance_valid(visual): update_visual(bot,sk,visual)
+
+func play_prop_animation(bot: Node3D, clip_name: String, duration: float) -> bool:
+	if not is_instance_valid(bot): return false
+	var prop := bot.get_node_or_null("RiflePreview/M4Model")
+	if prop == null: return false
+	for node in prop.find_children("*","AnimationPlayer",true,false):
+		var ap := node as AnimationPlayer
+		for clip in ap.get_animation_list():
+			if String(clip).to_lower().get_file() != clip_name.to_lower(): continue
+			var anim := ap.get_animation(clip)
+			ap.play(clip,0.0,anim.length/maxf(duration,0.05))
+			ap.seek(0.0,true)
+			return true
+	return false
 
 func request_aim(bot: Node3D) -> void:
 	if is_equipped(bot): bot.set_meta("rifle_aim_until",Time.get_ticks_msec()+700)
@@ -175,7 +196,8 @@ func update_visual(bot: Node3D, sk: Skeleton3D, visual: Node3D) -> void:
 	var source_forward := Vector3(-0.002,0.060,0.295).normalized()
 	var source_side := Vector3.UP.cross(source_forward).normalized()
 	var source_up := source_forward.cross(source_side).normalized()
-	var fit := clampf(palm_distance/0.301,0.78,1.04)
+	# Keep one stable visual scale rather than stretching the weapon on every gait frame.
+	var fit := 0.9
 	var basis := (Basis(side,up,forward)*Basis(source_side,source_up,source_forward).inverse()).scaled(Vector3.ONE*fit)
 	var now := Time.get_ticks_msec()
 	var recoil := clampf(float(int(bot.get_meta("m4_shot_until",0))-now)/120.0,0.0,1.0)
@@ -183,9 +205,11 @@ func update_visual(bot: Node3D, sk: Skeleton3D, visual: Node3D) -> void:
 	var phase := clampf(1.0-float(end-now)/float(RELOAD_MS),0.0,1.0) if end > now else 0.0
 	var reload_blend := sin(phase*PI)
 	basis = Basis(side,-0.18*reload_blend)*basis
-	visual.global_transform = Transform3D(basis,grip-forward*0.022*recoil)
+	visual.global_transform = Transform3D(basis,grip+side*0.014+up*0.012-forward*0.012*recoil)
 	var model := visual.get_node_or_null("M4Model")
 	if model == null: return
+	# If the original weapon-part animation exists, it owns the magazine and bolt transforms.
+	if not model.find_children("*","AnimationPlayer",true,false).is_empty(): return
 	var mags := model.find_children("*Mag1*","MeshInstance3D",true,false)
 	if not mags.is_empty():
 		var mag := mags[0] as Node3D
