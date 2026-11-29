@@ -256,6 +256,50 @@ jobs:
               var left_drag = cancelled_tap and no_move
               print("CAMERA GESTURE RESULT left_drag=",left_drag," cancelled_tap=",cancelled_tap," no_move=",no_move)
               if not left_drag: failed = true
+              # Test real HUD touch handlers, independent movement and 360-degree aim.
+              world.attack_cooldown = 0.0
+              world.attack_anim_until = 0
+              world.yaw = 0.0
+              var attack_start = InputEventScreenTouch.new()
+              attack_start.index = 21
+              attack_start.position = camera_touch.center("attack")
+              attack_start.pressed = true
+              camera_touch._input(attack_start)
+              var serial_before: int = world.bot_combo_serial
+              var aim_ok: bool = world.touch_attack_active
+              for vector in [Vector2.UP,Vector2.RIGHT,Vector2.DOWN,Vector2.LEFT]:
+                  var attack_drag = InputEventScreenDrag.new()
+                  attack_drag.index = 21
+                  attack_drag.position = attack_start.position + vector*60.0
+                  camera_touch._input(attack_drag)
+                  await physics_frame
+                  await physics_frame
+                  var expected = Vector3(vector.x,0,vector.y)
+                  if world.player.global_basis.z.normalized().dot(expected) < 0.99:
+                      aim_ok = false
+              var move_start = InputEventScreenTouch.new()
+              move_start.index = 22
+              move_start.position = camera_touch.center("move")
+              move_start.pressed = true
+              camera_touch._input(move_start)
+              var move_drag = InputEventScreenDrag.new()
+              move_drag.index = 22
+              move_drag.position = move_start.position + Vector2(45,0)
+              camera_touch._input(move_drag)
+              await physics_frame
+              await physics_frame
+              var independent: bool = world.touch_attack_active and world.touch_dir.x > 0.5 and world.player.global_basis.z.x < -0.99
+              move_start.pressed = false
+              camera_touch._input(move_start)
+              await create_timer(combo.length+0.2).timeout
+              var repeats: bool = world.bot_combo_serial >= serial_before+2
+              attack_start.pressed = false
+              camera_touch._input(attack_start)
+              var released_serial: int = world.bot_combo_serial
+              await create_timer(combo.length+0.2).timeout
+              var released: bool = not world.touch_attack_active and world.bot_combo_serial == released_serial
+              print("DIRECTIONAL ATTACK RESULT aim=",aim_ok," independent=",independent," repeats=",repeats," released=",released)
+              if not aim_ok or not independent or not repeats or not released: failed = true
               camera_touch.queue_free()
               quit(1 if failed else 0)
           EOF

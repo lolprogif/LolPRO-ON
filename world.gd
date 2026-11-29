@@ -26,6 +26,23 @@ var yaw := 0.0
 var net: Node
 var touch_sensitivity := 50.0
 var touch_dir := Vector2.ZERO
+var touch_attack_active := false
+var touch_attack_heading := Vector3.FORWARD
+
+func begin_touch_attack() -> void:
+	if is_instance_valid(net) and net.cloud_active and net.health <= 0: return
+	if get_viewport().gui_get_focus_owner() is LineEdit: return
+	touch_attack_heading = player.global_basis.z.normalized()
+	touch_attack_active = true
+	click_moving = false
+	auto_attack = false
+
+func aim_touch_attack(drag: Vector2) -> void:
+	if not touch_attack_active or drag.length() < 0.12: return
+	touch_attack_heading = Vector3(drag.x,0,drag.y).normalized().rotated(Vector3.UP,yaw)
+
+func end_touch_attack() -> void:
+	touch_attack_active = false
 # A click is committed only on release, after excluding a camera drag.
 const CAMERA_DRAG_THRESHOLD := 8.0
 var camera_mouse_pending := false
@@ -714,6 +731,7 @@ func _notification(what: int):
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 		camera_mouse_pending = false
 		camera_mouse_dragging = false
+		end_touch_attack()
 
 func rotate_camera_drag(relative: Vector2, sensitivity: float = 1.0) -> void:
 	yaw -= relative.x * 0.003 * sensitivity
@@ -822,6 +840,7 @@ func _physics_process(delta):
 				combat_target = null
 	if is_instance_valid(net) and net.cloud_active and net.health <= 0:
 		player.velocity = Vector3.ZERO
+		end_touch_attack()
 		return
 	var focused: LineEdit = get_viewport().gui_get_focus_owner() as LineEdit
 	var typing: bool = false
@@ -831,6 +850,7 @@ func _physics_process(delta):
 			focused.release_focus()
 	var direction := Vector3(float(Input.is_physical_key_pressed(KEY_D))-float(Input.is_physical_key_pressed(KEY_A)),0,float(Input.is_physical_key_pressed(KEY_S))-float(Input.is_physical_key_pressed(KEY_W)))
 	if typing:
+		end_touch_attack()
 		direction = Vector3.ZERO
 		click_moving = false
 		auto_attack = false
@@ -873,7 +893,10 @@ func _physics_process(delta):
 			click_moving = false
 		else:
 			direction = offset.normalized()
-	if not typing and not OS.has_feature("mobile") and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
+	if touch_attack_active:
+		click_moving = false
+		auto_attack = false
+	elif not typing and not OS.has_feature("mobile") and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
 		attack()
 	var running: bool = not touch_run and not crouching # Corrida padrão; botão redondo alterna para caminhada.
 	var bot: Node3D = models.get("Avatar")
@@ -901,7 +924,10 @@ func _physics_process(delta):
 	if player.position.y < -10:
 		player.position = (BOSS_CENTER if current_map == "bosses" else Vector3.ZERO) + Vector3(0,0.65,0)
 		player.velocity = Vector3.ZERO
-	if armed and not auto_attack and not click_moving:
+	if touch_attack_active:
+		player.rotation.y = atan2(touch_attack_heading.x,touch_attack_heading.z)
+		attack(true,true)
+	elif armed and not auto_attack and not click_moving:
 		player.rotation.y = lerp_angle(player.rotation.y,yaw+PI,1.0-exp(-12.0*delta))
 	elif direction.length() > 0.01:
 		player.rotation.y = lerp_angle(player.rotation.y,atan2(direction.x,direction.z),1.0-exp(-12.0*delta))
@@ -957,7 +983,7 @@ func ap_speed_scale(ap: AnimationPlayer, rate: float) -> void:
 	if is_instance_valid(ap):
 		ap.speed_scale = clampf(rate, 0.55, 1.10)
 
-func acquire_nearby_target(max_distance: float = 7.0) -> Node3D:
+func acquire_nearby_target(max_distance: float = 7.0, forward_only: bool = false) -> Node3D:
 	var candidates: Array = get_tree().get_nodes_in_group("attackable")
 	if free_combat and is_instance_valid(net):
 		for entry in net.remotes.values():
@@ -971,6 +997,9 @@ func acquire_nearby_target(max_distance: float = 7.0) -> Node3D:
 		var offset: Vector3 = candidate.global_position - player.global_position
 		offset.y = 0.0
 		var distance_to_target := offset.length()
+		if forward_only:
+			if not target_is_alive(candidate): continue
+			if distance_to_target > 0.01 and player.global_basis.z.normalized().dot(offset.normalized()) < 0.5: continue
 		if distance_to_target < best_distance:
 			best_distance = distance_to_target
 			best = candidate
@@ -991,14 +1020,14 @@ func target_is_alive(target: Node3D) -> bool:
 				return int(entry.get("hp",100)) > 0
 	return target.is_in_group("attackable")
 
-func attack(manual: bool = true):
+func attack(manual: bool = true, directional: bool = false):
 	if is_instance_valid(net) and net.cloud_active and net.health <= 0: return
 	if attack_cooldown > 0.0 or get_viewport().gui_get_focus_owner() is LineEdit: return
 	if rifle_mode.is_equipped(models.get("Avatar")):
 		# No firing clip was supplied; the attack button previews the armed aim pose.
 		rifle_mode.request_aim(models["Avatar"])
 		return
-	var target: Node3D = combat_target if not manual else acquire_nearby_target(2.15)
+	var target: Node3D = combat_target if not manual else acquire_nearby_target(2.15,directional)
 	if not target_is_alive(target):
 		target = null
 	if not manual and target == null:
@@ -1026,13 +1055,14 @@ func attack(manual: bool = true):
 		get_tree().create_timer(float(hit_time), false).timeout.connect(func():
 			if serial != bot_combo_serial or current_map != hit_map or not is_instance_valid(player): return
 			if is_instance_valid(net) and net.cloud_active and (net.health <= 0 or net.generation != hit_generation): return
-			if not is_instance_valid(target) or not target_is_alive(target): return
-			if target.global_position.distance_to(player.global_position) > 2.15: return
-			if target.has_method("take_damage"):
-				target.take_damage(30)
+			var impact_target: Node3D = acquire_nearby_target(2.15,true) if directional else target
+			if not is_instance_valid(impact_target) or not target_is_alive(impact_target): return
+			if impact_target.global_position.distance_to(player.global_position) > 2.15: return
+			if impact_target.has_method("take_damage"):
+				impact_target.take_damage(30)
 			elif free_combat and is_instance_valid(net) and net.cloud_active:
 				for id in net.remotes:
-					if net.remotes[id].get("node") == target:
+					if net.remotes[id].get("node") == impact_target:
 						net.request_attack(str(id))
 						break
 		)
@@ -1672,6 +1702,7 @@ func travel_to_map(destination: String) -> void:
 	attack_anim_until = 0
 	attack_cooldown = 0.0
 	current_map = next_map
+	end_touch_attack()
 	player.velocity = Vector3.ZERO
 	click_moving = false
 	auto_attack = false
