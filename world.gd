@@ -287,7 +287,7 @@ func setup_agent_external_animations(actor_override: Node3D = null):
 	if target_root == null: target_root = actor
 	var library := AnimationLibrary.new()
 	var imported := 0
-	var sources := {"AgentWalk":"res://assets/animations/agent/walk.fbx", "AgentJab":"res://assets/animations/agent/jab.glb", "AgentCross":"res://assets/animations/agent/cross.glb", "AgentHit":"res://assets/animations/agent/hit-chest.glb", "AgentDeath":"res://assets/animations/agent/death.glb"}
+	var sources := {"AgentIdle":"res://assets/animations/agent/Idle.fbx", "AgentWalk":"res://assets/animations/agent/Walking.fbx", "AgentRun":"res://assets/animations/agent/Running.fbx"}
 	for clip_name in sources:
 		var source_scene = load(sources[clip_name])
 		if not source_scene is PackedScene: continue
@@ -310,7 +310,7 @@ func setup_agent_external_animations(actor_override: Node3D = null):
 			continue
 		var transferred := Animation.new()
 		transferred.length = source_clip.length
-		transferred.loop_mode = Animation.LOOP_LINEAR if clip_name in ["AgentWalk","AgentRun"] else Animation.LOOP_NONE
+		transferred.loop_mode = Animation.LOOP_LINEAR if clip_name in ["AgentIdle","AgentWalk","AgentRun"] else Animation.LOOP_NONE
 		for track in range(source_clip.get_track_count()):
 			var track_type := source_clip.track_get_type(track)
 			if track_type not in [Animation.TYPE_ROTATION_3D, Animation.TYPE_POSITION_3D, Animation.TYPE_SCALE_3D]: continue
@@ -532,7 +532,7 @@ func animate(state):
 		if not anim.is_empty():
 			var ap: AnimationPlayer = anim[0]
 			# The X Bot uses the two uploaded Mixamo locomotion clips, retargeted to its skeleton.
-			var xbot_clip: String = str({"Walking":"agent_external/AgentWalk","Running":"agent_external/AgentRun"}.get(state,""))
+			var xbot_clip: String = str({"Idle":"agent_external/AgentIdle","Walking":"agent_external/AgentWalk","Running":"agent_external/AgentRun"}.get(state,""))
 			if not String(xbot_clip).is_empty() and ap.has_animation(String(xbot_clip)):
 				ap.stop()
 				ap.play(String(xbot_clip),0.10,1.0)
