@@ -520,7 +520,7 @@ func ensure_damage_animations(actor: Node3D) -> AnimationPlayer:
 	return ap
 
 func play_death_animation(actor: Node3D):
-	var bot := rifle_mode.find_bot(actor)
+	var bot: Node3D = rifle_mode.find_bot(actor)
 	if is_instance_valid(bot) and rifle_mode.is_equipped(bot):
 		rifle_mode.play(self,bot,"Death",1.0)
 
@@ -650,7 +650,7 @@ func align_bot_attack_forward(actor: Node3D, ap: AnimationPlayer, sk: Skeleton3D
 
 func play_actor_base_animation(actor: Node3D, state: String, playback_rate: float = 1.0):
 	if not is_instance_valid(actor): return
-	var bot := rifle_mode.find_bot(actor)
+	var bot: Node3D = rifle_mode.find_bot(actor)
 	if is_instance_valid(bot): actor = bot
 	if rifle_mode.is_equipped(actor) and rifle_mode.play(self,actor,state,playback_rate): return
 	if state == "CrouchIdle": state = "Idle"
@@ -1081,7 +1081,7 @@ func show_gear(actor: Node3D, data: Dictionary):
 	var flags: Dictionary = data.get("gear",{}).duplicate()
 	flags["weapon"] = int(data.get("weapon",0))
 	flags["armor"] = int(data.get("armor",0))
-	var bot := rifle_mode.find_bot(actor)
+	var bot: Node3D = rifle_mode.find_bot(actor)
 	if is_instance_valid(bot):
 		var equipped: bool = bool(flags["weapon"])
 		if rifle_mode.is_equipped(bot) != equipped:
