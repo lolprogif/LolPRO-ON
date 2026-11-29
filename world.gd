@@ -676,8 +676,8 @@ func play_actor_base_animation(actor: Node3D, state: String, playback_rate: floa
 	var bot: Node3D = rifle_mode.find_bot(actor)
 	if is_instance_valid(bot): actor = bot
 	if rifle_mode.is_equipped(actor) and rifle_mode.play(self,actor,state,playback_rate): return
-	# Unarmed idle crouch is its own clip; walk crouch remains unchanged until its FBX arrives.
-	if state == "CrouchWalk": state = "Walking"
+	if state in ["CrouchIdle", "CrouchWalk"] and play_real_crouch(actor, state): return
+	if state == "CrouchWalk": state = "CrouchIdle"
 	var aps := actor.find_children("*", "AnimationPlayer", true, false)
 	if aps.is_empty(): return
 	var ap: AnimationPlayer = aps[0]
@@ -1867,6 +1867,7 @@ func play_real_crouch(actor: Node3D, state: String) -> bool:
 	var desired := library_name + "/" + state
 	if not ap.has_animation(desired): return false
 	ap.get_animation(desired).loop_mode = Animation.LOOP_LINEAR
-	ap.stop()
-	ap.play(desired,0.12,1.0)
+	if ap.current_animation != desired or not ap.is_playing():
+		ap.play(desired,0.12,1.0)
+	ap.speed_scale = 1.0
 	return true
