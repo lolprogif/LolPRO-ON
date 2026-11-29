@@ -198,7 +198,7 @@ func _ready():
 	# Habilidades shortcut pointing to a window that does not exist.
 	var skills_panel := window("Habilidades",Vector2(310,300),true)
 	label(skills_panel,"Poderes do personagem • custo de mana e recarga")
-	var skill_catalog: Array = preload("res://class_skills.gd").skills_for("Secret Agent" if world.using_agent else "Guerreiro")
+	var skill_catalog: Array = preload("res://class_skills.gd").skills_for("Guerreiro")
 	var skill_icons := ["✦","☄","❄","◆","⚡","✧"]
 	for i in range(mini(6,skill_catalog.size())):
 		var skill_name := str(skill_catalog[i][0])

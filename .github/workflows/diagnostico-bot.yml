@@ -70,6 +70,16 @@ jobs:
                   if absf(a.dot(b))<0.99999:
                       changed+=1
               print("WORLD TEST END animation=",ap.current_animation," playing=",ap.is_playing()," position=",ap.current_animation_position," changed_bones=",changed," active=",ap.active)
+              var left_arm=sk.find_bone("mixamorig_LeftArm")
+              var left_fore=sk.find_bone("mixamorig_LeftForeArm")
+              var right_arm=sk.find_bone("mixamorig_RightArm")
+              var right_fore=sk.find_bone("mixamorig_RightForeArm")
+              if left_arm>=0 and left_fore>=0:
+                  var ld=(sk.get_bone_global_pose(left_fore).origin-sk.get_bone_global_pose(left_arm).origin).normalized()
+                  print("WORLD LEFT ARM DIRECTION=",ld)
+              if right_arm>=0 and right_fore>=0:
+                  var rd=(sk.get_bone_global_pose(right_fore).origin-sk.get_bone_global_pose(right_arm).origin).normalized()
+                  print("WORLD RIGHT ARM DIRECTION=",rd)
               if ap.current_animation!="bot_external/BotIdle" or not ap.is_playing() or ap.current_animation_position<0.1 or changed<10:
                   print("WORLD TEST FAIL: real World did not advance X Bot Idle")
                   quit(1)
