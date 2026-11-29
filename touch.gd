@@ -318,8 +318,7 @@ func handle_pinch(event: InputEvent) -> bool:
 				if pinch_span > 8.0 and span > 8.0:
 					world.distance = clampf(world.distance * pinch_span / span,2.0,12.0)
 				pinch_span = span
-			world.yaw -= event.relative.x * 0.0015 * world.touch_sensitivity / 50.0
-			world.pitch = clampf(world.pitch-event.relative.y*0.0015*world.touch_sensitivity/50.0,-1.2,0.15)
+			world.rotate_camera_drag(event.relative,0.5*world.touch_sensitivity/50.0)
 		elif not tap_origins.has(event.index):
 			world.rotate_camera_drag(drag_delta,world.touch_sensitivity/50.0)
 		return true

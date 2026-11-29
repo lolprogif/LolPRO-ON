@@ -81,6 +81,19 @@ func play(world: Node3D, bot: Node3D, state: String, rate: float) -> bool:
 	var sk: Skeleton3D = sks[0]
 	var name := clip_name(bot,state)
 	var path := "rifle/"+name
+	if not ensure_clip(world,ap,sk,name): return false
+	if bool(bot.get_meta("bot_aim_held",false)):
+		var upper_name := "idle crouching aiming" if state in ["CrouchIdle","CrouchWalk"] else "idle aiming"
+		if ensure_clip(world,ap,sk,upper_name): bot.set_meta("rifle_upper_aim_clip","rifle/"+upper_name)
+	ap.speed_scale = clampf(rate,0.55,1.10) if state in ["Running","Walking","CrouchWalk"] else 1.0
+	if ap.assigned_animation != path:
+		ap.play(path,0.12)
+	elif not ap.is_playing() and ap.get_animation(path).loop_mode != Animation.LOOP_NONE:
+		ap.play(path,0.12)
+	return true
+
+func ensure_clip(world: Node3D, ap: AnimationPlayer, sk: Skeleton3D, name: String) -> bool:
+	var path := "rifle/"+name
 	if not ap.has_animation_library("rifle"): ap.add_animation_library("rifle",AnimationLibrary.new())
 	var lib := ap.get_animation_library("rifle")
 	if not lib.has_animation(name):
@@ -98,11 +111,6 @@ func play(world: Node3D, bot: Node3D, state: String, rate: float) -> bool:
 			clip_cache[name] = anim
 		else:
 			lib.add_animation(name,anim)
-	ap.speed_scale = clampf(rate,0.55,1.10) if state in ["Running","Walking","CrouchWalk"] else 1.0
-	if ap.assigned_animation != path:
-		ap.play(path,0.12)
-	elif not ap.is_playing() and ap.get_animation(path).loop_mode != Animation.LOOP_NONE:
-		ap.play(path,0.12)
 	return true
 
 func update_visual(bot: Node3D, sk: Skeleton3D, visual: Node3D) -> void:
