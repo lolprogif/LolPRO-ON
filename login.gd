@@ -842,8 +842,12 @@ func play_preview(state: String) -> bool:
 	preview_actor = scene.instantiate() as Node3D
 	if preview_actor == null:
 		return false
+	preview_actor.hide()
 	preview_stage.add_child(preview_actor)
-	return setup_preview_animations(preview_actor, state)
+	if not setup_preview_animations(preview_actor, state):
+		return false
+	preview_actor.show()
+	return true
 
 func normalize_bone_label(value: String) -> String:
 	var label := value.to_lower().strip_edges()
@@ -1030,8 +1034,10 @@ func setup_preview_animations(actor: Node3D, state: String) -> bool:
 		print("Animações X Bot carregadas: ", imported, "/3; ", library.get_animation_list())
 		var clip := "bot_external/BotWalk" if state == "Walking" else "bot_external/BotIdle"
 		if target_ap.has_animation(clip):
-			target_ap.play(clip)
+			target_ap.play(clip, 0.0)
+			target_ap.seek(0.0, true)
 			target_ap.advance(0.0)
+			target_skeleton.force_update_all_bone_transforms()
 			return true
 	return false
 
