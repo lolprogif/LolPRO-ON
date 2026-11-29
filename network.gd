@@ -383,8 +383,11 @@ func cloud_done(result: int, code: int, _headers: PackedStringArray, body: Packe
 		show_skill_event("self",world.player,own,skill_class)
 		var hud = world.get_children().filter(func(n): return n is CanvasLayer)[0]
 		hud.hp = health
-		hud.potions = int(own.get("potions",5))
-		world.show_gear(world.player,own)
+		hud.potions = int(own.get("potions",0)) if int(own.get("inventory_version",0))==2 else 0
+		if int(own.get("inventory_version",0))==2:
+			world.show_gear(world.player,own)
+		else:
+			world.show_gear(world.player,{"weapon":0,"armor":0,"gear":{}})
 		hud.apply_progress(own)
 		if str(own.get("item_seq","")) == item_seq: item_seq = ""; item_action = ""
 		hud.refresh()

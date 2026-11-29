@@ -53,7 +53,7 @@ var gear_buttons := {}
 var upgrade_buttons := {}
 var inventory_items := {}
 var gear_names := {"helmet":"Capacete","boots":"Botas","gloves":"Luvas","necklace":"Colar","ring":"Anel","bracelet":"Pulseira","shield":"Escudo"}
-var potions := 5
+var potions := 0
 var hp := 80
 var hp_bar: ProgressBar
 var mana_bar: ProgressBar
@@ -61,6 +61,31 @@ var xp_bar: ProgressBar
 var wallet_label: Label
 var money: Label
 var stock: Button
+var owned_items: Dictionary = {}
+var equipped_items: Dictionary = {}
+var inventory_ready := false
+var bag_buttons: Array[Button] = []
+var bag_page := 0
+var bag_count: Label
+var page_label: Label
+var inventory_notice: Label
+var preview_view: SubViewport
+var preview_stage: Node3D
+var preview_copy: Node3D
+var preview_source: Node3D
+var preview_signature := ""
+var preview_gear: Node3D
+var preview_drag := false
+var pet_icon_view: SubViewport
+var pet_token: Button
+var pet_active := false
+var ammo_granted := 0
+var ammo_settings := ConfigFile.new()
+var ammo_save_signature := ""
+const INVENTORY_STATE := "user://inventory_v2.cfg"
+const EQUIP_TYPES := ["helmet","armor","gloves","boots","weapon","shield","necklace","ring","bracelet"]
+const SLOT_NAMES := {"helmet":"Capacete","armor":"Armadura","gloves":"Luvas","boots":"Botas","weapon":"Arma","shield":"Escudo","necklace":"Colar","ring":"Anel","bracelet":"Pulseira"}
+
 var chat: RichTextLabel
 var chat_bubble: Label3D
 var chat_bubble_timer: Timer
@@ -330,30 +355,9 @@ func _ready():
 	chat_button.tooltip_text = "Chat"
 	chat_button.custom_minimum_size = Vector2(32,32)
 
-	var inv := window("Inventário",Vector2(300,440),true)
-	label(inv,"Equipamentos iniciais")
-	weapon_button = button(inv,"Equipar M4",func(): item_action("weapon"))
-	weapon_button.icon = m4_icon
-	weapon_button.add_theme_constant_override("icon_max_width",48)
-	shortcut_sources[weapon_button] = "weapon"
-	label(inv,"Arraste itens para os atalhos livres.")
-	armor_button = button(inv,"Equipar armadura",func(): item_action("armor"))
-	shortcut_sources[armor_button] = "armor"
-	var equipment := GridContainer.new()
-	equipment.columns = 2
-	inv.add_child(equipment)
-	for key in gear_names:
-		var kind: String = key
-		gear_buttons[kind] = button(equipment,gear_names[kind],func(): item_action(kind))
-		shortcut_sources[gear_buttons[kind]] = kind
-	money = label(inv,"Moedas: 100")
-	stock = button(inv,"Poção x5",use_potion)
-	shortcut_sources[stock] = "potion"
-	build_item_inventory(inv)
-	button(inv,"Trajes / Aura / Pet",func(): toggle("Trajes"))
-	build_appearance_preview()
-	button(inv,"Dragão inicial • Pet",func(): toggle("Pet"))
+	build_new_inventory()
 	build_pet_panel()
+	load_inventory_local()
 	pages(window("Especial",Vector2(310,410)),8,5,40)
 	var c := window("Personagem",Vector2(300,350))
 	stats_label = label(c,"Nível 1 • EXP 0 / 100")
@@ -392,12 +396,11 @@ func _ready():
 			coins += 5
 			refresh())
 	label(shop,"M4 e munição de teste • fale com o NPC Loja")
-	var rifle_shop_button := button(shop,"Equipar M4",func():
-		if world.near_ammo_shop() and not world.rifle_mode.is_equipped(world.models.get("Avatar")): item_action("weapon"))
+	var rifle_shop_button := button(shop,"Comprar M4 • 50 moedas",func(): buy_inventory_item("weapon"))
 	rifle_shop_button.icon = m4_icon
 	rifle_shop_button.add_theme_constant_override("icon_max_width",44)
-	button(shop,"Repor reserva de munição (grátis)",func():
-		if world.restock_test_ammo(): world.reload_rifle())
+	button(shop,"Comprar 30 munições • 5 moedas",func(): buy_inventory_item("ammo"))
+	label(shop,"Itens comprados vão para a mochila.")
 	var opt_window := window("Opções",Vector2(300,360))
 	label(opt_window,"Qualidade gráfica")
 	var graphics := OptionButton.new()
@@ -574,6 +577,7 @@ func shortcut_name(id: String) -> String:
 		var index := int(id.trim_prefix("skill:"))
 		if index >= 0 and index < shortcut_catalog.size(): return str(shortcut_catalog[index][0])
 	if id == "weapon": return "M4"
+	if id == "pet": return "Medalha do Dragão"
 	if id == "armor": return "Armadura"
 	if id == "potion": return "Poção"
 	return str(gear_names.get(id,""))
@@ -595,6 +599,7 @@ func refresh_shortcuts() -> void:
 	for i in range(quick_buttons.size()):
 		var slot := quick_buttons[i]
 		var id: String = shortcut_ids[i]
+		if not id.is_empty() and not id.begins_with("skill:") and not owns_item(id): id = ""
 		var symbol := shortcut_symbol(id)
 		if id.begins_with("skill:") and is_instance_valid(world.net) and world.net.cloud_active:
 			var index := int(id.trim_prefix("skill:"))
@@ -626,7 +631,8 @@ func clear_shortcut(index: int) -> void:
 func activate_shortcut(id: String) -> void:
 	if not valid_shortcut(id): return
 	if id.begins_with("skill:"): activate_hud_skill(int(id.trim_prefix("skill:")))
-	elif id=="potion": use_potion()
+	elif id=="potion":
+		if potions>0: use_potion()
 	else: item_action(id)
 
 func shortcut_hit(control: Control, point: Vector2) -> bool:
@@ -941,19 +947,84 @@ func apply_progress(data: Dictionary):
 	level = int(data.get("level",1))
 	xp = int(data.get("xp",0))
 	coins = int(data.get("coins",100))
-	weapon = int(data.get("weapon",0))
-	armor = int(data.get("armor",0))
-	var gear: Dictionary = data.get("gear",{})
-	for key in gear_buttons:
-		gear_buttons[key].text = gear_names[key]+(" ✓" if int(gear.get(key,0)) else " +")
-func item_action(cmd: String):
-	if is_instance_valid(world.net) and world.net.cloud_active: world.net.request_item(cmd)
+	inventory_ready = int(data.get("inventory_version",0))==2
+	owned_items = data.get("owned",{}).duplicate() if inventory_ready else {}
+	weapon = int(data.get("weapon",0)) if inventory_ready else 0
+	armor = int(data.get("armor",0)) if inventory_ready else 0
+	equipped_items = data.get("gear",{}).duplicate() if inventory_ready else {}
+	equipped_items["weapon"] = weapon
+	equipped_items["armor"] = armor
+	if inventory_ready:
+		var total := int(data.get("ammo_total",0))
+		if total>ammo_granted:
+			world.rifle_mode.reserve += total-ammo_granted
+			ammo_granted = total
+			save_inventory_local()
 	else:
-		if cmd == "weapon":
-			weapon = 1-weapon
-			world.show_gear(world.player,{"weapon":weapon,"armor":armor})
-		if cmd == "armor": armor = 1-armor
-		refresh()
+		world.rifle_mode.ammo = 0
+		world.rifle_mode.reserve = 0
+	refresh_inventory_grid()
+func owns_item(kind: String) -> bool:
+	if kind=="potion": return potions>0
+	return int(owned_items.get(kind,0))>0
+
+func item_action(cmd: String):
+	if not cmd in EQUIP_TYPES or not owns_item(cmd): return
+	if is_instance_valid(world.net) and world.net.cloud_active:
+		if inventory_ready: world.net.request_item(cmd)
+		return
+	equipped_items[cmd] = 1-int(equipped_items.get(cmd,0))
+	weapon = int(equipped_items.get("weapon",0))
+	armor = int(equipped_items.get("armor",0))
+	world.show_gear(world.player,{"weapon":weapon,"armor":armor,"gear":equipped_items})
+	save_inventory_local()
+	refresh()
+
+func buy_inventory_item(kind: String) -> void:
+	if not world.near_ammo_shop(): return
+	if kind=="weapon" and owns_item("weapon"): return
+	var price := 50 if kind=="weapon" else 5
+	if coins<price: return
+	if is_instance_valid(world.net) and world.net.cloud_active:
+		if inventory_ready: world.net.request_item("buy_m4" if kind=="weapon" else "buy_ammo")
+		return
+	coins -= price
+	if kind=="weapon": owned_items["weapon"]=1
+	else: world.rifle_mode.reserve += 30
+	save_inventory_local()
+	refresh()
+
+func load_inventory_local() -> void:
+	ammo_settings.load(INVENTORY_STATE)
+	ammo_granted = int(ammo_settings.get_value(shortcut_profile,"granted",0))
+	world.rifle_mode.ammo = clampi(int(ammo_settings.get_value(shortcut_profile,"ammo",0)),0,30)
+	world.rifle_mode.reserve = maxi(0,int(ammo_settings.get_value(shortcut_profile,"reserve",0)))
+	if str(get_tree().get_meta("hud_profile","offline"))=="offline":
+		owned_items = ammo_settings.get_value(shortcut_profile,"owned",{})
+		equipped_items = ammo_settings.get_value(shortcut_profile,"equipped",{})
+		coins = int(ammo_settings.get_value(shortcut_profile,"coins",100))
+		potions = int(ammo_settings.get_value(shortcut_profile,"potions",0))
+		weapon = int(equipped_items.get("weapon",0))
+		armor = int(equipped_items.get("armor",0))
+		world.show_gear(world.player,{"weapon":weapon,"armor":armor,"gear":equipped_items})
+		if bool(ammo_settings.get_value(shortcut_profile,"pet_active",false)):
+			update_pet({"summoned":true})
+	refresh_inventory_grid()
+
+func save_inventory_local() -> void:
+	var signature := JSON.stringify([ammo_granted,world.rifle_mode.ammo,world.rifle_mode.reserve,owned_items,equipped_items,coins,potions,pet_active])
+	if signature==ammo_save_signature: return
+	ammo_save_signature = signature
+	ammo_settings.set_value(shortcut_profile,"granted",ammo_granted)
+	ammo_settings.set_value(shortcut_profile,"ammo",world.rifle_mode.ammo)
+	ammo_settings.set_value(shortcut_profile,"reserve",world.rifle_mode.reserve)
+	ammo_settings.set_value(shortcut_profile,"owned",owned_items)
+	ammo_settings.set_value(shortcut_profile,"equipped",equipped_items)
+	ammo_settings.set_value(shortcut_profile,"coins",coins)
+	ammo_settings.set_value(shortcut_profile,"potions",potions)
+	ammo_settings.set_value(shortcut_profile,"pet_active",pet_active)
+	ammo_settings.save(INVENTORY_STATE)
+
 func refresh():
 	if is_instance_valid(level_label):
 		level_label.text = "◆ AVENTUREIRO | Nv. %d" % level
@@ -962,10 +1033,7 @@ func refresh():
 	xp_bar.max_value = target_xp
 	xp_bar.value = target_xp if level >= 99 else xp
 	wallet_label.text = "%d moedas • %d poções" % [coins,potions]
-	weapon_button.text = "Desequipar M4" if weapon else "Equipar M4"
-	armor_button.text = "Desequipar armadura" if armor else "Equipar armadura"
-	money.text = "Moedas: %d" % coins
-	stock.text = "Poção x%d" % potions
+	refresh_inventory_grid()
 	hp_bar.value = hp
 	refresh_shortcuts()
 func use_potion():
@@ -977,6 +1045,10 @@ func use_potion():
 		hp = mini(100,hp+20)
 		refresh()
 func _process(_delta):
+	if is_instance_valid(preview_view) and windows["Inventário"].visible:
+		update_inventory_preview()
+		refresh_inventory_grid()
+	if is_instance_valid(world.net): save_inventory_local()
 	if is_instance_valid(m4_ammo_label):
 		m4_ammo_label.visible = world.rifle_mode.is_equipped(world.models.get("Avatar"))
 		if m4_ammo_label.visible:
@@ -1024,31 +1096,233 @@ func _unhandled_key_input(event):
 				toggle("Opções")
 			get_viewport().set_input_as_handled()
 
-func build_item_inventory(parent: Node):
-	inventory_items = gear_names.duplicate()
-	inventory_items["weapon"] = "M4"
-	inventory_items["armor"] = "Armadura"
-	var tabs := TabContainer.new()
-	tabs.custom_minimum_size.y = 180
-	parent.add_child(tabs)
-	for category in ["Armas","Proteção","Acessórios"]:
-		var scroll := ScrollContainer.new()
-		scroll.name = category
-		tabs.add_child(scroll)
-		var list := VBoxContainer.new()
-		scroll.add_child(list)
-		for key in inventory_items:
-			if category == "Armas" and key != "weapon": continue
-			if category == "Proteção" and not key in ["armor","helmet","boots","gloves","shield"]: continue
-			if category == "Acessórios" and not key in ["ring","necklace","bracelet"]: continue
-			var kind: String = key
-			var item := button(list,inventory_items[kind],func(): item_action(kind))
-			if kind=="weapon":
-				item.icon = m4_icon
-				item.add_theme_constant_override("icon_max_width",52)
-			shortcut_sources[item] = kind
-			upgrade_buttons[kind] = button(list,"Melhorar "+inventory_items[kind],func(): item_action("upgrade:"+kind))
-	shortcut_equip_target = button(parent,"Arraste um item aqui para equipar / desequipar",func(): pass)
+func make_inventory_slot(parent: Node, dims: Vector2) -> Button:
+	var slot := button(parent,"",func(): pass)
+	slot.custom_minimum_size = dims
+	slot.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	slot.expand_icon = true
+	slot.add_theme_constant_override("icon_max_width",32)
+	for mode in ["normal","hover","pressed","disabled","focus"]:
+		var frame := style(Color("100d0a"),Color("bd9251") if mode=="hover" else Color("75572e"))
+		slot.add_theme_stylebox_override(mode,frame)
+	return slot
+
+func build_new_inventory() -> void:
+	var inv := window("Inventário",Vector2(374,490),true)
+	var panel: PanelContainer = windows["Inventário"]
+	panel.add_theme_stylebox_override("panel",style(Color("120e0a"),Color("c9a461")))
+	var heading := label(inv,"◆  INVENTÁRIO  ◆")
+	heading.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	heading.add_theme_color_override("font_color",Color("e6c486"))
+	heading.add_theme_font_size_override("font_size",20)
+	var equipment := HBoxContainer.new()
+	inv.add_child(equipment)
+	var left := VBoxContainer.new()
+	equipment.add_child(left)
+	for kind in ["helmet","armor","gloves","boots"]:
+		add_equipment_slot(left,kind)
+	var preview_box := SubViewportContainer.new()
+	preview_box.custom_minimum_size = Vector2(140,212)
+	preview_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	preview_box.stretch = true
+	equipment.add_child(preview_box)
+	preview_view = SubViewport.new()
+	preview_view.size = Vector2i(140,212)
+	preview_view.own_world_3d = true
+	preview_view.transparent_bg = true
+	preview_view.render_target_update_mode = SubViewport.UPDATE_WHEN_VISIBLE
+	preview_box.add_child(preview_view)
+	preview_stage = Node3D.new()
+	preview_view.add_child(preview_stage)
+	var camera := Camera3D.new()
+	preview_view.add_child(camera)
+	camera.position = Vector3(0,0.96,4.0)
+	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
+	camera.size = 2.25
+	camera.current = true
+	var light := DirectionalLight3D.new()
+	preview_view.add_child(light)
+	light.rotation_degrees = Vector3(-25,25,0)
+	light.light_energy = 1.4
+	var fill := OmniLight3D.new()
+	preview_view.add_child(fill)
+	fill.position = Vector3(-1,1.5,2)
+	fill.omni_range = 6
+	fill.light_energy = 1.2
+	preview_box.gui_input.connect(func(event):
+		if event is InputEventMouseButton and event.button_index==MOUSE_BUTTON_LEFT: preview_drag = event.pressed
+		elif event is InputEventMouseMotion and preview_drag: preview_stage.rotate_y(event.relative.x*0.015)
+		elif event is InputEventScreenDrag: preview_stage.rotate_y(event.relative.x*0.015))
+	var right := VBoxContainer.new()
+	equipment.add_child(right)
+	for kind in ["weapon","shield","necklace","ring"]:
+		add_equipment_slot(right,kind)
+	var belt := HBoxContainer.new()
+	inv.add_child(belt)
+	add_equipment_slot(belt,"bracelet")
+	var bag_header := HBoxContainer.new()
+	inv.add_child(bag_header)
+	var bag_title := label(bag_header,"MOCHILA")
+	bag_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	bag_title.add_theme_color_override("font_color",Color("e6c486"))
+	bag_count = label(bag_header,"1 / 128")
+	var grid := GridContainer.new()
+	grid.columns = 8
+	grid.add_theme_constant_override("h_separation",3)
+	grid.add_theme_constant_override("v_separation",3)
+	inv.add_child(grid)
+	for i in range(32):
+		var cell := make_inventory_slot(grid,Vector2(38,34))
+		bag_buttons.append(cell)
+		cell.pressed.connect(func(): click_bag_slot(cell))
+	pet_token = bag_buttons[0]
+	build_pet_coin_icon()
+	var foot := HBoxContainer.new()
+	inv.add_child(foot)
+	money = label(foot,"55 moedas")
+	money.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	button(foot,"‹",func(): bag_page=posmod(bag_page-1,4); refresh_inventory_grid())
+	page_label = label(foot,"1 / 4")
+	button(foot,"›",func(): bag_page=posmod(bag_page+1,4); refresh_inventory_grid())
+	inventory_notice = label(inv,"Itens comprados na loja ficam aqui.")
+	inventory_notice.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+
+func add_equipment_slot(parent: Node, kind: String) -> void:
+	var cell := make_inventory_slot(parent,Vector2(82,42))
+	gear_buttons[kind] = cell
+	cell.pressed.connect(func():
+		if int(equipped_items.get(kind,0))>0: item_action(kind))
+	cell.tooltip_text = str(SLOT_NAMES.get(kind,kind))
+
+func build_pet_coin_icon() -> void:
+	if not ResourceLoader.exists("res://bone-dragon.glb"): return
+	pet_icon_view = SubViewport.new()
+	pet_icon_view.size = Vector2i(96,96)
+	pet_icon_view.own_world_3d = true
+	pet_icon_view.transparent_bg = true
+	pet_icon_view.render_target_update_mode = SubViewport.UPDATE_ONCE
+	add_child(pet_icon_view)
+	var pet_scene := load("res://bone-dragon.glb") as PackedScene
+	if pet_scene==null: return
+	var dragon := pet_scene.instantiate() as Node3D
+	if dragon==null: return
+	pet_icon_view.add_child(dragon)
+	var bounds := AABB()
+	var first := true
+	for part in dragon.find_children("*","MeshInstance3D",true,false):
+		var mesh := part as MeshInstance3D
+		if mesh.mesh==null: continue
+		var a: AABB = mesh.global_transform*mesh.get_aabb()
+		bounds = a if first else bounds.merge(a)
+		first = false
+	var center := bounds.get_center()
+	var cam := Camera3D.new()
+	pet_icon_view.add_child(cam)
+	cam.position = center + Vector3(0,0.25,1)*maxf(1.0,bounds.size.length()*1.5)
+	cam.look_at(center,Vector3.UP)
+	cam.projection = Camera3D.PROJECTION_ORTHOGONAL
+	cam.size = maxf(0.2,maxf(bounds.size.x,bounds.size.y)*1.15)
+	cam.current = true
+	var light := DirectionalLight3D.new()
+	pet_icon_view.add_child(light)
+	light.rotation_degrees = Vector3(-35,20,0)
+	light.light_energy = 1.5
+
+func click_bag_slot(cell: Button) -> void:
+	var kind := str(cell.get_meta("item_kind",""))
+	if kind=="pet":
+		if is_instance_valid(world.net) and world.net.cloud_active: world.net.request_item("pet_toggle")
+		else: update_pet({"summoned":not pet_active}); save_inventory_local()
+	elif kind=="ammo":
+		world.reload_rifle()
+	elif kind=="potion":
+		use_potion()
+	elif kind in EQUIP_TYPES:
+		item_action(kind)
+
+func refresh_inventory_grid() -> void:
+	if bag_buttons.is_empty(): return
+	for key in gear_buttons:
+		var cell: Button = gear_buttons[key]
+		var equipped := int(equipped_items.get(key,0))>0 and owns_item(key)
+		cell.text = str(SLOT_NAMES.get(key,key)) if not equipped else ("M4" if key=="weapon" else str(SLOT_NAMES.get(key,key)))
+		cell.icon = m4_icon if key=="weapon" and equipped else null
+		cell.disabled = not equipped
+		cell.tooltip_text = str(SLOT_NAMES.get(key,key))+(" • clique para desequipar" if equipped else " • vazio")
+	var bag: Array[String] = ["pet"]
+	for key in EQUIP_TYPES:
+		if owns_item(key) and int(equipped_items.get(key,0))==0: bag.append(key)
+	if world.rifle_mode.reserve>0: bag.append("ammo")
+	if potions>0: bag.append("potion")
+	for i in range(bag_buttons.size()):
+		var cell := bag_buttons[i]
+		var index := bag_page*32+i
+		var kind := bag[index] if index<bag.size() else ""
+		shortcut_sources.erase(cell)
+		cell.set_meta("item_kind",kind)
+		cell.icon = null
+		cell.text = ""
+		cell.disabled = kind.is_empty()
+		cell.tooltip_text = ""
+		cell.modulate = Color.WHITE
+		if kind=="pet":
+			cell.icon = pet_icon_view.get_texture() if is_instance_valid(pet_icon_view) else null
+			cell.text = "◆" if cell.icon==null else ""
+			cell.modulate = Color("e9c57d") if pet_active else Color.WHITE
+			cell.tooltip_text = "Medalha do Dragão • permanente • clique para invocar/recolher. Não vende, não negocia, não descarta."
+		elif kind=="weapon":
+			cell.icon = m4_icon
+			cell.tooltip_text = "M4 • clique para equipar ou arraste para um atalho"
+			shortcut_sources[cell] = kind
+		elif kind=="ammo":
+			cell.text = "▥ "+str(world.rifle_mode.reserve)
+			cell.tooltip_text = "Munição • clique para recarregar"
+		elif kind=="potion":
+			cell.text = "HP "+str(potions)
+			shortcut_sources[cell] = kind
+		elif not kind.is_empty():
+			cell.text = str(SLOT_NAMES.get(kind,kind))
+			shortcut_sources[cell] = kind
+	bag_count.text = "%d / 128" % bag.size()
+	page_label.text = "%d / 4" % (bag_page+1)
+	money.text = "%d moedas" % coins
+	inventory_notice.text = "Aguardando servidor atualizado." if is_instance_valid(world.net) and world.net.cloud_active and not inventory_ready else "◆ Dragão permanente • itens da loja na mochila"
+
+func update_inventory_preview() -> void:
+	var actor := world.models.get("Avatar") as Node3D
+	if not is_instance_valid(actor): return
+	var signature := str(actor.get_instance_id())+str(world.player.get_meta("gear_signature",""))+str(world.rifle_mode.is_equipped(actor))
+	if not is_instance_valid(preview_copy) or signature!=preview_signature:
+		if is_instance_valid(preview_copy): preview_copy.free()
+		if is_instance_valid(preview_gear): preview_gear.free()
+		preview_copy = actor.duplicate(0) as Node3D
+		preview_source = actor
+		preview_stage.add_child(preview_copy)
+		preview_copy.transform = actor.transform
+		preview_copy.show()
+		for node in preview_copy.find_children("*","AnimationPlayer",true,false):
+			(node as AnimationPlayer).stop(true)
+		var gear := world.player.get_node_or_null("VisibleGear") as Node3D
+		if is_instance_valid(gear):
+			preview_gear = gear.duplicate(0) as Node3D
+			preview_stage.add_child(preview_gear)
+		preview_signature = signature
+	var source_skeletons := actor.find_children("*","Skeleton3D",true,false)
+	for original in source_skeletons:
+		var src := original as Skeleton3D
+		var dst := preview_copy.get_node_or_null(actor.get_path_to(src)) as Skeleton3D
+		if dst==null: continue
+		for bone in range(src.get_bone_count()):
+			dst.set_bone_pose_position(bone,src.get_bone_pose_position(bone))
+			dst.set_bone_pose_rotation(bone,src.get_bone_pose_rotation(bone))
+			dst.set_bone_pose_scale(bone,src.get_bone_pose_scale(bone))
+		dst.force_update_all_bone_transforms()
+	var source_rifle := actor.get_node_or_null("RiflePreview") as Node3D
+	var clone_rifle := preview_copy.get_node_or_null("RiflePreview") as Node3D
+	if is_instance_valid(source_rifle) and is_instance_valid(clone_rifle):
+		clone_rifle.transform = source_rifle.transform
+		clone_rifle.visible = source_rifle.visible
+
 
 func build_appearance_preview():
 	var v := window("Trajes",Vector2(300,330))
@@ -1110,6 +1384,7 @@ func update_pet(data: Dictionary):
 	if not is_instance_valid(pet_status) or data.is_empty(): return
 	var lv := int(data.get("level",1))
 	var active := bool(data.get("summoned",false))
+	pet_active = active
 	var goal: Array = data.get("goal",[20,20])
 	pet_status.text = "Nível %d / 99 • EXP %d\nMissão: explore X %d, Z %d" % [lv,int(data.get("xp",0)),int(goal[0]),int(goal[1])]
 	if lv >= 99: pet_status.text = "Nível 99 • evolução máxima"
