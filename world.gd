@@ -27,6 +27,29 @@ var net: Node
 var touch_sensitivity := 50.0
 var touch_dir := Vector2.ZERO
 var touch_attack_active := false
+var mouse_attack_active := false
+const AIM_PITCH_LIMIT := 1.2
+var last_attack_direction := Vector3.FORWARD
+
+func camera_aim_direction() -> Vector3:
+	return (Basis.from_euler(Vector3(pitch,yaw,0))*Vector3.FORWARD).normalized()
+
+func update_attack_aim(bot: Node3D, held: bool, delta: float) -> void:
+	if not is_instance_valid(bot): return
+	var weight: float = float(bot.get_meta("bot_aim_weight",0.0))
+	var aim_pitch: float = float(bot.get_meta("bot_aim_pitch",0.0))
+	if held:
+		last_attack_direction = camera_aim_direction()
+		aim_pitch = pitch
+		weight = 1.0
+	else:
+		aim_pitch = move_toward(aim_pitch,0.0,delta*5.0)
+		weight = move_toward(weight,0.0,delta*8.0)
+		if rifle_mode.is_equipped(bot): bot.set_meta("rifle_aim_until",0)
+	bot.set_meta("bot_aim_pitch",aim_pitch)
+	bot.set_meta("bot_aim_weight",weight)
+	bot.set_meta("bot_aim_held",held)
+
 
 func begin_touch_attack() -> void:
 	if is_instance_valid(net) and net.cloud_active and net.health <= 0: return
@@ -34,6 +57,7 @@ func begin_touch_attack() -> void:
 	# Aim down the camera's forward direction (+Z is the avatar's front).
 	player.rotation.y = yaw+PI
 	touch_attack_active = true
+	update_attack_aim(models.get("Avatar"),true,0.0)
 	click_moving = false
 	auto_attack = false
 	attack(true,true) # A quick tap still starts a single combo.
@@ -41,6 +65,7 @@ func begin_touch_attack() -> void:
 func aim_touch_attack(relative: Vector2) -> void:
 	if not touch_attack_active: return
 	rotate_camera_drag(relative,touch_sensitivity/50.0)
+	update_attack_aim(models.get("Avatar"),true,0.0)
 
 func end_touch_attack() -> void:
 	touch_attack_active = false
@@ -646,6 +671,9 @@ func bot_rotate_pose_yaw(sk: Skeleton3D, bone: int, from: Vector3, toward: Vecto
 	sk.set_bone_global_pose(bone,pose)
 
 func align_bot_attack_forward(actor: Node3D, ap: AnimationPlayer, sk: Skeleton3D) -> void:
+	if String(ap.current_animation).begins_with("rifle/"):
+		apply_bot_rifle_aim(actor,ap,sk)
+		return
 	if ap.current_animation != "bot_external/BotJabCross": return
 	var forward := bot_attack_forward(actor,sk)
 	var up := (sk.global_basis.inverse()*Vector3.UP).normalized()
@@ -665,7 +693,15 @@ func align_bot_attack_forward(actor: Node3D, ap: AnimationPlayer, sk: Skeleton3D
 		var head_local_forward := sk.get_bone_global_rest(head).basis.inverse()*forward
 		var head_forward := sk.get_bone_global_pose(head).basis*head_local_forward
 		bot_rotate_pose_yaw(sk,head,head_forward,forward,up,0.90)
-	# Correct each fist's horizontal direction around its actual impact, without
+	var aim_weight: float = float(actor.get_meta("bot_aim_weight",0.0))
+	var aim_pitch: float = float(actor.get_meta("bot_aim_pitch",0.0))
+	var desired := (forward*cos(aim_pitch)+up*sin(aim_pitch)).normalized()
+	if aim_weight > 0.001:
+		var tilt_axis := forward.cross(up).normalized()
+		var spine_pose := sk.get_bone_global_pose(spine)
+		spine_pose.basis = Basis(tilt_axis,aim_pitch*0.60*aim_weight)*spine_pose.basis
+		sk.set_bone_global_pose(spine,spine_pose)
+	# Correct each fist's direction around its actual impact, without
 	# changing the original elbow flex, attack cadence, legs, or vertical jump.
 	var time := ap.current_animation_position
 	for hit in [[left,"lefthand",0.40],[right,"righthand",0.67]]:
@@ -676,6 +712,44 @@ func align_bot_attack_forward(actor: Node3D, ap: AnimationPlayer, sk: Skeleton3D
 		if weight <= 0.001: continue
 		var punch := sk.get_bone_global_pose(hand).origin-sk.get_bone_global_pose(arm).origin
 		bot_rotate_pose_yaw(sk,arm,punch,forward,up,weight)
+		if aim_weight > 0.001:
+			punch = sk.get_bone_global_pose(hand).origin-sk.get_bone_global_pose(arm).origin
+			bot_rotate_pose_toward(sk,arm,punch,desired,weight*aim_weight,PI)
+
+func bot_rotate_pose_toward(sk: Skeleton3D, bone: int, from: Vector3, toward: Vector3, weight: float, limit: float) -> void:
+	if bone < 0 or weight <= 0.001 or from.length_squared()<0.000001 or toward.length_squared()<0.000001: return
+	var correction := Quaternion(from.normalized(),toward.normalized())
+	var blend := minf(1.0,limit/maxf(correction.get_angle(),0.001))*clampf(weight,0.0,1.0)
+	var pose := sk.get_bone_global_pose(bone)
+	pose.basis = Basis(Quaternion.IDENTITY.slerp(correction,blend))*pose.basis
+	sk.set_bone_global_pose(bone,pose)
+
+func apply_bot_rifle_aim(actor: Node3D, ap: AnimationPlayer, sk: Skeleton3D) -> void:
+	var weight: float = float(actor.get_meta("bot_aim_weight",0.0))
+	if weight <= 0.001 or not rifle_mode.is_equipped(actor): return
+	# Reuse the two-handed aim clip only on upper-body bones; legs keep their locomotion.
+	var aim_path: String = str(actor.get_meta("rifle_upper_aim_clip",""))
+	if ap.has_animation(aim_path):
+		var clip := ap.get_animation(aim_path)
+		var sample := minf(0.25,clip.length)
+		for track in range(clip.get_track_count()):
+			if clip.track_get_type(track) != Animation.TYPE_ROTATION_3D or clip.track_get_key_count(track)==0: continue
+			var bone_name := String(clip.track_get_path(track).get_concatenated_subnames())
+			var label := normalize_bone_label(bone_name)
+			if not (label.begins_with("spine") or label in ["neck","head"] or label.contains("shoulder") or label.contains("arm") or label.contains("hand")): continue
+			var bone := find_compatible_bone(sk,bone_name)
+			if bone >= 0:
+				sk.set_bone_pose_rotation(bone,sk.get_bone_pose_rotation(bone).slerp(clip.rotation_track_interpolate(track,sample),weight))
+	var spine := find_compatible_bone(sk,"spine")
+	var right := find_compatible_bone(sk,"righthand")
+	var left := find_compatible_bone(sk,"lefthand")
+	if spine<0 or right<0 or left<0: return
+	var forward := bot_attack_forward(actor,sk)
+	var up := (sk.global_basis.inverse()*Vector3.UP).normalized()
+	var angle: float = float(actor.get_meta("bot_aim_pitch",0.0))
+	var desired := (forward*cos(angle)+up*sin(angle)).normalized()
+	var grip_direction := sk.get_bone_global_pose(left).origin-sk.get_bone_global_pose(right).origin
+	bot_rotate_pose_toward(sk,spine,grip_direction,desired,weight,1.55)
 
 func play_actor_base_animation(actor: Node3D, state: String, playback_rate: float = 1.0):
 	if not is_instance_valid(actor): return
@@ -740,10 +814,11 @@ func _notification(what: int):
 		camera_mouse_pending = false
 		camera_mouse_dragging = false
 		end_touch_attack()
+		mouse_attack_active = false
 
 func rotate_camera_drag(relative: Vector2, sensitivity: float = 1.0) -> void:
 	yaw -= relative.x * 0.003 * sensitivity
-	pitch = clampf(pitch - relative.y * 0.003 * sensitivity,-1.2,0.15)
+	pitch = clampf(pitch - relative.y * 0.003 * sensitivity,-AIM_PITCH_LIMIT,AIM_PITCH_LIMIT)
 
 func _input(event):
 	if not camera_mouse_pending: return
@@ -789,7 +864,13 @@ func _unhandled_input(event):
 		return
 	if not OS.has_feature("mobile") and event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
 		if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
-			if not try_guard_click(event.position): attack()
+			if not try_guard_click(event.position) and not get_viewport().gui_get_focus_owner() is LineEdit:
+				mouse_attack_active = true
+				player.rotation.y = yaw+PI
+				update_attack_aim(models.get("Avatar"),true,0.0)
+				click_moving = false
+				auto_attack = false
+				attack(true,true)
 		elif Input.mouse_mode == Input.MOUSE_MODE_VISIBLE:
 			camera_mouse_origin = event.position
 			camera_mouse_pending = true
@@ -849,6 +930,8 @@ func _physics_process(delta):
 	if is_instance_valid(net) and net.cloud_active and net.health <= 0:
 		player.velocity = Vector3.ZERO
 		end_touch_attack()
+		mouse_attack_active = false
+		update_attack_aim(models.get("Avatar"),false,delta)
 		return
 	var focused: LineEdit = get_viewport().gui_get_focus_owner() as LineEdit
 	var typing: bool = false
@@ -859,12 +942,19 @@ func _physics_process(delta):
 	var direction := Vector3(float(Input.is_physical_key_pressed(KEY_D))-float(Input.is_physical_key_pressed(KEY_A)),0,float(Input.is_physical_key_pressed(KEY_S))-float(Input.is_physical_key_pressed(KEY_W)))
 	if typing:
 		end_touch_attack()
+		mouse_attack_active = false
 		direction = Vector3.ZERO
 		click_moving = false
 		auto_attack = false
 	else:
 		direction += Vector3(touch_dir.x,0,touch_dir.y)
 	direction = direction.normalized().rotated(Vector3.UP,yaw)
+	if mouse_attack_active and (OS.has_feature("mobile") or Input.mouse_mode != Input.MOUSE_MODE_CAPTURED or not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)):
+		mouse_attack_active = false
+	var manual_aim: bool = touch_attack_active or mouse_attack_active
+	if manual_aim:
+		click_moving = false
+		auto_attack = false
 	if direction.length()>0.01:
 		click_moving = false
 		auto_attack = false
@@ -901,11 +991,6 @@ func _physics_process(delta):
 			click_moving = false
 		else:
 			direction = offset.normalized()
-	if touch_attack_active:
-		click_moving = false
-		auto_attack = false
-	elif not typing and not OS.has_feature("mobile") and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
-		attack()
 	var running: bool = not touch_run and not crouching # Corrida padrão; botão redondo alterna para caminhada.
 	var bot: Node3D = models.get("Avatar")
 	var armed: bool = rifle_mode.is_equipped(bot)
@@ -932,11 +1017,11 @@ func _physics_process(delta):
 	if player.position.y < -10:
 		player.position = (BOSS_CENTER if current_map == "bosses" else Vector3.ZERO) + Vector3(0,0.65,0)
 		player.velocity = Vector3.ZERO
-	if touch_attack_active:
+	update_attack_aim(bot,manual_aim,delta)
+	# Only deliberate attack or movement owns facing, not weapon equip.
+	if manual_aim:
 		player.rotation.y = yaw+PI
 		attack(true,true)
-	elif armed and not auto_attack and not click_moving:
-		player.rotation.y = lerp_angle(player.rotation.y,yaw+PI,1.0-exp(-12.0*delta))
 	elif direction.length() > 0.01:
 		player.rotation.y = lerp_angle(player.rotation.y,atan2(direction.x,direction.z),1.0-exp(-12.0*delta))
 	# Always advance the legs, even while a combo owns the upper body.
@@ -960,7 +1045,11 @@ func _physics_process(delta):
 		animate(locomotion_state,animation_rate)
 	pivot.position = pivot.position.lerp(player.position + Vector3(0,1.5,0),1.0-exp(-12.0*delta))
 	pivot.rotation = Vector3(pitch,yaw,0)
-	camera.position.z = lerpf(camera.position.z,distance,1.0-exp(-12.0*delta))
+	# Looking upward puts the orbit camera lower. Shorten the orbit before it passes under the player.
+	var orbit_distance := distance
+	if pitch > 0.0:
+		orbit_distance = minf(distance,maxf(0.8,(pivot.position.y-player.position.y-0.25)/maxf(sin(pitch),0.001)))
+	camera.position.z = minf(orbit_distance,lerpf(camera.position.z,orbit_distance,1.0-exp(-12.0*delta)))
 
 
 # Physics owns jump height; remove animated vertical root motion during jumps.
@@ -991,7 +1080,7 @@ func ap_speed_scale(ap: AnimationPlayer, rate: float) -> void:
 	if is_instance_valid(ap):
 		ap.speed_scale = clampf(rate, 0.55, 1.10)
 
-func acquire_nearby_target(max_distance: float = 7.0, forward_only: bool = false) -> Node3D:
+func acquire_nearby_target(max_distance: float = 7.0, forward_only: bool = false, aim_direction: Vector3 = Vector3.ZERO) -> Node3D:
 	var candidates: Array = get_tree().get_nodes_in_group("attackable")
 	if free_combat and is_instance_valid(net):
 		for entry in net.remotes.values():
@@ -1007,7 +1096,11 @@ func acquire_nearby_target(max_distance: float = 7.0, forward_only: bool = false
 		var distance_to_target := offset.length()
 		if forward_only:
 			if not target_is_alive(candidate): continue
-			if distance_to_target > 0.01 and player.global_basis.z.normalized().dot(offset.normalized()) < 0.5: continue
+			if aim_direction.length_squared()>0.01:
+				var aim_origin := player.global_position+Vector3.UP*(0.65 if crouching else 1.0)
+				var aim_offset: Vector3 = candidate.global_position+Vector3.UP*0.65-aim_origin
+				if aim_offset.length_squared()>0.01 and aim_direction.dot(aim_offset.normalized())<0.5: continue
+			elif distance_to_target > 0.01 and player.global_basis.z.normalized().dot(offset.normalized()) < 0.5: continue
 		if distance_to_target < best_distance:
 			best_distance = distance_to_target
 			best = candidate
@@ -1063,7 +1156,7 @@ func attack(manual: bool = true, directional: bool = false):
 		get_tree().create_timer(float(hit_time), false).timeout.connect(func():
 			if serial != bot_combo_serial or current_map != hit_map or not is_instance_valid(player): return
 			if is_instance_valid(net) and net.cloud_active and (net.health <= 0 or net.generation != hit_generation): return
-			var impact_target: Node3D = acquire_nearby_target(2.15,true) if directional else target
+			var impact_target: Node3D = acquire_nearby_target(2.15,true,last_attack_direction) if directional else target
 			if not is_instance_valid(impact_target) or not target_is_alive(impact_target): return
 			if impact_target.global_position.distance_to(player.global_position) > 2.15: return
 			if impact_target.has_method("take_damage"):
@@ -1711,6 +1804,7 @@ func travel_to_map(destination: String) -> void:
 	attack_cooldown = 0.0
 	current_map = next_map
 	end_touch_attack()
+	mouse_attack_active = false
 	player.velocity = Vector3.ZERO
 	click_moving = false
 	auto_attack = false

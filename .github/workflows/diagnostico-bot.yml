@@ -285,7 +285,7 @@ jobs:
               camera_touch._input(attack_start)
               var aim_ok: bool = world.touch_attack_active and world.bot_combo_serial == serial_before+1
               var swipe_position: Vector2 = attack_start.position
-              for vector in [Vector2(600,0),Vector2(600,0),Vector2(600,0),Vector2(600,0),Vector2(0,60),Vector2(0,-60),Vector2(-60,0)]:
+              for vector in [Vector2(600,0),Vector2(600,0),Vector2(600,0),Vector2(600,0),Vector2(120,-400),Vector2(-120,600),Vector2(0,-120),Vector2(-60,0)]:
                   var previous_yaw: float = world.yaw
                   var previous_pitch: float = world.pitch
                   swipe_position += vector
@@ -298,10 +298,26 @@ jobs:
                   var expected = Vector3.BACK.rotated(Vector3.UP,world.yaw+PI)
                   if world.player.global_basis.z.normalized().dot(expected) < 0.99:
                       aim_ok = false
-                  if absf(world.yaw-(previous_yaw-vector.x*0.003)) > 0.001 or absf(world.pitch-clampf(previous_pitch-vector.y*0.003,-1.2,0.15)) > 0.001:
+                  if absf(world.yaw-(previous_yaw-vector.x*0.003)) > 0.001 or absf(world.pitch-clampf(previous_pitch-vector.y*0.003,-1.2,1.2)) > 0.001:
                       aim_ok = false
                   if absf(wrapf(world.pivot.rotation.y-world.yaw,-PI,PI)) > 0.001 or absf(world.pivot.rotation.x-world.pitch) > 0.001:
                       aim_ok = false
+              var aim_bones_ok: bool = true
+              world.set_physics_process(false)
+              for elevation in [-0.8,0.0,0.8]:
+                  world.pitch = elevation
+                  world.update_attack_aim(actor,true,0.0)
+                  world.play_bot_punch("BotJabCross")
+                  for impact in [["leftarm","lefthand",0.40],["rightarm","righthand",0.67]]:
+                      ap.seek(float(impact[2]),true)
+                      var upper_bone: int = world.find_compatible_bone(sk,str(impact[0]))
+                      var fist_bone: int = world.find_compatible_bone(sk,str(impact[1]))
+                      var fist_direction: Vector3 = (sk.global_basis*(sk.get_bone_global_pose(fist_bone).origin-sk.get_bone_global_pose(upper_bone).origin)).normalized()
+                      var agreement: float = fist_direction.dot(world.camera_aim_direction())
+                      print("3D FIST RESULT pitch=",elevation," arm=",impact[0]," dot=",agreement)
+                      if agreement<0.90: aim_bones_ok = false
+              world.set_physics_process(true)
+              if not aim_bones_ok: failed = true
               var held_yaw: float = world.yaw
               await physics_frame
               await physics_frame
@@ -334,6 +350,57 @@ jobs:
               var released: bool = not world.touch_attack_active and world.bot_combo_serial == released_serial
               print("ATTACK CAMERA RESULT aim=",aim_ok," independent=",independent," repeats=",repeats," released=",released," crouch=",crouch_attack_ok)
               if not aim_ok or not independent or not repeats or not released or not crouch_attack_ok: failed = true
+              # Armed idle must not follow the camera, before or after a deliberate attack.
+              world.touch_dir = Vector2.ZERO
+              world.player.rotation.y = 0.73
+              world.yaw = -0.95
+              var original_angle: float = world.player.rotation.y
+              world.show_gear(world.player,{"weapon":1})
+              await create_timer(0.3).timeout
+              var equip_keeps_facing: bool = world.rifle_mode.is_equipped(actor) and absf(wrapf(world.player.rotation.y-original_angle,-PI,PI))<0.001
+              world.rotate_camera_drag(Vector2(180,20))
+              await create_timer(0.3).timeout
+              var camera_keeps_facing: bool = absf(wrapf(world.player.rotation.y-original_angle,-PI,PI))<0.001
+              world.touch_dir = Vector2.RIGHT
+              await create_timer(0.6).timeout
+              var move_expected: Vector3 = Vector3.RIGHT.rotated(Vector3.UP,world.yaw)
+              var armed_move_ok: bool = world.player.global_basis.z.normalized().dot(move_expected)>0.98
+              world.touch_dir = Vector2.ZERO
+              attack_start.pressed = true
+              camera_touch._input(attack_start)
+              await physics_frame
+              await physics_frame
+              var armed_aim_ok: bool = world.touch_attack_active and absf(wrapf(world.player.rotation.y-world.yaw-PI,-PI,PI))<0.001
+              world.aim_touch_attack(Vector2(-150,-180))
+              await physics_frame
+              await physics_frame
+              armed_aim_ok = armed_aim_ok and absf(wrapf(world.player.rotation.y-world.yaw-PI,-PI,PI))<0.001
+              var rifle_bones_ok: bool = true
+              world.set_physics_process(false)
+              for elevation in [-0.65,0.65]:
+                  world.pitch = elevation
+                  world.update_attack_aim(actor,true,0.0)
+                  world.animate("Idle")
+                  ap.advance(0.2)
+                  var right_grip: int = world.find_compatible_bone(sk,"righthand")
+                  var left_grip: int = world.find_compatible_bone(sk,"lefthand")
+                  var rifle_forward: Vector3 = (sk.global_basis*(sk.get_bone_global_pose(left_grip).origin-sk.get_bone_global_pose(right_grip).origin)).normalized()
+                  var agreement: float = rifle_forward.dot(world.camera_aim_direction())
+                  print("3D RIFLE RESULT pitch=",elevation," dot=",agreement)
+                  if agreement<0.85: rifle_bones_ok = false
+              world.set_physics_process(true)
+              if not rifle_bones_ok: failed = true
+              attack_start.pressed = false
+              camera_touch._input(attack_start)
+              var final_angle: float = world.player.rotation.y
+              world.rotate_camera_drag(Vector2(150,0))
+              await create_timer(0.3).timeout
+              var release_keeps_facing: bool = not world.touch_attack_active and absf(wrapf(world.player.rotation.y-final_angle,-PI,PI))<0.001
+              world.show_gear(world.player,{"weapon":0})
+              await create_timer(0.3).timeout
+              var unequip_keeps_facing: bool = not world.rifle_mode.is_equipped(actor) and absf(wrapf(world.player.rotation.y-final_angle,-PI,PI))<0.001
+              print("RIFLE FACING RESULT equip=",equip_keeps_facing," camera=",camera_keeps_facing," move=",armed_move_ok," aim=",armed_aim_ok," release=",release_keeps_facing," unequip=",unequip_keeps_facing)
+              if not equip_keeps_facing or not camera_keeps_facing or not armed_move_ok or not armed_aim_ok or not release_keeps_facing or not unequip_keeps_facing: failed = true
               camera_touch.queue_free()
               quit(1 if failed else 0)
           EOF
