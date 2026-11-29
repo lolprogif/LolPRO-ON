@@ -37,6 +37,7 @@ var touch_jump := false
 var attack_anim_until: int = 0
 var damage_anim_until: int = 0
 var attack_cooldown := 0.0
+var bot_combo_serial: int = 0
 var portal_guard: Node3D
 var boss_return_guard: Node3D
 var portal_dialog: ConfirmationDialog
@@ -295,7 +296,7 @@ func setup_bot_external_animations(actor_override: Node3D = null):
 	if target_root == null: target_root = actor
 	var library := AnimationLibrary.new()
 	var imported := 0
-	var sources := {"BotIdle":"res://assets/animations/agent/Idle.fbx", "BotWalk":"res://assets/animations/agent/Walking.fbx", "BotRun":"res://assets/animations/agent/Running.fbx"}
+	var sources := {"BotIdle":"res://assets/animations/agent/Idle.fbx", "BotWalk":"res://assets/animations/agent/Walking.fbx", "BotRun":"res://assets/animations/agent/Running.fbx", "BotJabCross":"res://assets/animations/agent/Jab Cross.fbx"}
 	for clip_name in sources:
 		var source_scene = load(sources[clip_name])
 		if not source_scene is PackedScene: continue
@@ -401,9 +402,9 @@ func setup_bot_external_animations(actor_override: Node3D = null):
 		target_ap.add_animation_library("bot_external", library)
 		# A movimentação do personagem é controlada pela física. Remove o deslocamento
 		# horizontal embutido nos FBX, mantendo o balanço vertical natural do corpo.
-		for locomotion_clip in ["BotIdle", "BotWalk", "BotRun"]:
+		for locomotion_clip in ["BotIdle", "BotWalk", "BotRun", "BotJabCross"]:
 			remove_horizontal_motion(target_ap, "bot_external/" + locomotion_clip, false)
-		print("Animações X Bot carregadas: ", imported, "/3; ", library.get_animation_list())
+		print("Animações X Bot carregadas: ", imported, "/4; ", library.get_animation_list())
 		# Startup called animate("Idle") before deferred import; replay idle now.
 		if actor == models.get("Avatar"):
 			current = ""
@@ -722,9 +723,9 @@ func _physics_process(delta):
 			selected_remote_id = ""
 			target_marker.visible = false
 			click_moving = false
-			attack_anim_until = 0
-			admin_animation_until = 0
-			animate("Idle")
+			if Time.get_ticks_msec() >= attack_anim_until:
+				admin_animation_until = 0
+				animate("Idle")
 		else:
 			click_destination = combat_target.global_position
 			var attack_offset := click_destination-player.global_position
@@ -866,30 +867,36 @@ func attack(manual: bool = true):
 		return
 	if manual:
 		auto_attack = false
-	attack_cooldown = 0.60
-	if using_brute:
-		brute_attack_index += 1
-		admin_animation_until = 0
-		current = ""
-		animate("Attack1" if brute_attack_index % 2 == 1 else "Attack2")
-		admin_animation_until = Time.get_ticks_msec() + 580
-		attack_anim_until = admin_animation_until
+	if not models.has("Avatar"): return
+	var actor: Node3D = models["Avatar"]
+	var players := actor.find_children("*","AnimationPlayer",true,false)
+	if players.is_empty(): return
+	var ap: AnimationPlayer = players[0]
+	if not ap.has_animation("bot_external/BotJabCross"): return
+	var duration: float = ap.get_animation("bot_external/BotJabCross").length
+	if not play_bot_punch("BotJabCross"): return
+	bot_combo_serial += 1
+	var serial := bot_combo_serial
+	current = "Attack1" if serial % 2 == 1 else "Attack2"
+	attack_cooldown = duration + 0.04
+	attack_anim_until = Time.get_ticks_msec() + ceili(duration * 1000.0)
 	var hit_map := current_map
 	var hit_generation: int = net.generation if is_instance_valid(net) and net.cloud_active else -1
-	get_tree().create_timer(0.18).timeout.connect(func():
-		if current_map != hit_map or not is_instance_valid(player): return
-		if is_instance_valid(net) and net.cloud_active and (net.health <= 0 or net.generation != hit_generation): return
-		attack_effect(player)
-		if not is_instance_valid(target) or not target_is_alive(target): return
-		if target.global_position.distance_to(player.global_position) > 2.15: return
-		if target.has_method("take_damage"):
-			target.take_damage(30)
-		elif free_combat and is_instance_valid(net) and net.cloud_active:
-			for id in net.remotes:
-				if net.remotes[id].get("node") == target:
-					net.request_attack(str(id))
-					break
-	)
+	# Mixamo FBX: left elbow extension at 0.40s, right at 0.67s.
+	for hit_time in [0.40, 0.67]:
+		get_tree().create_timer(float(hit_time), false).timeout.connect(func():
+			if serial != bot_combo_serial or current_map != hit_map or not is_instance_valid(player): return
+			if is_instance_valid(net) and net.cloud_active and (net.health <= 0 or net.generation != hit_generation): return
+			if not is_instance_valid(target) or not target_is_alive(target): return
+			if target.global_position.distance_to(player.global_position) > 2.15: return
+			if target.has_method("take_damage"):
+				target.take_damage(30)
+			elif free_combat and is_instance_valid(net) and net.cloud_active:
+				for id in net.remotes:
+					if net.remotes[id].get("node") == target:
+						net.request_attack(str(id))
+						break
+		)
 
 func attack_effect(actor: Node3D):
 	# Não sobrepor os clipes FBX de espada com a pose procedural de soco:
@@ -1508,6 +1515,9 @@ func travel_to_map(destination: String) -> void:
 	var next_map := "bosses" if destination == "bosses" else "valoria"
 	if next_map == current_map:
 		return
+	bot_combo_serial += 1
+	attack_anim_until = 0
+	attack_cooldown = 0.0
 	current_map = next_map
 	player.velocity = Vector3.ZERO
 	click_moving = false

@@ -14,6 +14,7 @@ var cloud_active := false
 var attack_seq := ""
 var attack_target_id := ""
 var attack_queue: Array[Dictionary] = []
+var next_attack_send_ms: int = 0
 var potion_seq := ""
 var item_seq := ""
 var item_action := ""
@@ -191,7 +192,7 @@ func _process(delta):
 		if cloud_request.get_http_client_status() == HTTPClient.STATUS_DISCONNECTED:
 			elapsed = 0.0
 			var p: Vector3 = world.player.position
-			if attack_seq.is_empty() and not attack_queue.is_empty():
+			if attack_seq.is_empty() and not attack_queue.is_empty() and Time.get_ticks_msec() >= next_attack_send_ms:
 				var pending: Dictionary = attack_queue.pop_front()
 				attack_seq = str(pending["seq"])
 				attack_target_id = str(pending["target"])
@@ -304,7 +305,10 @@ func update_remote(id,pos: Vector3,angle: float,state: String,display_name: Stri
 		world.setup_bot_external_animations(model)
 	r.avatar = avatar
 	r.state = state
-	world.play_actor_base_animation(model,motion)
+	if state in ["Attack1","Attack2"]:
+		world.play_bot_punch_on_actor(model,"BotJabCross")
+	else:
+		world.play_actor_base_animation(model,motion)
 
 func cloud_done(result: int, code: int, _headers: PackedStringArray, body: PackedByteArray):
 	if not cloud_active: return
@@ -316,6 +320,9 @@ func cloud_done(result: int, code: int, _headers: PackedStringArray, body: Packe
 	if not data is Dictionary or not data.get("ok",false):
 		status.text = "Falha no mundo online: " + str(data.get("error","resposta inválida")) if data is Dictionary else "Resposta inválida do servidor"
 		return
+	if not attack_seq.is_empty():
+		# Existing server accepts one hit per 450ms. Pace distinct hits after acknowledgement.
+		next_attack_send_ms = Time.get_ticks_msec() + 500
 	attack_seq = ""
 	attack_target_id = ""
 	var own: Dictionary = data.get("self",{})
@@ -412,8 +419,8 @@ func cloud_done(result: int, code: int, _headers: PackedStringArray, body: Packe
 				if child is Label3D and child.name != "RemoteChatBubble": child.text = str(item["name"])+" • "+str(item.get("hp",100))+" HP"
 			var seq := str(item.get("attack_event",item.get("attack_seq","")))
 			if remote_attacks.has(id) and remote_attacks[id] != seq and not seq.is_empty() and int(item.get("hp",100)) > 0:
-				world.attack_effect(node)
-				world.punch_pose(node)
+				# The replicated attack state plays the original FBX; do not overlay procedural punches.
+				pass
 			remote_attacks[id] = seq
 	for id in remotes.keys():
 		if not seen.has(id): remove_remote(id)
