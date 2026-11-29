@@ -231,6 +231,17 @@ jobs:
                   print("RIFLE FAIL: unarmed restoration")
                   failed = true
               print("RIFLE RESULT equip, move, crouch, jump, unequip; failed=",failed)
+              var crouch_path = "bot_external/BotCrouchIdle"
+              var crouch_ok: bool = ap.has_animation(crouch_path)
+              if crouch_ok:
+                  var crouch_clip: Animation = ap.get_animation(crouch_path)
+                  world.animate("CrouchIdle")
+                  await process_frame
+                  crouch_ok = ap.current_animation == crouch_path and ap.is_playing() and crouch_clip.loop_mode == Animation.LOOP_LINEAR and crouch_clip.get_track_count() >= 8
+                  world.animate("Idle")
+                  crouch_ok = crouch_ok and ap.current_animation == "bot_external/BotIdle"
+              print("UNARMED CROUCH IDLE RESULT ",crouch_ok)
+              if not crouch_ok: failed = true
               var camera_touch = preload("res://touch.gd").new()
               camera_touch.world = world
               root.add_child(camera_touch)
