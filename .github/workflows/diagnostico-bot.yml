@@ -59,6 +59,8 @@ jobs:
               var tap: AnimationPlayer = target_aps[0]
               var target_root: Node = tap.get_node_or_null(tap.root_node)
               print("TARGET BONES=",tsk.get_bone_count()," AP root_node=",tap.root_node," root=",target_root," skeleton_path=",target_root.get_path_to(tsk) if target_root else "NULL")
+              print("PLAYER SETTINGS active=",tap.active," speed_scale=",tap.speed_scale," callback_mode_process=",tap.callback_mode_process," process=",tap.is_processing()," physics_process=",tap.is_physics_processing()," autoplay=",tap.autoplay)
+              print("SKELETON SETTINGS show_rest_only=",tsk.show_rest_only," inside_tree=",tsk.is_inside_tree()," visible=",target.visible)
               if target_root == null:
                   print("FAIL: AnimationPlayer root_node does not resolve"); quit(1); return
               var library = AnimationLibrary.new()
