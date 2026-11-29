@@ -316,10 +316,13 @@ func setup_agent_external_animations(actor_override: Node3D = null):
 			if track_type not in [Animation.TYPE_ROTATION_3D, Animation.TYPE_POSITION_3D, Animation.TYPE_SCALE_3D]: continue
 			var path: NodePath = source_clip.track_get_path(track)
 			if path.get_subname_count() < 1: continue
+			# Mixamo FBX bone paths may split "mixamorig:Hips" into NodePath subnames.
+			# Resolve by normalized skeleton labels instead of exact raw find_bone().
 			var source_bone_name := String(path.get_subname(path.get_subname_count()-1))
-			var source_bone_index := source_skeleton.find_bone(source_bone_name)
+			var source_bone_index := find_compatible_bone(source_skeleton, source_bone_name)
 			var target_bone_index := find_compatible_bone(target_skeleton, source_bone_name)
-			if source_bone_index < 0 or target_bone_index < 0: continue
+			if source_bone_index < 0 or target_bone_index < 0:
+				continue
 			var target_bone_name := String(target_skeleton.get_bone_name(target_bone_index))
 			var source_rest: Transform3D = source_skeleton.get_bone_rest(source_bone_index)
 			var target_rest: Transform3D = target_skeleton.get_bone_rest(target_bone_index)
@@ -355,9 +358,13 @@ func setup_agent_external_animations(actor_override: Node3D = null):
 	if imported > 0:
 		if target_ap.has_animation_library("agent_external"): target_ap.remove_animation_library("agent_external")
 		target_ap.add_animation_library("agent_external", library)
-		print("Animações externas do Agente retargetizadas pela pose-base: ", imported, "/5")
+		print("Animações X Bot carregadas: ", imported, "/3; ", library.get_animation_list())
+		# Startup called animate("Idle") before deferred import; replay idle now.
+		if actor == models.get("Avatar"):
+			current = ""
+			animate("Idle")
 	else:
-		push_warning("Nenhuma trilha compatível nas animações GLB do Agente")
+		push_warning("Nenhuma trilha compatível encontrada nas animações FBX do X Bot")
 
 
 # Safe one-arm fallback while an external GLB clip is unavailable.
