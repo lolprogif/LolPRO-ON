@@ -1735,8 +1735,10 @@ func create_test_monster() -> void:
 		return
 	monster.set_script(load("res://test_monster.gd"))
 	add_child(monster)
-	monster.position = Vector3(2.5, 1.0, -5.0)
-	monster.rotation.y = PI
+	# Side of the eastern house facing the courtyard; leave room to walk and fight.
+	# Courtyard top: -0.195 + 0.45 / 2 = 0.03. House inner face: x=15.5.
+	monster.position = Vector3(14.0, 0.03, -5.0)
+	monster.rotation.y = -PI / 2.0
 	monster.scale = Vector3.ONE * 0.9
 	# Baixa levemente os braços do modelo de teste para não deixá-lo em T-pose.
 	for node in monster.find_children("*", "Skeleton3D", true, false):
@@ -1756,6 +1758,16 @@ func create_test_monster() -> void:
 			var delta := Quaternion(direction, target)
 			var local_delta := rest.basis.orthonormalized().inverse() * Basis(delta) * rest.basis.orthonormalized()
 			skeleton.set_bone_pose_rotation(i, skeleton.get_bone_pose_rotation(i) * local_delta.get_rotation_quaternion())
+	# Correct small differences in the imported FBX mesh origin, not the map height.
+	var lowest_y := INF
+	for node in monster.find_children("*", "MeshInstance3D", true, false):
+		var part := node as MeshInstance3D
+		if part.mesh == null: continue
+		var bounds: AABB = part.global_transform * part.get_aabb()
+		if bounds.size.y > 0.001:
+			lowest_y = minf(lowest_y,bounds.position.y)
+	if is_finite(lowest_y) and absf(lowest_y-0.03) < 0.5:
+		monster.position.y += 0.03-lowest_y
 
 func create_boss_map() -> void:
 	# Novo mapa aberto, com a mesma área útil (48 x 48), sem construções,
