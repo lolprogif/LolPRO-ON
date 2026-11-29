@@ -132,7 +132,7 @@ func _ready():
 		if xbot_model != null:
 			player.add_child(xbot_model)
 			models["Avatar"] = xbot_model
-			setup_bot_external_animations.call_deferred(xbot_model)
+			setup_bot_external_animations(xbot_model)
 			using_brute = false
 	else:
 		push_error("X Bot não foi importado pelo Godot: " + xbot_path)
@@ -307,7 +307,7 @@ func setup_bot_external_animations(actor_override: Node3D = null):
 		var source_skeleton: Skeleton3D = source_skeletons[0]
 		var source_clip: Animation = null
 		for source_name in source_ap.get_animation_list():
-			if source_name != "RESET":
+			if String(source_name).get_file().to_upper() != "RESET":
 				source_clip = source_ap.get_animation(source_name)
 				break
 		if source_clip == null:
@@ -323,7 +323,7 @@ func setup_bot_external_animations(actor_override: Node3D = null):
 			if path.get_subname_count() < 1: continue
 			# Mixamo FBX bone paths may split "mixamorig:Hips" into NodePath subnames.
 			# Resolve by normalized skeleton labels instead of exact raw find_bone().
-			var source_bone_name := String(path.get_subname(path.get_subname_count()-1))
+			var source_bone_name := String(path.get_concatenated_subnames())
 			var source_bone_index := find_compatible_bone(source_skeleton, source_bone_name)
 			var target_bone_index := find_compatible_bone(target_skeleton, source_bone_name)
 			if source_bone_index < 0 or target_bone_index < 0:
@@ -537,17 +537,15 @@ func animate(state):
 	if models.has("Avatar"):
 		var actor: Node3D = models["Avatar"]
 		actor.show()
-		if actor.has_method("set_motion"):
-			actor.call("set_motion", state)
-			return
 		var anim = actor.find_children("*","AnimationPlayer",true,false)
 		if not anim.is_empty():
 			var ap: AnimationPlayer = anim[0]
-			# The X Bot uses the two uploaded Mixamo locomotion clips, retargeted to its skeleton.
-			var xbot_clip: String = str({"Idle":"bot_external/BotIdle","Walking":"bot_external/BotWalk","Running":"bot_external/BotRun"}.get(state,""))
-			if not String(xbot_clip).is_empty() and ap.has_animation(String(xbot_clip)):
-				ap.stop()
-				ap.play(String(xbot_clip),0.10,1.0)
+			var locomotion: String = str({"Idle":"bot_external/BotIdle","Walking":"bot_external/BotWalk","Running":"bot_external/BotRun"}.get(state,""))
+			if not locomotion.is_empty():
+				if ap.has_animation(locomotion):
+					ap.play(locomotion,0.10,1.0)
+				else:
+					push_warning("Animação FBX ausente: " + locomotion)
 				return
 			var desired := ""
 			var candidates := {"Idle":["Intro_wait","onehand_idle","Idle","idle","Standing","FreeRunning"],"Walking":["Walking","Walk","walking","Run","FreeRunning"],"Running":["Running","Run","FreeRunning"],"Jumping":["Jumping","Jump","jump","Idle","idle","Intro_wait"]}
