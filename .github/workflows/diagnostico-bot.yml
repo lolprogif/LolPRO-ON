@@ -24,56 +24,88 @@ jobs:
           printf '[application]\nconfig/name="Bot diagnostic"\n' > /tmp/bot-test/project.godot
           cat > /tmp/bot-test/check.gd <<'EOF'
           extends SceneTree
+          func norm(v: String) -> String:
+              var s = v.to_lower().strip_edges()
+              if ":" in s:
+                  s = s.get_slice(":", s.get_slice_count(":") - 1)
+              for p in ["mixamorig", "armature", "root_"]:
+                  if s.begins_with(p): s = s.trim_prefix(p)
+              return s.replace("_","").replace(".","").replace("-","").replace(" ","")
+          func match_bone(sk: Skeleton3D, src: String) -> int:
+              var wanted = norm(src)
+              for i in range(sk.get_bone_count()):
+                  if norm(String(sk.get_bone_name(i))) == wanted: return i
+              var aliases = {
+                  "root":["root","armature"], "pelvis":["hips","pelvis"],
+                  "spine01":["spine","spine1"], "spine02":["spine1","spine2"],
+                  "spine03":["spine2","spine3","chest"], "neck01":["neck"], "head":["head"],
+                  "claviclel":["leftshoulder","shoulderl","claviclel"],
+                  "upperarml":["leftarm","upperarml","leftupperarm"],
+                  "lowerarml":["leftforearm","forearml","leftlowerarm"], "handl":["lefthand","handl"],
+                  "clavicler":["rightshoulder","shoulderr","clavicler"],
+                  "upperarmr":["rightarm","upperarmr","rightupperarm"],
+                  "lowerarmr":["rightforearm","forearmr","rightlowerleg"], "handr":["righthand","handr"],
+                  "thighl":["leftupleg","thighl","leftthigh"], "calfl":["leftleg","calfl","leftlowerleg"],
+                  "footl":["leftfoot","footl"], "balll":["lefttoebase","lefttoe","balll"],
+                  "thighr":["rightupleg","thighr","rightthigh"], "calfr":["rightleg","calfr","rightlowerleg"],
+                  "footr":["rightfoot","footr"], "ballr":["righttoebase","righttoe","ballr"]
+              }
+              for c in aliases.get(wanted, []):
+                  for i in range(sk.get_bone_count()):
+                      if norm(String(sk.get_bone_name(i))) == norm(c): return i
+              return -1
           func _initialize():
               call_deferred("inspect")
           func inspect():
               var target = load("res://bot.fbx").instantiate()
               root.add_child(target)
-              var skeletons = target.find_children("*","Skeleton3D",true,false)
-              if skeletons.is_empty():
-                  print("FAIL: bot sem esqueleto")
-                  quit(1)
-                  return
-              var sk: Skeleton3D = skeletons[0]
-              print("BOT BONES: ",sk.get_bone_count())
+              await process_frame
+              var target_sks = target.find_children("*","Skeleton3D",true,false)
+              var target_aps = target.find_children("*","AnimationPlayer",true,false)
+              print("TARGET NODE=",target.name," skeletons=",target_sks.size()," players=",target_aps.size())
+              if target_sks.is_empty():
+                  print("FAIL: target has no skeleton"); quit(1); return
+              var tsk: Skeleton3D = target_sks[0]
+              print("TARGET BONES=",tsk.get_bone_count()," NAMES=",tsk.get_bone_count())
+              for i in range(tsk.get_bone_count()):
+                  print("TARGET_BONE ",i," ",tsk.get_bone_name(i))
+              if not target_aps.is_empty():
+                  var tap: AnimationPlayer = target_aps[0]
+                  print("TARGET AP root_node=",tap.root_node," root_resolves=",tap.get_node_or_null(tap.root_node)," path=",tap.get_path())
               var failed = false
               for name in ["Idle","Walking","Running"]:
-                  var scene = load("res://"+name+".fbx")
-                  if not scene is PackedScene:
-                      print("FAIL import: ",name)
-                      failed = true
-                      continue
-                  var actor = scene.instantiate()
-                  root.add_child(actor)
-                  var players = actor.find_children("*","AnimationPlayer",true,false)
-                  var source_skeletons = actor.find_children("*","Skeleton3D",true,false)
-                  print(name," players=",players.size()," skeletons=",source_skeletons.size())
-                  var valid = false
-                  for ap in players:
-                      var selected = null
-                      for clip in ap.get_animation_list():
-                          if String(clip).get_file().to_lower() == "mixamo_com":
-                              selected = ap.get_animation(clip)
-                              break
-                      if selected == null:
-                          print("FAIL: ",name," sem clip mixamo_com")
-                          continue
-                      var matched = 0
-                      var animated = 0
-                      for i in range(selected.get_track_count()):
-                          var path = selected.track_get_path(i)
-                          if path.get_subname_count() == 0: continue
-                          var bone = String(path.get_subname(path.get_subname_count()-1)).to_lower()
-                          for j in range(sk.get_bone_count()):
-                              var label = String(sk.get_bone_name(j)).to_lower().get_slice(":",String(sk.get_bone_name(j)).count(":"))
-                              if label == bone:
-                                  matched += 1
-                                  if selected.track_get_key_count(i) > 1: animated += 1
-                                  break
-                      print(name," selected=mixamo_com tracks=",selected.get_track_count()," matched=",matched," animated_tracks=",animated," seconds=",selected.length)
-                      if matched > 0 and animated >= 20: valid = true
-                  if not valid: failed = true
-                  actor.free()
+                  var source = load("res://"+name+".fbx").instantiate()
+                  root.add_child(source)
+                  var ssk_list = source.find_children("*","Skeleton3D",true,false)
+                  var aps = source.find_children("*","AnimationPlayer",true,false)
+                  if ssk_list.is_empty() or aps.is_empty():
+                      print("FAIL ",name," no source skeleton/player"); failed=true; source.free(); continue
+                  var ssk: Skeleton3D = ssk_list[0]
+                  var ap: AnimationPlayer = aps[0]
+                  var clip: Animation = null
+                  for clip_name in ap.get_animation_list():
+                      if String(clip_name).get_file().to_lower()=="mixamo_com":
+                          clip=ap.get_animation(clip_name); break
+                  if clip == null:
+                      print("FAIL ",name," no mixamo_com"); failed=true; source.free(); continue
+                  var matched_source=0
+                  var matched_target=0
+                  var animated=0
+                  var unmatched={}
+                  for tr in range(clip.get_track_count()):
+                      var path: NodePath=clip.track_get_path(tr)
+                      if path.get_subname_count()<1: continue
+                      var bone=String(path.get_concatenated_subnames())
+                      var si=match_bone(ssk,bone)
+                      var ti=match_bone(tsk,bone)
+                      if si>=0: matched_source+=1
+                      if ti>=0:
+                          matched_target+=1
+                          if clip.track_get_key_count(tr)>1: animated+=1
+                      else: unmatched[bone]=true
+                  print("CLIP ",name," bones=",ssk.get_bone_count()," tracks=",clip.get_track_count()," source_matched=",matched_source," target_matched=",matched_target," animated_target=",animated," unmatched=",unmatched.keys())
+                  source.free()
+                  if matched_target<20 or animated<20: failed=true
               quit(1 if failed else 0)
           EOF
           /tmp/Godot_v4.5.1-stable_linux.x86_64 --headless --editor --path /tmp/bot-test --import
