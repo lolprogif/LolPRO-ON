@@ -331,6 +331,8 @@ func find_compatible_bone(skeleton: Skeleton3D, source_name: String) -> int:
 func setup_bot_external_animations(actor_override: Node3D = null):
 	var actor: Node3D = actor_override if is_instance_valid(actor_override) else (models.get("Avatar") as Node3D)
 	if not is_instance_valid(actor): return
+	actor.hide()
+	actor.set_meta("bot_pose_ready",false)
 	var target_players := actor.find_children("*", "AnimationPlayer", true, false)
 	var target_skeletons := actor.find_children("*", "Skeleton3D", true, false)
 	if target_skeletons.is_empty():
@@ -378,14 +380,24 @@ func setup_bot_external_animations(actor_override: Node3D = null):
 			target_ap.advance(0.0)
 			target_skeleton.force_update_all_bone_transforms()
 			actor.set_meta("bot_pose_ready", true)
-			actor.show()
-		# Startup called animate("Idle") before deferred import; replay idle now.
+			reveal_bot_after_pose(actor,target_ap,target_skeleton)
+		# Startup pose is applied before the mesh becomes visible.
 		if actor == models.get("Avatar"):
 			current = ""
 			animate("Idle")
 	else:
 		push_warning("Nenhuma trilha compatível encontrada nas animações FBX do X Bot")
 
+
+# Keep the mesh hidden until the skeleton and render-side skin have had time to update.
+func reveal_bot_after_pose(actor: Node3D, ap: AnimationPlayer, sk: Skeleton3D) -> void:
+	await get_tree().process_frame
+	await get_tree().process_frame
+	if not is_instance_valid(actor) or not is_instance_valid(ap) or not is_instance_valid(sk): return
+	if not actor.is_inside_tree() or not bool(actor.get_meta("bot_pose_ready",false)): return
+	ap.advance(0.0)
+	sk.force_update_all_bone_transforms()
+	actor.show()
 
 func import_bot_clip(source_path: String, clip_name: String, target_skeleton: Skeleton3D, target_root: Node) -> Animation:
 	var source_scene = load(source_path)
@@ -803,7 +815,6 @@ func animate(state, playback_rate: float = 1.0):
 	var actor: Node3D = models["Avatar"]
 	if not actor.get_meta("bot_pose_ready", false): return
 	play_actor_base_animation(actor, motion, playback_rate)
-	actor.show()
 	current = motion
 
 # Copy only compatible skeletal rotation tracks; never display the source mesh.
@@ -1724,8 +1735,10 @@ func create_test_monster() -> void:
 		return
 	monster.set_script(load("res://test_monster.gd"))
 	add_child(monster)
-	monster.position = Vector3(2.5, 1.0, -5.0)
-	monster.rotation.y = PI
+	# Side of the eastern house facing the courtyard; leave room to walk and fight.
+	# Courtyard top: -0.195 + 0.45 / 2 = 0.03. House inner face: x=15.5.
+	monster.position = Vector3(14.0, 0.03, -5.0)
+	monster.rotation.y = -PI / 2.0
 	monster.scale = Vector3.ONE * 0.9
 	# Baixa levemente os braços do modelo de teste para não deixá-lo em T-pose.
 	for node in monster.find_children("*", "Skeleton3D", true, false):
@@ -1745,6 +1758,16 @@ func create_test_monster() -> void:
 			var delta := Quaternion(direction, target)
 			var local_delta := rest.basis.orthonormalized().inverse() * Basis(delta) * rest.basis.orthonormalized()
 			skeleton.set_bone_pose_rotation(i, skeleton.get_bone_pose_rotation(i) * local_delta.get_rotation_quaternion())
+	# Correct small differences in the imported FBX mesh origin, not the map height.
+	var lowest_y := INF
+	for node in monster.find_children("*", "MeshInstance3D", true, false):
+		var part := node as MeshInstance3D
+		if part.mesh == null: continue
+		var bounds: AABB = part.global_transform * part.get_aabb()
+		if bounds.size.y > 0.001:
+			lowest_y = minf(lowest_y,bounds.position.y)
+	if is_finite(lowest_y) and absf(lowest_y-0.03) < 0.5:
+		monster.position.y += 0.03-lowest_y
 
 func create_boss_map() -> void:
 	# Novo mapa aberto, com a mesma área útil (48 x 48), sem construções,
