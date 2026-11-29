@@ -168,6 +168,57 @@ jobs:
                   print("SOURCE SELF PLAY ",name," current=",source_ap.current_animation," pos=",source_ap.current_animation_position," changed_bones=",source_changed," process_mode=",source_ap.process_mode)
                   if source_changed==0: failed=true
                   source.queue_free()
+              # Compare the current rest-corrected retarget against raw local-pose transfer.
+              for name in ["Idle","Walking","Running"]:
+                  var source = load("res://"+name+".fbx").instantiate()
+                  root.add_child(source)
+                  await process_frame
+                  var source_sk: Skeleton3D = source.find_children("*","Skeleton3D",true,false)[0]
+                  var source_ap: AnimationPlayer = source.find_children("*","AnimationPlayer",true,false)[0]
+                  var source_clip_name = ""
+                  for cn in source_ap.get_animation_list():
+                      if String(cn).get_file().to_lower()=="mixamo_com": source_clip_name=String(cn); break
+                  var original: Animation = source_ap.get_animation(source_clip_name)
+                  var direct = Animation.new()
+                  direct.length = original.length
+                  direct.loop_mode = Animation.LOOP_LINEAR
+                  for tr in range(original.get_track_count()):
+                      var kind = original.track_get_type(tr)
+                      if kind not in [Animation.TYPE_ROTATION_3D,Animation.TYPE_POSITION_3D,Animation.TYPE_SCALE_3D]: continue
+                      var path: NodePath = original.track_get_path(tr)
+                      if path.get_subname_count()<1: continue
+                      var bone = String(path.get_concatenated_subnames())
+                      var ti = match_bone(tsk,bone)
+                      if ti<0: continue
+                      var idx = direct.add_track(kind)
+                      direct.track_set_path(idx,NodePath(str(target_root.get_path_to(tsk))+":"+String(tsk.get_bone_name(ti))))
+                      for key in range(original.track_get_key_count(tr)):
+                          direct.track_insert_key(idx,original.track_get_key_time(tr,key),original.track_get_key_value(tr,key))
+                  var direct_lib = AnimationLibrary.new()
+                  direct_lib.add_animation(name,direct)
+                  if tap.has_animation_library("direct"): tap.remove_animation_library("direct")
+                  tap.add_animation_library("direct",direct_lib)
+                  for mode in ["probe","direct"]:
+                      source_ap.stop()
+                      tap.stop()
+                      source_ap.play(source_clip_name)
+                      tap.play(mode+"/"+name)
+                      for frame in range(40): await process_frame
+                      var diff_count=0
+                      var max_angle=0.0
+                      var compared=0
+                      for bi in range(source_sk.get_bone_count()):
+                          var bone_name=String(source_sk.get_bone_name(bi))
+                          var ti=match_bone(tsk,bone_name)
+                          if ti<0: continue
+                          var qa: Quaternion=source_sk.get_bone_pose_rotation(bi)
+                          var qb: Quaternion=tsk.get_bone_pose_rotation(ti)
+                          var angle=qa.angle_to(qb)
+                          compared+=1
+                          if angle>0.05: diff_count+=1
+                          max_angle=maxf(max_angle,angle)
+                      print("RETARGET COMPARE ",name," mode=",mode," source_pos=",source_ap.current_animation_position," target_pos=",tap.current_animation_position," compared=",compared," diff_over_0_05rad=",diff_count," max_angle=",max_angle)
+                  source.queue_free()
               quit(1 if failed else 0)
           EOF
           /tmp/Godot_v4.7.2-stable_linux.x86_64 --headless --editor --path /tmp/bot-test --import
