@@ -737,7 +737,7 @@ func _input(event):
 			rotate_camera_drag(event.relative)
 		get_viewport().set_input_as_handled()
 	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and not event.pressed:
-		var is_click := not camera_mouse_dragging and event.position.distance_to(camera_mouse_origin)<CAMERA_DRAG_THRESHOLD
+		var is_click: bool = not camera_mouse_dragging and event.position.distance_to(camera_mouse_origin)<CAMERA_DRAG_THRESHOLD
 		camera_mouse_pending = false
 		camera_mouse_dragging = false
 		if is_click and not try_guard_click(event.position): click_world(event.position)

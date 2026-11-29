@@ -249,10 +249,10 @@ jobs:
               drag.position = begin.position
               drag.relative = Vector2(-60,0)
               camera_touch.handle_pinch(drag)
-              var cancelled_tap = not camera_touch.tap_origins.has(17)
+              var cancelled_tap: bool = not camera_touch.tap_origins.has(17)
               begin.pressed = false
               camera_touch.handle_pinch(begin)
-              var no_move = not world.click_moving and not world.auto_attack
+              var no_move: bool = not world.click_moving and not world.auto_attack
               var left_drag = cancelled_tap and no_move
               print("CAMERA GESTURE RESULT left_drag=",left_drag," cancelled_tap=",cancelled_tap," no_move=",no_move)
               if not left_drag: failed = true
