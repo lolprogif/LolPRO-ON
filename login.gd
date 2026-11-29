@@ -35,7 +35,7 @@ var loading_label: Label
 var fade: ColorRect
 var preview_class := 0
 var preview_gender := 0
-var preview_avatar := "whiteclown"
+var preview_avatar := "xbot"
 var preview_stage: Node3D
 var preview_actor: Node3D
 var preview_camera: Camera3D
@@ -585,9 +585,9 @@ func show_selection(items: Array, legacy: String):
 	details.add_child(appearance_title)
 	var avatars := OptionButton.new()
 	avatars.custom_minimum_size.y = 38
-	avatars.add_item("Whiteclown • Masculino",0)
-	avatars.add_item("Brute • Masculino",1)
-	avatars.add_item("Secret Agent • Masculino",2)
+	avatars.add_item("X Bot • Masculino",0)
+	avatars.select(0)
+	avatars.disabled = true
 	details.add_child(avatars)
 
 	var separator := HSeparator.new()
@@ -633,12 +633,10 @@ func show_selection(items: Array, legacy: String):
 		if is_instance_valid(delete_button): delete_button.disabled = not slot_names.has(index)
 		character.editable = not slot_names.has(index)
 		var profile: Dictionary = slot_profiles.get(index,{})
-		var saved_avatar := str(profile.get("avatar","whiteclown"))
-		if saved_avatar == "warrior_m": saved_avatar = "sura"
-		var avatar_index: int = int({"whiteclown":0,"sura":1,"secret_agent":2}.get(saved_avatar,0))
-		avatars.select(avatar_index)
-		avatars.disabled = slot_names.has(index)
-		preview_avatar = saved_avatar
+		var saved_avatar := "xbot"
+		avatars.select(0)
+		avatars.disabled = true
+		preview_avatar = "xbot"
 		preview_gender = 0
 		play_preview("Idle")
 		preview_info.text = "Personagem: %s" % character.text if slot_names.has(index) else "Espaço livre • crie seu aventureiro"
@@ -647,10 +645,10 @@ func show_selection(items: Array, legacy: String):
 		guild_info.text = "Guilda: %s" % str(profile.get("guild","Nenhuma"))
 	slots.item_selected.connect(choose)
 	avatars.item_selected.connect(func(index: int):
-		preview_avatar = ["whiteclown","sura","secret_agent"][index]
+		preview_avatar = "xbot"
 		preview_gender = 0
 		play_preview("Idle")
-		preview_info.text = avatars.get_item_text(index))
+		preview_info.text = "X Bot • Personagem principal")
 	choose.call(0)
 
 	var actions := HBoxContainer.new()
@@ -664,9 +662,7 @@ func show_selection(items: Array, legacy: String):
 		if character.text.strip_edges().length()<3:
 			status.text = "Digite um nome com pelo menos 3 caracteres."
 			return
-		var avatar_id: String = str(slot_profiles.get(selected_slot,{}).get("avatar",["whiteclown","sura","secret_agent"][avatars.selected])) if slot_names.has(selected_slot) else ["whiteclown","sura","secret_agent"][avatars.selected]
-		if avatar_id == "warrior_m": avatar_id = "sura"
-		send("character",{"token":token,"slot":selected_slot,"character":character.text.strip_edges(),"class":"Aventureiro","gender":"Masculino","avatar":avatar_id}))
+		send("character",{"token":token,"slot":selected_slot,"character":character.text.strip_edges(),"class":"Aventureiro","gender":"Masculino","avatar":"xbot"}))
 	actions.add_child(enter)
 	var back := Button.new()
 	back.text = "VOLTAR"
@@ -834,14 +830,10 @@ func build_preview(parent: VBoxContainer):
 	play_preview("Idle")
 
 func play_preview(state: String) -> bool:
-	var is_agent := preview_avatar == "secret_agent"
-	var model_file := "Walking.fbx" if state == "Walking" else "Idle.fbx"
-	var model_path := "res://assets/The_Secret_Agent.glb" if is_agent else "res://assets/" + model_file
-	if not is_agent and preview_avatar not in ["whiteclown","sura"]:
-		model_path = "res://assets/Character.fbx"
+	var model_path := "res://assets/X Bot.fbx"
 	var scene = load(model_path)
 	if not scene is PackedScene:
-		push_warning("Modelo de personagem não importado: "+model_path)
+		push_warning("X Bot ainda não foi importado pelo Godot: "+model_path)
 		return false
 	if is_instance_valid(preview_actor):
 		preview_actor.queue_free()
@@ -850,41 +842,9 @@ func play_preview(state: String) -> bool:
 	if preview_actor == null:
 		return false
 	preview_stage.add_child(preview_actor)
-	var players := preview_actor.find_children("*","AnimationPlayer",true,false)
-	for node in players:
-		var ap: AnimationPlayer = node
-		var clips := ap.get_animation_list()
-		var preferred := ""
-		# Nunca usar a primeira animação às cegas: o pacote Agent inclui
-		# movimentos de queda/paraquedas que não são a pose de seleção.
-		var exact_names := ["idle loop","idle","standing","stand","wait"] if state == "Idle" else ["walk loop","walking","walk"]
-		for wanted in exact_names:
-			for clip in clips:
-				var normalized := String(clip).to_lower().replace("_"," ").replace("-"," ").strip_edges()
-				if clip == "RESET":
-					continue
-				if normalized == wanted:
-					preferred = String(clip)
-					break
-			if not preferred.is_empty():
-				break
-		if preferred.is_empty() and state == "Idle":
-			for clip in clips:
-				var normalized := String(clip).to_lower().replace("_"," ").replace("-"," ").strip_edges()
-				if clip == "RESET" or "parachute" in normalized or "fall" in normalized or "jump" in normalized or "death" in normalized or "walk" in normalized or "run" in normalized:
-					continue
-				preferred = String(clip)
-				break
-		if preferred.is_empty():
-			# Se não houver Walk, manter o personagem parado é melhor que
-			# executar uma animação de queda ou de paraquedas.
-			continue
-		var animation := ap.get_animation(preferred)
-		animation.loop_mode = Animation.LOOP_LINEAR if state == "Idle" or state == "Walking" else Animation.LOOP_NONE
-		ap.stop()
-		ap.play(preferred,0.12)
-		return true
-	return is_agent and state == "Idle"
+	# X Bot é uma base limpa, sem animações herdadas. Deixe-o em T-pose
+	# até as novas animações próprias serem integradas.
+	return true
 
 func rotate_preview(degrees: float):
 	if is_instance_valid(preview_actor):
