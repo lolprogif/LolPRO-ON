@@ -320,7 +320,7 @@ func setup_bot_external_animations(actor_override: Node3D = null):
 	if target_root == null: target_root = actor
 	var library := AnimationLibrary.new()
 	var imported := 0
-	var sources := {"BotIdle":"res://assets/animations/agent/Idle.fbx", "BotWalk":"res://assets/animations/agent/Walking.fbx", "BotRun":"res://assets/animations/agent/Running.fbx", "BotJabCross":"res://assets/animations/agent/Jab Cross.fbx", "BotJump":"res://assets/animations/agent/Running Jump.fbx", "BotCrouchIdle":"res://assets/animations/agent/Crouch Idle.fbx"}
+	var sources := {"BotIdle":"res://assets/animations/agent/Idle.fbx", "BotWalk":"res://assets/animations/agent/Walking.fbx", "BotRun":"res://assets/animations/agent/Running.fbx", "BotJabCross":"res://assets/animations/agent/Jab Cross.fbx", "BotJump":"res://assets/animations/agent/Running Jump.fbx", "BotCrouchIdle":"res://assets/animations/agent/Crouch Idle.fbx", "BotCrouchWalk":"res://assets/animations/agent/Crouched Walking.fbx"}
 	for clip_name in sources:
 		var transferred: Animation = import_bot_clip(str(sources[clip_name]),str(clip_name),target_skeleton,target_root)
 		if transferred != null:
@@ -331,7 +331,7 @@ func setup_bot_external_animations(actor_override: Node3D = null):
 		target_ap.add_animation_library("bot_external", library)
 		# A movimentação do personagem é controlada pela física. Remove o deslocamento
 		# horizontal embutido nos FBX, mantendo o balanço vertical natural do corpo.
-		for locomotion_clip in ["BotIdle", "BotWalk", "BotRun", "BotJabCross", "BotCrouchIdle"]:
+		for locomotion_clip in ["BotIdle", "BotWalk", "BotRun", "BotJabCross", "BotCrouchIdle", "BotCrouchWalk"]:
 			remove_horizontal_motion(target_ap, "bot_external/" + locomotion_clip, false)
 		remove_horizontal_motion(target_ap, "bot_external/BotJump", true)
 		actor.set_meta("bot_actor",true)
@@ -385,7 +385,7 @@ func import_bot_clip(source_path: String, clip_name: String, target_skeleton: Sk
 	print("X Bot: selecionado clip ", clip_name, " -> ", source_clip.resource_name, " (", source_clip.length, "s)")
 	var transferred := Animation.new()
 	transferred.length = source_clip.length
-	transferred.loop_mode = Animation.LOOP_LINEAR if clip_name in ["BotIdle","BotWalk","BotRun","BotCrouchIdle"] else Animation.LOOP_NONE
+	transferred.loop_mode = Animation.LOOP_LINEAR if clip_name in ["BotIdle","BotWalk","BotRun","BotCrouchIdle","BotCrouchWalk"] else Animation.LOOP_NONE
 	for track in range(source_clip.get_track_count()):
 		var track_type := source_clip.track_get_type(track)
 		if track_type not in [Animation.TYPE_ROTATION_3D, Animation.TYPE_POSITION_3D, Animation.TYPE_SCALE_3D]: continue
@@ -552,7 +552,7 @@ func play_death_animation(actor: Node3D):
 # samples the independent locomotion cycle for hips and legs only.
 func setup_bot_gait_layer(actor: Node3D, ap: AnimationPlayer, sk: Skeleton3D) -> void:
 	var clips := {}
-	for name in ["BotWalk", "BotRun", "BotJump", "BotCrouchIdle"]:
+	for name in ["BotWalk", "BotRun", "BotJump", "BotCrouchIdle", "BotCrouchWalk"]:
 		var path: String = "bot_external/" + str(name)
 		if not ap.has_animation(path): continue
 		var clip := ap.get_animation(path)
@@ -575,7 +575,7 @@ func setup_bot_gait_layer(actor: Node3D, ap: AnimationPlayer, sk: Skeleton3D) ->
 func update_bot_gait(actor: Node3D, state: String, rate: float, delta: float) -> void:
 	if not is_instance_valid(actor) or not actor.has_meta("bot_gait_clips"): return
 	var clips: Dictionary = actor.get_meta("bot_gait_clips")
-	var name: String = str({"Walking":"BotWalk","CrouchWalk":"BotCrouchIdle","CrouchIdle":"BotCrouchIdle","Running":"BotRun","Jumping":"BotJump"}.get(state,""))
+	var name: String = str({"Walking":"BotWalk","CrouchWalk":"BotCrouchWalk","CrouchIdle":"BotCrouchIdle","Running":"BotRun","Jumping":"BotJump"}.get(state,""))
 	var weight: float = float(actor.get_meta("bot_gait_weight",0.0))
 	var previous: String = str(actor.get_meta("bot_gait_clip","BotRun"))
 	var phase: float = float(actor.get_meta("bot_gait_phase",0.0))
@@ -676,13 +676,12 @@ func play_actor_base_animation(actor: Node3D, state: String, playback_rate: floa
 	var bot: Node3D = rifle_mode.find_bot(actor)
 	if is_instance_valid(bot): actor = bot
 	if rifle_mode.is_equipped(actor) and rifle_mode.play(self,actor,state,playback_rate): return
-	if state in ["CrouchIdle", "CrouchWalk"] and play_real_crouch(actor, state): return
-	if state == "CrouchWalk": state = "CrouchIdle"
 	var aps := actor.find_children("*", "AnimationPlayer", true, false)
 	if aps.is_empty(): return
 	var ap: AnimationPlayer = aps[0]
-	var clip: String = str({"Idle":"bot_external/BotIdle","Walking":"bot_external/BotWalk","Running":"bot_external/BotRun","Jumping":"bot_external/BotJump","CrouchIdle":"bot_external/BotCrouchIdle"}.get(state,"bot_external/BotIdle"))
-	if state == "CrouchIdle" and not ap.has_animation(clip): clip = "bot_external/BotIdle"
+	var clip: String = str({"Idle":"bot_external/BotIdle","Walking":"bot_external/BotWalk","Running":"bot_external/BotRun","Jumping":"bot_external/BotJump","CrouchIdle":"bot_external/BotCrouchIdle","CrouchWalk":"bot_external/BotCrouchWalk"}.get(state,"bot_external/BotIdle"))
+	if state == "CrouchWalk" and not ap.has_animation(clip): clip = "bot_external/BotCrouchIdle"
+	if not ap.has_animation(clip): clip = "bot_external/BotIdle"
 	if not ap.has_animation(clip): return
 	if state == "Jumping":
 		ap.speed_scale = ap.get_animation(clip).length / JUMP_DURATION
