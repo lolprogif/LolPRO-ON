@@ -177,18 +177,18 @@ jobs:
               dummy.add_to_group("attackable")
               world.combat_target = dummy
               world.attack(false)
-              if ap.current_animation != combo_path or combo.loop_mode != Animation.LOOP_NONE:
+              if ap.current_animation != combo_path or combo.loop_mode != Animation.LOOP_NONE or not is_equal_approx(ap.speed_scale,1.25):
                   print("COMBO FAIL: wrong clip or looping")
                   failed = true
-              await create_timer(0.48).timeout
+              await create_timer(0.40).timeout
               if dummy.hits != 1:
                   print("COMBO FAIL: first impact hits=",dummy.hits)
                   failed = true
-              await create_timer(0.30).timeout
+              await create_timer(0.24).timeout
               if dummy.hits != 2 or dummy.health != 60:
                   print("COMBO FAIL: second impact hits=",dummy.hits," HP=",dummy.health)
                   failed = true
-              await create_timer(maxf(combo.length-0.78,0.0)+0.2).timeout
+              await create_timer(maxf(combo.length/1.25-0.64,0.0)+0.30).timeout
               if dummy.hits != 2:
                   print("COMBO FAIL: repeated damage")
                   failed = true
@@ -235,6 +235,12 @@ jobs:
                   ap.seek(0.67,true)
                   var cross_vector = sk.get_bone_global_pose(right_hand).origin-sk.get_bone_global_pose(right).origin
                   var cross_dot = world.bot_attack_flat(cross_vector,up).normalized().dot(world.bot_attack_flat(forward,up).normalized())
+                  var right_elbow: int = sk.find_bone("mixamorig_RightForeArm")
+                  var arm_a: float = sk.get_bone_global_pose(right).origin.distance_to(sk.get_bone_global_pose(right_elbow).origin)
+                  var arm_b: float = sk.get_bone_global_pose(right_elbow).origin.distance_to(sk.get_bone_global_pose(right_hand).origin)
+                  var reach_ratio: float = cross_vector.length()/maxf(arm_a+arm_b,0.00001)
+                  print("PUNCH EXTENSION RESULT ",state," ratio=",reach_ratio)
+                  if reach_ratio<0.92: failed = true
                   print("GAIT FORWARD RESULT ",state," leg_changes=",leg_changes," jab_dot=",jab_dot," cross_dot=",cross_dot)
                   if not leg_changes or jab_dot<0.85 or cross_dot<0.85: failed = true
               world.show_gear(world.player,{"weapon":1})
