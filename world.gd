@@ -98,6 +98,7 @@ var boss_return_guard: Node3D
 var ammo_shop_guard: Node3D
 var portal_dialog: ConfirmationDialog
 var current_map: String = "valoria"
+var zombie_arena: Node3D
 const BOSS_CENTER := Vector3(1000,0,1000)
 const BOSS_HALF := 250.0
 var graphics_environment: Environment
@@ -1929,6 +1930,10 @@ func create_boss_map() -> void:
 	map_box("BossMapFloor",BOSS_CENTER + Vector3(0,-0.25,0),Vector3(500,0.5,500),Color("34313d"))
 	create_boss_portal()
 	create_boss_return_guard()
+	zombie_arena = preload("res://zombie_arena.gd").new()
+	zombie_arena.name = "ZombieArena"
+	zombie_arena.world = self
+	add_child(zombie_arena)
 
 func create_boss_portal() -> void:
 	# Portal by gneissler (CC BY 4.0). Original asset and animation preserved.
@@ -2029,6 +2034,7 @@ func travel_to_map(destination: String) -> void:
 	attack_anim_until = 0
 	attack_cooldown = 0.0
 	current_map = next_map
+	if is_instance_valid(zombie_arena): zombie_arena.clear()
 	end_touch_attack()
 	mouse_attack_active = false
 	player.velocity = Vector3.ZERO

@@ -1,4 +1,5 @@
 import base64, binascii, json, sqlite3, hashlib, secrets, hmac, os, re, math, threading, time
+import zombie_world
 players = {}
 voice_queues = {}
 voice_last = {}
@@ -70,6 +71,9 @@ with connect_db() as db:
  db.execute('CREATE TABLE IF NOT EXISTS pets (username TEXT, slot INTEGER, level INTEGER DEFAULT 1, xp INTEGER DEFAULT 0, mission INTEGER DEFAULT 0, summoned INTEGER DEFAULT 0, PRIMARY KEY(username,slot))')
 with connect_db() as db:
  db.execute('CREATE TABLE IF NOT EXISTS inventory_v2 (username TEXT, slot INTEGER, owned TEXT NOT NULL, ammo_total INTEGER DEFAULT 0, PRIMARY KEY(username,slot))')
+with connect_db() as db:
+ db.execute('CREATE TABLE IF NOT EXISTS zombie_arena (id INTEGER PRIMARY KEY, payload TEXT NOT NULL)')
+ db.execute('INSERT OR IGNORE INTO zombie_arena(id,payload) VALUES(?,?)',(1,json.dumps(zombie_world.initial(time.time()))))
 def pet_bonuses(pet):
  if not pet.get('summoned',False): return (0,0,0)
  lv=max(1,min(99,int(pet.get('level',1))))
@@ -197,6 +201,9 @@ class Handler(BaseHTTPRequestHandler):
      # different web workers still see the same online world.
      now=time.time()
      with world_lock:
+      # Serialize the shared arena tick across server workers before reading presence.
+      arena_row=db.execute('SELECT payload FROM zombie_arena WHERE id=1'+(' FOR UPDATE' if DATABASE_URL else '')).fetchone()
+      arena=json.loads(arena_row[0])
       db.execute('DELETE FROM world_presence WHERE seen<?',(now-15,))
       players.clear()
       for presence_user,payload,seen_at in db.execute('SELECT username,payload,seen FROM world_presence WHERE seen>?',(now-15,)).fetchall():
@@ -343,6 +350,10 @@ class Handler(BaseHTTPRequestHandler):
        me['potion_seq']=potion
        if d.get('generation',0)==me['generation'] and 0<me['hp']<me.get('max_hp',100) and me['potions']>0:
         me['potions']-=1; me['hp']=min(me.get('max_hp',100),me['hp']+20)
+      if map_id=='bosses': zombie_world.apply_hits(arena,me,d.get('zombie_hits',[]),now,d.get('generation',0))
+      if any(p.get('map_id')=='bosses' for p in players.values()):
+       zombie_world.step(arena,players,now)
+       db.execute('UPDATE zombie_arena SET payload=? WHERE id=1',(json.dumps(arena,separators=(',',':')),))
       for online_player in players.values():
        online_player.setdefault('chat_text','')
        online_player.setdefault('chat_seq','')
@@ -380,7 +391,7 @@ class Handler(BaseHTTPRequestHandler):
         (presence_user,int(presence.get('slot',0)),json.dumps(presence,separators=(',',':')),float(presence.get('seen',now))))
       db.execute('DELETE FROM world_presence WHERE seen<?',(now-15,))
       db.commit()
-     return self.reply({'ok':True,'players':others,'self':own})
+     return self.reply({'ok':True,'players':others,'self':own,'zombies':zombie_world.snapshot(arena,now) if map_id=='bosses' else []})
     elif self.path=='/delete_character':
      row=db.execute('SELECT username FROM sessions WHERE token=? AND expires>?',(str(d.get('token','')),int(time.time()))).fetchone()
      if not row: raise ValueError('Sessão inválida. Entre novamente.')

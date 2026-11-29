@@ -137,6 +137,7 @@ func leave():
 	skill_events.clear()
 	skill_seq = ""
 	attack_queue.clear()
+	if is_instance_valid(world.zombie_arena): world.zombie_arena.clear()
 	attack_seq = ""
 	attack_target_id = ""
 	if multiplayer.has_multiplayer_peer():
@@ -203,6 +204,7 @@ func _process(delta):
 				attack_seq = str(pending["seq"])
 				attack_target_id = str(pending["target"])
 			var payload := {"token":cloud_token,"revive":revive_choice,"map_id":world.current_map,"pos":[p.x,p.y,p.z],"angle":world.player.rotation.y,"state":world.current,"attack":attack_seq,"target_id":attack_target_id,"free_combat":world.free_combat,"potion":potion_seq,"generation":generation,"item":item_seq,"item_action":item_action,"skill_seq":skill_seq,"skill_index":skill_index,"chat":outgoing_chat,"chat_seq":outgoing_chat_seq}
+			if is_instance_valid(world.zombie_arena) and world.current_map=="bosses": payload["zombie_hits"] = world.zombie_arena.outgoing_hits()
 			var err := cloud_request.request(cloud_url+"/world",["Content-Type: application/json"],HTTPClient.METHOD_POST,JSON.stringify(payload))
 			if err != OK: status.text = "Falha na conexão online"
 		return
@@ -400,6 +402,9 @@ func cloud_done(result: int, code: int, _headers: PackedStringArray, body: Packe
 			world.player.velocity = Vector3.ZERO
 			world.player.rotation.y = float(own.get("angle",world.player.rotation.y))
 			world.pivot.position = world.player.position + Vector3(0,1.5,0)
+	if is_instance_valid(world.zombie_arena):
+		world.zombie_arena.acknowledge()
+		if world.current_map=="bosses" and str(own.get("map_id",""))=="bosses": world.zombie_arena.sync(data.get("zombies",[]))
 	var seen := {}
 	for item in data.get("players",[]):
 		var id := str(item["id"])
