@@ -229,3 +229,44 @@ jobs:
           EOF
           /tmp/Godot_v4.7.2-stable_linux.x86_64 --headless --editor --path /tmp/bot-test --import
           /tmp/Godot_v4.7.2-stable_linux.x86_64 --headless --path /tmp/bot-test --script res://check.gd
+          cp World.tscn world.gd /tmp/bot-test/
+          cp *.gd /tmp/bot-test/ 2>/dev/null || true
+          cat > /tmp/bot-test/world_check.gd <<'EOF'
+          extends SceneTree
+          func _initialize():
+              call_deferred("run_test")
+          func run_test():
+              var world = load("res://World.tscn").instantiate()
+              root.add_child(world)
+              await process_frame
+              var actor: Node3D = world.get("models").get("Avatar")
+              if actor == null:
+                  print("WORLD TEST FAIL: Avatar missing")
+                  quit(1)
+                  return
+              var aps = actor.find_children("*","AnimationPlayer",true,false)
+              var sks = actor.find_children("*","Skeleton3D",true,false)
+              if aps.is_empty() or sks.is_empty():
+                  print("WORLD TEST FAIL: AnimationPlayer/Skeleton missing")
+                  quit(1)
+                  return
+              var ap: AnimationPlayer = aps[0]
+              var sk: Skeleton3D = sks[0]
+              print("WORLD TEST START current=",ap.current_animation," playing=",ap.is_playing()," has_idle=",ap.has_animation("bot_external/BotIdle")," position=",ap.current_animation_position," child=",actor.get_parent())
+              var before=[]
+              for i in range(sk.get_bone_count()): before.append(sk.get_bone_pose_rotation(i))
+              for frame in range(90): await process_frame
+              var changed=0
+              for i in range(sk.get_bone_count()):
+                  var a: Quaternion=before[i]
+                  var b: Quaternion=sk.get_bone_pose_rotation(i)
+                  if absf(a.dot(b))<0.99999: changed+=1
+              print("WORLD TEST END current=",ap.current_animation," playing=",ap.is_playing()," position=",ap.current_animation_position," changed_bones=",changed," active=",ap.active," callback=",ap.callback_mode_process," process_mode=",ap.process_mode)
+              if ap.current_animation!="bot_external/BotIdle" or not ap.is_playing() or ap.current_animation_position<0.1 or changed<10:
+                  print("WORLD TEST FAIL: base animation did not advance in real World scene")
+                  quit(1)
+              else:
+                  print("WORLD TEST PASS: real World scene advances X Bot Idle")
+                  quit(0)
+          EOF
+          /tmp/Godot_v4.7.2-stable_linux.x86_64 --headless --path /tmp/bot-test --script res://world_check.gd
