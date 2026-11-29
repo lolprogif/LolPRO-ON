@@ -373,8 +373,10 @@ func setup_bot_external_animations(actor_override: Node3D = null):
 		setup_bot_gait_layer(actor, target_ap, target_skeleton)
 		print("Animações X Bot carregadas: ", imported, "/", sources.size(), "; ", library.get_animation_list())
 		if target_ap.has_animation("bot_external/BotIdle"):
-			target_ap.play("bot_external/BotIdle")
+			target_ap.play("bot_external/BotIdle", 0.0)
+			target_ap.seek(0.0, true)
 			target_ap.advance(0.0)
+			target_skeleton.force_update_all_bone_transforms()
 			actor.set_meta("bot_pose_ready", true)
 			actor.show()
 		# Startup called animate("Idle") before deferred import; replay idle now.
