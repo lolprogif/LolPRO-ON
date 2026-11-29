@@ -3,6 +3,10 @@ on:
   push:
     paths:
       - '.github/workflows/diagnostico-bot.yml'
+      - 'world.gd'
+      - 'World.tscn'
+      - 'assets/X Bot.fbx'
+      - 'assets/animations/agent/*.fbx'
   workflow_dispatch:
 permissions:
   contents: read
@@ -11,262 +15,66 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Godot
+      - name: Instalar Godot 4.7.2
         run: |
-          curl -fL https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_linux.x86_64.zip -o /tmp/godot.zip
-          unzip -o /tmp/godot.zip -d /tmp
-          chmod +x /tmp/Godot_v4.7.2-stable_linux.x86_64
-      - name: Testar FBX isoladamente
+          V=4.7.2
+          URL=https://github.com/godotengine/godot-builds/releases/download/$V-stable
+          curl -fL "$URL/Godot_v$V-stable_linux.x86_64.zip" -o /tmp/godot.zip
+          unzip -o /tmp/godot.zip -d /tmp/godot
+          chmod +x /tmp/godot/Godot_v$V-stable_linux.x86_64
+      - name: Importar recursos do projeto
+        run: /tmp/godot/Godot_v4.7.2-stable_linux.x86_64 --headless --editor --path . --import
+      - name: Testar animação dentro da cena real World
         run: |
-          mkdir -p /tmp/bot-test
-          cp 'assets/X Bot.fbx' /tmp/bot-test/bot.fbx
-          cp assets/animations/agent/*.fbx /tmp/bot-test/
-          printf '[application]\nconfig/name="Bot diagnostic"\n' > /tmp/bot-test/project.godot
-          cat > /tmp/bot-test/check.gd <<'EOF'
-          extends SceneTree
-          func norm(v: String) -> String:
-              var s = v.to_lower().strip_edges()
-              if ":" in s: s = s.get_slice(":", s.get_slice_count(":") - 1)
-              for p in ["mixamorig", "armature", "root_"]:
-                  if s.begins_with(p): s = s.trim_prefix(p)
-              return s.replace("_","").replace(".","").replace("-","").replace(" ","")
-          func match_bone(sk: Skeleton3D, src: String) -> int:
-              var wanted = norm(src)
-              for i in range(sk.get_bone_count()):
-                  if norm(String(sk.get_bone_name(i))) == wanted: return i
-              return -1
-          func _initialize():
-              call_deferred("inspect")
-          func inspect():
-              var target = load("res://bot.fbx").instantiate()
-              root.add_child(target)
-              await process_frame
-              var target_sks = target.find_children("*","Skeleton3D",true,false)
-              var target_aps = target.find_children("*","AnimationPlayer",true,false)
-              var target_meshes = target.find_children("*","MeshInstance3D",true,false)
-              var target_trees = target.find_children("*","AnimationTree",true,false)
-              print("TARGET skeletons=",target_sks.size()," players=",target_aps.size()," meshes=",target_meshes.size()," animation_trees=",target_trees.size())
-              for mi in target_meshes:
-                  var skel_node = mi.get_node_or_null(mi.skeleton)
-                  var bind_count = mi.skin.get_bind_count() if mi.skin != null else -1
-                  print("MESH path=",mi.get_path()," mesh=",mi.mesh," skin=",mi.skin," binds=",bind_count," skeleton_path=",mi.skeleton," resolved=",skel_node)
-              for tree_node in target_trees:
-                  print("ANIMATION_TREE active=",tree_node.active," player=",tree_node.anim_player," root=",tree_node.tree_root)
-
-              if target_sks.is_empty() or target_aps.is_empty():
-                  print("FAIL: target needs Skeleton3D and AnimationPlayer"); quit(1); return
-              var tsk: Skeleton3D = target_sks[0]
-              var tap: AnimationPlayer = target_aps[0]
-              var target_root: Node = tap.get_node_or_null(tap.root_node)
-              print("TARGET BONES=",tsk.get_bone_count()," AP root_node=",tap.root_node," root=",target_root," skeleton_path=",target_root.get_path_to(tsk) if target_root else "NULL")
-              print("PLAYER SETTINGS active=",tap.active," speed_scale=",tap.speed_scale," callback_mode_process=",tap.callback_mode_process," process_mode=",tap.process_mode," process=",tap.is_processing()," physics_process=",tap.is_physics_processing()," autoplay=",tap.autoplay)
-              print("SKELETON SETTINGS show_rest_only=",tsk.show_rest_only," inside_tree=",tsk.is_inside_tree()," visible=",target.visible)
-              if target_root == null:
-                  print("FAIL: AnimationPlayer root_node does not resolve"); quit(1); return
-              var library = AnimationLibrary.new()
-              var failed = false
-              for name in ["Idle","Walking","Running"]:
-                  var source = load("res://"+name+".fbx").instantiate()
-                  root.add_child(source)
-                  var ssk_list = source.find_children("*","Skeleton3D",true,false)
-                  var aps = source.find_children("*","AnimationPlayer",true,false)
-                  if ssk_list.is_empty() or aps.is_empty():
-                      print("FAIL ",name," no source skeleton/player"); failed=true; source.free(); continue
-                  var ssk: Skeleton3D = ssk_list[0]
-                  var sap: AnimationPlayer = aps[0]
-                  var clip: Animation = null
-                  for clip_name in sap.get_animation_list():
-                      if String(clip_name).get_file().to_lower()=="mixamo_com":
-                          clip=sap.get_animation(clip_name); break
-                  if clip == null:
-                      print("FAIL ",name," no mixamo_com"); failed=true; source.free(); continue
-                  var transferred = Animation.new()
-                  transferred.length = clip.length
-                  transferred.loop_mode = Animation.LOOP_LINEAR
-                  var mapped = 0
-                  for tr in range(clip.get_track_count()):
-                      var kind = clip.track_get_type(tr)
-                      if kind not in [Animation.TYPE_ROTATION_3D,Animation.TYPE_POSITION_3D,Animation.TYPE_SCALE_3D]: continue
-                      var path: NodePath = clip.track_get_path(tr)
-                      if path.get_subname_count()<1: continue
-                      var bone = String(path.get_concatenated_subnames())
-                      var si = match_bone(ssk,bone)
-                      var ti = match_bone(tsk,bone)
-                      if si<0 or ti<0: continue
-                      var target_bone = String(tsk.get_bone_name(ti))
-                      var sr: Transform3D = ssk.get_bone_rest(si)
-                      var trf: Transform3D = tsk.get_bone_rest(ti)
-                      var correction: Basis = trf.basis * sr.basis.inverse()
-                      var new_track = transferred.add_track(kind)
-                      var new_path = NodePath(str(target_root.get_path_to(tsk))+":"+target_bone)
-                      transferred.track_set_path(new_track,new_path)
-                      mapped += 1
-                      for key in range(clip.track_get_key_count(tr)):
-                          var tm = clip.track_get_key_time(tr,key)
-                          var value = clip.track_get_key_value(tr,key)
-                          if kind == Animation.TYPE_ROTATION_3D:
-                              var delta = sr.basis.get_rotation_quaternion().inverse() * (value as Quaternion)
-                              transferred.track_insert_key(new_track,tm,(trf.basis.get_rotation_quaternion()*delta).normalized())
-                          elif kind == Animation.TYPE_POSITION_3D:
-                              transferred.track_insert_key(new_track,tm,trf.origin+correction*((value as Vector3)-sr.origin))
-                          elif kind == Animation.TYPE_SCALE_3D:
-                              var source_scale: Vector3 = sr.basis.get_scale()
-                              var target_scale: Vector3 = trf.basis.get_scale()
-                              var scale: Vector3 = value
-                              var ratio = Vector3(scale.x/maxf(absf(source_scale.x),0.0001),scale.y/maxf(absf(source_scale.y),0.0001),scale.z/maxf(absf(source_scale.z),0.0001))
-                              transferred.track_insert_key(new_track,tm,target_scale*ratio)
-                  print("TRANSFER ",name," mapped_tracks=",mapped," transferred_tracks=",transferred.get_track_count()," target_path_example=",transferred.track_get_path(0) if transferred.get_track_count()>0 else "NONE")
-                  if transferred.get_track_count()==0: failed=true
-                  else: library.add_animation(name,transferred)
-                  source.free()
-              tap.stop()
-              tap.add_animation_library("probe",library)
-              print("PROBE animations=",tap.get_animation_list())
-              for name in ["Idle","Walking","Running"]:
-                  var before=[]
-                  for i in range(tsk.get_bone_count()): before.append(tsk.get_bone_pose_rotation(i))
-                  var full = "probe/"+name
-                  tap.play(full)
-                  await process_frame
-                  await process_frame
-                  await process_frame
-                  print("AFTER FRAMES ",name," position=",tap.current_animation_position," process=",tap.is_processing()," physics_process=",tap.is_physics_processing()," process_mode=",tap.process_mode)
-                  var changed=0
-                  for i in range(tsk.get_bone_count()):
-                      var a: Quaternion = before[i]
-                      var b: Quaternion = tsk.get_bone_pose_rotation(i)
-                      if absf(a.dot(b))<0.99999: changed+=1
-                  print("PLAYBACK ",name," playing=",tap.is_playing()," process=",tap.is_processing()," physics_process=",tap.is_physics_processing()," current=",tap.current_animation," changed_bone_poses=",changed)
-                  if not tap.is_playing() or tap.current_animation!=full or changed==0: failed=true
-                  tap.stop()
-              # Verify the original FBX animation on its own skeleton, without retargeting.
-              for name in ["Idle","Walking","Running"]:
-                  var source = load("res://"+name+".fbx").instantiate()
-                  root.add_child(source)
-                  await process_frame
-                  var source_sks = source.find_children("*","Skeleton3D",true,false)
-                  var source_aps = source.find_children("*","AnimationPlayer",true,false)
-                  if source_sks.is_empty() or source_aps.is_empty():
-                      print("SOURCE SELF FAIL ",name); failed=true; source.queue_free(); continue
-                  var source_sk: Skeleton3D = source_sks[0]
-                  var source_ap: AnimationPlayer = source_aps[0]
-                  var source_clip_name = ""
-                  for cn in source_ap.get_animation_list():
-                      if String(cn).get_file().to_lower()=="mixamo_com":
-                          source_clip_name=String(cn); break
-                  if source_clip_name.is_empty():
-                      print("SOURCE SELF FAIL no mixamo_com ",name); failed=true; source.queue_free(); continue
-                  var source_before=[]
-                  for bi in range(source_sk.get_bone_count()): source_before.append(source_sk.get_bone_pose_rotation(bi))
-                  source_ap.play(source_clip_name)
-                  for frame in range(12): await process_frame
-                  var source_changed=0
-                  for bi in range(source_sk.get_bone_count()):
-                      var qa: Quaternion=source_before[bi]
-                      var qb: Quaternion=source_sk.get_bone_pose_rotation(bi)
-                      if absf(qa.dot(qb))<0.99999: source_changed+=1
-                  print("SOURCE SELF PLAY ",name," current=",source_ap.current_animation," pos=",source_ap.current_animation_position," changed_bones=",source_changed," process_mode=",source_ap.process_mode)
-                  if source_changed==0: failed=true
-                  source.queue_free()
-              # Compare the current rest-corrected retarget against raw local-pose transfer.
-              for name in ["Idle","Walking","Running"]:
-                  var source = load("res://"+name+".fbx").instantiate()
-                  root.add_child(source)
-                  await process_frame
-                  var source_sk: Skeleton3D = source.find_children("*","Skeleton3D",true,false)[0]
-                  var source_ap: AnimationPlayer = source.find_children("*","AnimationPlayer",true,false)[0]
-                  var source_clip_name = ""
-                  for cn in source_ap.get_animation_list():
-                      if String(cn).get_file().to_lower()=="mixamo_com": source_clip_name=String(cn); break
-                  var original: Animation = source_ap.get_animation(source_clip_name)
-                  var direct = Animation.new()
-                  direct.length = original.length
-                  direct.loop_mode = Animation.LOOP_LINEAR
-                  for tr in range(original.get_track_count()):
-                      var kind = original.track_get_type(tr)
-                      if kind not in [Animation.TYPE_ROTATION_3D,Animation.TYPE_POSITION_3D,Animation.TYPE_SCALE_3D]: continue
-                      var path: NodePath = original.track_get_path(tr)
-                      if path.get_subname_count()<1: continue
-                      var bone = String(path.get_concatenated_subnames())
-                      var ti = match_bone(tsk,bone)
-                      if ti<0: continue
-                      var idx = direct.add_track(kind)
-                      direct.track_set_path(idx,NodePath(str(target_root.get_path_to(tsk))+":"+String(tsk.get_bone_name(ti))))
-                      for key in range(original.track_get_key_count(tr)):
-                          direct.track_insert_key(idx,original.track_get_key_time(tr,key),original.track_get_key_value(tr,key))
-                  var direct_lib = AnimationLibrary.new()
-                  direct_lib.add_animation(name,direct)
-                  if tap.has_animation_library("direct"): tap.remove_animation_library("direct")
-                  tap.add_animation_library("direct",direct_lib)
-                  for mode in ["probe","direct"]:
-                      source_ap.stop()
-                      tap.stop()
-                      source_ap.play(source_clip_name)
-                      tap.play(mode+"/"+name)
-                      for frame in range(40): await process_frame
-                      var diff_count=0
-                      var max_angle=0.0
-                      var compared=0
-                      for bi in range(source_sk.get_bone_count()):
-                          var bone_name=String(source_sk.get_bone_name(bi))
-                          var ti=match_bone(tsk,bone_name)
-                          if ti<0: continue
-                          var qa: Quaternion=source_sk.get_bone_pose_rotation(bi)
-                          var qb: Quaternion=tsk.get_bone_pose_rotation(ti)
-                          var angle=qa.angle_to(qb)
-                          compared+=1
-                          if angle>0.05: diff_count+=1
-                          max_angle=maxf(max_angle,angle)
-                      print("RETARGET COMPARE ",name," mode=",mode," source_pos=",source_ap.current_animation_position," target_pos=",tap.current_animation_position," compared=",compared," diff_over_0_05rad=",diff_count," max_angle=",max_angle)
-                      var li = match_bone(source_sk,"mixamorig_LeftArm")
-                      var ri = match_bone(source_sk,"mixamorig_RightArm")
-                      if li>=0 and ri>=0:
-                          var lq: Quaternion=source_sk.get_bone_pose_rotation(li)
-                          var rq: Quaternion=source_sk.get_bone_pose_rotation(ri)
-                          print("ARM SAMPLE ",name," mode=",mode," left_angle_from_identity=",lq.angle_to(Quaternion.IDENTITY)," right_angle_from_identity=",rq.angle_to(Quaternion.IDENTITY)," left_pose=",lq," right_pose=",rq)
-                  source.queue_free()
-              quit(1 if failed else 0)
-          EOF
-          /tmp/Godot_v4.7.2-stable_linux.x86_64 --headless --editor --path /tmp/bot-test --import
-          /tmp/Godot_v4.7.2-stable_linux.x86_64 --headless --path /tmp/bot-test --script res://check.gd
-          cp World.tscn world.gd /tmp/bot-test/
-          cp *.gd /tmp/bot-test/ 2>/dev/null || true
-          cat > /tmp/bot-test/world_check.gd <<'EOF'
+          cat > world_check.gd <<'EOF'
           extends SceneTree
           func _initialize():
               call_deferred("run_test")
           func run_test():
-              var world = load("res://World.tscn").instantiate()
+              var packed = load("res://World.tscn")
+              if not packed is PackedScene:
+                  print("WORLD TEST FAIL: World.tscn did not load")
+                  quit(1)
+                  return
+              var world = packed.instantiate()
               root.add_child(world)
               await process_frame
-              var actor: Node3D = world.get("models").get("Avatar")
+              var model_map = world.get("models")
+              if not model_map is Dictionary:
+                  print("WORLD TEST FAIL: models dictionary missing")
+                  quit(1)
+                  return
+              var actor: Node3D = model_map.get("Avatar")
               if actor == null:
-                  print("WORLD TEST FAIL: Avatar missing")
+                  print("WORLD TEST FAIL: Avatar missing from real World")
                   quit(1)
                   return
               var aps = actor.find_children("*","AnimationPlayer",true,false)
               var sks = actor.find_children("*","Skeleton3D",true,false)
               if aps.is_empty() or sks.is_empty():
-                  print("WORLD TEST FAIL: AnimationPlayer/Skeleton missing")
+                  print("WORLD TEST FAIL: Avatar missing AnimationPlayer or Skeleton3D")
                   quit(1)
                   return
               var ap: AnimationPlayer = aps[0]
               var sk: Skeleton3D = sks[0]
-              print("WORLD TEST START current=",ap.current_animation," playing=",ap.is_playing()," has_idle=",ap.has_animation("bot_external/BotIdle")," position=",ap.current_animation_position," child=",actor.get_parent())
+              print("WORLD TEST START animation=",ap.current_animation," playing=",ap.is_playing()," idle_exists=",ap.has_animation("bot_external/BotIdle")," root=",ap.root_node," speed=",ap.speed_scale," callback=",ap.callback_mode_process)
               var before=[]
-              for i in range(sk.get_bone_count()): before.append(sk.get_bone_pose_rotation(i))
-              for frame in range(90): await process_frame
+              for i in range(sk.get_bone_count()):
+                  before.append(sk.get_bone_pose_rotation(i))
+              for frame in range(120):
+                  await process_frame
               var changed=0
               for i in range(sk.get_bone_count()):
                   var a: Quaternion=before[i]
                   var b: Quaternion=sk.get_bone_pose_rotation(i)
-                  if absf(a.dot(b))<0.99999: changed+=1
-              print("WORLD TEST END current=",ap.current_animation," playing=",ap.is_playing()," position=",ap.current_animation_position," changed_bones=",changed," active=",ap.active," callback=",ap.callback_mode_process," process_mode=",ap.process_mode)
+                  if absf(a.dot(b))<0.99999:
+                      changed+=1
+              print("WORLD TEST END animation=",ap.current_animation," playing=",ap.is_playing()," position=",ap.current_animation_position," changed_bones=",changed," active=",ap.active)
               if ap.current_animation!="bot_external/BotIdle" or not ap.is_playing() or ap.current_animation_position<0.1 or changed<10:
-                  print("WORLD TEST FAIL: base animation did not advance in real World scene")
+                  print("WORLD TEST FAIL: real World did not advance X Bot Idle")
                   quit(1)
               else:
-                  print("WORLD TEST PASS: real World scene advances X Bot Idle")
+                  print("WORLD TEST PASS: actual World scene advances X Bot Idle")
                   quit(0)
           EOF
-          /tmp/Godot_v4.7.2-stable_linux.x86_64 --headless --path /tmp/bot-test --script res://world_check.gd
+          /tmp/godot/Godot_v4.7.2-stable_linux.x86_64 --headless --path . --script res://world_check.gd
