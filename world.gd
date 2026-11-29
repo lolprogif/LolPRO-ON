@@ -352,9 +352,12 @@ func setup_bot_external_animations(actor_override: Node3D = null):
 	if target_root == null: target_root = actor
 	var library := AnimationLibrary.new()
 	var imported := 0
-	var sources := {"BotIdle":"res://assets/animations/agent/Idle.fbx", "BotWalk":"res://assets/animations/agent/Walking.fbx", "BotRun":"res://assets/animations/agent/Running.fbx", "BotJabCross":"res://assets/animations/agent/Jab Cross.fbx", "BotJump":"res://assets/animations/agent/Running Jump.fbx", "BotCrouchIdle":"res://assets/animations/agent/Crouch Idle.fbx", "BotCrouchWalk":"res://assets/animations/agent/Crouched Walking.fbx"}
+	var sources := {"BotIdle":"res://assets/animations/agent/Idle.fbx", "BotWalk":"res://assets/animations/agent/Walking.fbx", "BotRun":"res://assets/animations/agent/Running.fbx", "BotJabCross":"res://assets/animations/agent/Jab Cross.fbx", "BotJump":"res://assets/animations/agent/Jump.fbx.fbx", "BotCrouchIdle":"res://assets/animations/agent/Crouch Idle.fbx", "BotCrouchWalk":"res://assets/animations/agent/Crouched Walking.fbx"}
 	for clip_name in sources:
 		var transferred: Animation = import_bot_clip(str(sources[clip_name]),str(clip_name),target_skeleton,target_root)
+		if clip_name == "BotJump" and transferred == null:
+			push_warning("Novo pulo indisponível; usando Running Jump de reserva.")
+			transferred = import_bot_clip("res://assets/animations/agent/Running Jump.fbx","BotJump",target_skeleton,target_root)
 		if transferred != null:
 			library.add_animation(clip_name,transferred)
 			imported += 1
