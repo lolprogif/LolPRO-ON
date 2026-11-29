@@ -27,20 +27,20 @@ var net: Node
 var touch_sensitivity := 50.0
 var touch_dir := Vector2.ZERO
 var touch_attack_active := false
-var touch_attack_heading := Vector3.FORWARD
 
 func begin_touch_attack() -> void:
 	if is_instance_valid(net) and net.cloud_active and net.health <= 0: return
 	if get_viewport().gui_get_focus_owner() is LineEdit: return
-	touch_attack_heading = player.global_basis.z.normalized()
+	# Aim down the camera's forward direction (+Z is the avatar's front).
+	player.rotation.y = yaw+PI
 	touch_attack_active = true
 	click_moving = false
 	auto_attack = false
 	attack(true,true) # A quick tap still starts a single combo.
 
-func aim_touch_attack(drag: Vector2) -> void:
-	if not touch_attack_active or drag.length() < 0.12: return
-	touch_attack_heading = Vector3(drag.x,0,drag.y).normalized().rotated(Vector3.UP,yaw)
+func aim_touch_attack(relative: Vector2) -> void:
+	if not touch_attack_active: return
+	rotate_camera_drag(relative,touch_sensitivity/50.0)
 
 func end_touch_attack() -> void:
 	touch_attack_active = false
@@ -552,7 +552,7 @@ func play_death_animation(actor: Node3D):
 # samples the independent locomotion cycle for hips and legs only.
 func setup_bot_gait_layer(actor: Node3D, ap: AnimationPlayer, sk: Skeleton3D) -> void:
 	var clips := {}
-	for name in ["BotWalk", "BotRun", "BotJump"]:
+	for name in ["BotWalk", "BotRun", "BotJump", "BotCrouchIdle"]:
 		var path: String = "bot_external/" + str(name)
 		if not ap.has_animation(path): continue
 		var clip := ap.get_animation(path)
@@ -575,7 +575,7 @@ func setup_bot_gait_layer(actor: Node3D, ap: AnimationPlayer, sk: Skeleton3D) ->
 func update_bot_gait(actor: Node3D, state: String, rate: float, delta: float) -> void:
 	if not is_instance_valid(actor) or not actor.has_meta("bot_gait_clips"): return
 	var clips: Dictionary = actor.get_meta("bot_gait_clips")
-	var name: String = str({"Walking":"BotWalk","CrouchWalk":"BotWalk","Running":"BotRun","Jumping":"BotJump"}.get(state,""))
+	var name: String = str({"Walking":"BotWalk","CrouchWalk":"BotCrouchIdle","CrouchIdle":"BotCrouchIdle","Running":"BotRun","Jumping":"BotJump"}.get(state,""))
 	var weight: float = float(actor.get_meta("bot_gait_weight",0.0))
 	var previous: String = str(actor.get_meta("bot_gait_clip","BotRun"))
 	var phase: float = float(actor.get_meta("bot_gait_phase",0.0))
@@ -927,7 +927,7 @@ func _physics_process(delta):
 		player.position = (BOSS_CENTER if current_map == "bosses" else Vector3.ZERO) + Vector3(0,0.65,0)
 		player.velocity = Vector3.ZERO
 	if touch_attack_active:
-		player.rotation.y = atan2(touch_attack_heading.x,touch_attack_heading.z)
+		player.rotation.y = yaw+PI
 		attack(true,true)
 	elif armed and not auto_attack and not click_moving:
 		player.rotation.y = lerp_angle(player.rotation.y,yaw+PI,1.0-exp(-12.0*delta))

@@ -2,23 +2,25 @@ extends Control
 var world: Node3D
 var fingers := {}
 var attack_finger := -2
-var attack_drag := Vector2.ZERO
+var attack_last_position := Vector2.ZERO
 
 func start_attack_control(index: int) -> void:
 	if attack_finger != -2: return
 	attack_finger = index
-	attack_drag = Vector2.ZERO
+	attack_last_position = fingers[index][1]
 	world.begin_touch_attack()
 
 func drag_attack_control(index: int, position_on_screen: Vector2) -> void:
 	if attack_finger != index or not fingers.has(index): return
-	attack_drag = ((position_on_screen-fingers[index][1])/float(radii["attack"])).limit_length()
-	world.aim_touch_attack(attack_drag)
+	# Swipe from the last event, not the center of the button. This matches camera drag.
+	var relative := position_on_screen-attack_last_position
+	attack_last_position = position_on_screen
+	world.aim_touch_attack(relative)
 
 func stop_attack_control(index: int = -2) -> void:
 	if index != -2 and attack_finger != index: return
 	attack_finger = -2
-	attack_drag = Vector2.ZERO
+	attack_last_position = Vector2.ZERO
 	if is_instance_valid(world): world.end_touch_attack()
 var zoom_touches := {}
 var pinch_span := 0.0
@@ -347,8 +349,6 @@ func _draw():
 			draw_circle(p+world.touch_dir*r*0.45,r*0.27,Color("b69a5977"))
 		if key == "attack" and world.touch_attack_active:
 			draw_arc(p,r-2.0,0,TAU,64,Color("f7d88a"),3.0,true)
-			if attack_drag.length() >= 0.12:
-				draw_circle(p+attack_drag.normalized()*r*0.78,maxf(2.0,r*0.08),Color("f7d88a"))
 		if key == "mic":
 			var voice = get_tree().get_first_node_in_group("voice_controls")
 			var active: bool = is_instance_valid(voice) and voice.enabled
