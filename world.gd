@@ -358,7 +358,7 @@ func setup_bot_external_animations(actor_override: Node3D = null):
 			for key in range(source_clip.track_get_key_count(track)):
 				var key_time := source_clip.track_get_key_time(track,key)
 				var key_value = source_clip.track_get_key_value(track,key)
-						if track_type == Animation.TYPE_ROTATION_3D:
+				if track_type == Animation.TYPE_ROTATION_3D:
 					var source_rotation: Quaternion = key_value
 					var delta_rotation := source_rest.basis.get_rotation_quaternion().inverse() * source_rotation
 					# Suaviza levemente a inclinação e o recolhimento dos braços na corrida,
