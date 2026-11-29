@@ -547,10 +547,10 @@ jobs:
               world.current_map = "bosses"
               world.player.position = Vector3(1000,0.75,1005)
               world.camera.global_position = Vector3(996,1.6,1005)
-              world.camera.look_at(Vector3(1025,1.05,1005),Vector3.UP)
+              world.camera.look_at(Vector3(1060,1.05,1005),Vector3.UP)
               var shot_dummy := ComboTarget.new()
               root.add_child(shot_dummy)
-              shot_dummy.global_position = Vector3(1025,0,1005)
+              shot_dummy.global_position = Vector3(1060,0,1005)
               shot_dummy.add_to_group("attackable")
               world.combat_target = null
               world.show_gear(world.player,{"weapon":1})
@@ -560,9 +560,19 @@ jobs:
               reticle_aim_ok = reticle_aim_ok and direct_hit.get("target")==shot_dummy
               world.fire_rifle(true,true)
               reticle_aim_ok = reticle_aim_ok and shot_dummy.hits==1 and world.rifle_mode.ammo==2 and world.combat_target==null
-              world.camera.look_at(Vector3(1025,1.05,1030),Vector3.UP)
+              world.camera.look_at(Vector3(1060,1.05,1030),Vector3.UP)
               world.fire_rifle(true,true)
               reticle_aim_ok = reticle_aim_ok and shot_dummy.hits==1 and world.rifle_mode.ammo==1
+              # Selection at 50m is a ranged hit, not a command to move closer.
+              shot_dummy.global_position = Vector3(1050,0,1005)
+              world.combat_target = shot_dummy
+              world.auto_attack = true
+              world.click_moving = false
+              world.attack_cooldown = 0.0
+              world.fire_rifle(false,false)
+              reticle_aim_ok = reticle_aim_ok and shot_dummy.hits==2 and world.rifle_mode.ammo==0 and not world.click_moving
+              world.auto_attack = false
+              world.combat_target = null
               shot_dummy.remove_from_group("attackable")
               shot_dummy.queue_free()
               world.show_gear(world.player,{"weapon":0})

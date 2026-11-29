@@ -4,6 +4,7 @@ import math
 COUNT = 100
 HP = 100
 HIT_DAMAGE = 5
+RIFLE_RANGE = 60.0
 DAMAGE = 10
 DETECT = 16.0
 LEASH = 35.0
@@ -112,6 +113,12 @@ def step(arena,players,now):
         m['state']='run' if pace==SPEED else 'walk'
     return True
 
+def rifle_damage(dist):
+    """Damage falls by one per 10m band; endpoints included in the nearer band."""
+    if dist > RIFLE_RANGE:
+        return 0
+    return 9-max(1, math.ceil(max(0.0,dist)/10.0))
+
 def apply_hits(arena,me,hits,now,generation):
     if me.get('map_id')!='bosses' or me.get('hp',0)<=0 or generation!=me.get('generation'): return
     if not isinstance(hits,list): return
@@ -128,12 +135,14 @@ def apply_hits(arena,me,hits,now,generation):
         m=arena['mobs'][int(i)]
         if m['hp']<=0 or m['state']=='rise' or hit.get('life')!=m['life']: continue
         armed=bool(me.get('weapon',0))
-        max_range=31.5 if armed else 3.2
-        if distance(pos2(me),(m['x'],m['z']))>max_range: continue
+        dist=distance(pos2(me),(m['x'],m['z']))
+        max_range=RIFLE_RANGE if armed else 3.2
+        if dist>max_range: continue
         # Server determines damage and rate; the client does not send damage.
         if now-me.get('zombie_last_hit',-100)<0.16: continue
         me['zombie_last_hit']=now
-        m['hp']=max(0,m['hp']-HIT_DAMAGE)
+        damage=rifle_damage(dist) if armed else HIT_DAMAGE
+        m['hp']=max(0,m['hp']-damage)
         if m['hp']==0: m.update(state='dead',until=now+RESPAWN)
         else: m.update(state='hit',until=now+0.18)
 

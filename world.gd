@@ -94,7 +94,7 @@ var attack_cooldown := 0.0
 var bot_combo_serial: int = 0
 var rifle_mode = preload("res://rifle_mode.gd").new()
 var rifle_crosshair_on_target: bool = false
-const RIFLE_RANGE := 30.0
+const RIFLE_RANGE := 60.0
 const RIFLE_AIM_ASSIST_DOT := 0.985
 var portal_guard: Node3D
 var boss_return_guard: Node3D
@@ -1267,6 +1267,10 @@ func rifle_ray_sphere(origin: Vector3, direction: Vector3, center: Vector3, radi
 	if forward+half_chord<0.0: return -1.0
 	return maxf(0.0,forward-half_chord)
 
+func rifle_target_distance(candidate: Node3D) -> float:
+	var difference := candidate.global_position-player.global_position
+	return Vector2(difference.x,difference.z).length()
+
 func rifle_aim_hit(selected: Node3D = null) -> Dictionary:
 	var gun_origin := player.global_position+Vector3.UP*(0.65 if crouching else 1.0)
 	var center := get_viewport().get_visible_rect().size*0.5
@@ -1276,7 +1280,7 @@ func rifle_aim_hit(selected: Node3D = null) -> Dictionary:
 		# Preserve click-to-target auto attack; manual shooting never snaps to a selection.
 		ray_origin = gun_origin
 		direction = (selected.global_position+Vector3.UP*1.05-ray_origin).normalized()
-	var ray_range := RIFLE_RANGE+ray_origin.distance_to(gun_origin)
+	var ray_range := RIFLE_RANGE+ray_origin.distance_to(gun_origin)+2.0
 	var end_point := ray_origin+direction*ray_range
 	var wall_query := PhysicsRayQueryParameters3D.create(ray_origin,end_point)
 	wall_query.exclude = [player.get_rid()]
@@ -1289,7 +1293,7 @@ func rifle_aim_hit(selected: Node3D = null) -> Dictionary:
 		var candidate := node as Node3D
 		if not target_is_alive(candidate) or not candidate.has_method("take_damage"): continue
 		if is_instance_valid(selected) and candidate!=selected: continue
-		if candidate.global_position.distance_to(player.global_position)>RIFLE_RANGE: continue
+		if rifle_target_distance(candidate)>RIFLE_RANGE: continue
 		# Ignore creatures behind the shooter, even if the orbit camera sees them.
 		if (candidate.global_position+Vector3.UP-gun_origin).dot(direction)<-0.45: continue
 		var hit_distance := -1.0
@@ -1314,13 +1318,15 @@ func rifle_aim_hit(selected: Node3D = null) -> Dictionary:
 		for node in get_tree().get_nodes_in_group("attackable"):
 			var candidate := node as Node3D
 			if not target_is_alive(candidate) or not candidate.has_method("take_damage"): continue
-			if candidate.global_position.distance_to(player.global_position)>RIFLE_RANGE: continue
+			if rifle_target_distance(candidate)>RIFLE_RANGE: continue
 			var body_point := candidate.global_position+Vector3.UP*1.05
 			var to_body := body_point-ray_origin
 			if camera.is_position_behind(body_point) or to_body.length_squared()<0.01: continue
 			if (body_point-gun_origin).dot(direction)<0.0: continue
 			var alignment := direction.dot(to_body.normalized())
 			if alignment<=best_alignment: continue
+			# Limit aim assistance in world space as well, so it does not grow at 60m.
+			if to_body.cross(direction).length()>1.1: continue
 			var sight := PhysicsRayQueryParameters3D.create(ray_origin,body_point)
 			sight.exclude = [player.get_rid()]
 			var sight_hit := get_world_3d().direct_space_state.intersect_ray(sight)

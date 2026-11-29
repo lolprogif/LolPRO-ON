@@ -31,13 +31,13 @@ class ArenaTest(unittest.TestCase):
         hit={'seq':'a','id':0,'life':0}
         z.apply_hits(a,p,[hit],11,0)
         z.apply_hits(a,p,[hit],12,0)
-        self.assertEqual(m['hp'],95)
+        self.assertEqual(m['hp'],92)
     def test_rifle_twenty_hits_and_migration(self):
         a=z.initial(10); m=a['mobs'][0]
         a.pop('hp_version'); m['hp']=120
         z.migrate(a)
         self.assertEqual(m['hp'],100)
-        p={'map_id':'bosses','pos':[m['x']+25,0,m['z']],'hp':100,'generation':0,'weapon':1}
+        p={'map_id':'bosses','pos':[m['x']+40,0,m['z']],'hp':100,'generation':0,'weapon':1}
         for i in range(20):
             z.apply_hits(a,p,[{'seq':str(i),'id':0.0,'life':0}],11+i*0.25,0)
             self.assertEqual(m['hp'],100-(i+1)*5)
@@ -45,4 +45,15 @@ class ArenaTest(unittest.TestCase):
         z.step(a,{},m['until']+0.2)
         self.assertEqual(m['hp'],100)
         self.assertEqual(m['state'],'rise')
+    def test_rifle_distance_bands_and_limit(self):
+        for dist,damage in [(0,8),(10,8),(20,7),(30,6),(40,5),(50,4),(60,3),(60.01,0)]:
+            self.assertEqual(z.rifle_damage(dist),damage)
+            a=z.initial(10); m=a['mobs'][0]
+            p={'map_id':'bosses','pos':[m['x']+dist,0,m['z']],'hp':100,'generation':0,'weapon':1}
+            z.apply_hits(a,p,[{'seq':'test','id':0,'life':0}],11,0)
+            self.assertEqual(m['hp'],100-damage)
+        a=z.initial(10); m=a['mobs'][0]
+        p={'map_id':'bosses','pos':[m['x']+50,0,m['z']],'hp':100,'generation':0,'weapon':0}
+        z.apply_hits(a,p,[{'seq':'punch','id':0,'life':0}],11,0)
+        self.assertEqual(m['hp'],100)
 if __name__=='__main__': unittest.main()
