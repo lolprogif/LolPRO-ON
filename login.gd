@@ -585,9 +585,9 @@ func show_selection(items: Array, legacy: String):
 	details.add_child(appearance_title)
 	var avatars := OptionButton.new()
 	avatars.custom_minimum_size.y = 38
-	avatars.add_item("X Bot • Masculino",0)
+	avatars.add_item("X Bot",0)
 	avatars.select(0)
-	avatars.disabled = true
+	avatars.disabled = false
 	details.add_child(avatars)
 
 	var separator := HSeparator.new()
@@ -635,7 +635,7 @@ func show_selection(items: Array, legacy: String):
 		var profile: Dictionary = slot_profiles.get(index,{})
 		var saved_avatar := "xbot"
 		avatars.select(0)
-		avatars.disabled = true
+		avatars.disabled = false
 		preview_avatar = "xbot"
 		preview_gender = 0
 		play_preview("Idle")
