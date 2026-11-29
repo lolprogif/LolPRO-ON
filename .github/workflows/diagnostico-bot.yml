@@ -18,6 +18,12 @@ on:
       - 'hud.gd'
       - 'network.gd'
       - 'account_server.py'
+      - 'zombie_world.py'
+      - 'zombie_arena.gd'
+      - 'zombie_mob.gd'
+      - 'tools/prepare_zombies.py'
+      - 'assets/animations/Not So Scary Zombie Pack.zip'
+      - 'assets/animations/Zombie Death.fbx'
   workflow_dispatch:
 permissions:
   contents: read
@@ -28,7 +34,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Validar sintaxe do servidor
-        run: python3 -m py_compile account_server.py
+        run: |
+          python3 -m py_compile account_server.py zombie_world.py tools/prepare_zombies.py
+          python3 -m unittest test_zombie_world
       - name: Instalar Godot 4.7.2
         run: |
           V=4.7.2
@@ -516,6 +524,21 @@ jobs:
                       portal_ok = portal_ap.is_playing() and portal_ap.get_animation(portal_ap.assigned_animation).loop_mode==Animation.LOOP_LINEAR
               print("BOSS PORTAL RESULT ",portal_ok)
               if not portal_ok: failed = true
+              var zombies_ok: bool = is_instance_valid(world.zombie_arena)
+              if zombies_ok:
+                  world.current_map = "bosses"
+                  world.zombie_arena.sync([[0,1010.0,1005.0,0.0,120,"idle",0,0.0],[1,1012.0,1005.0,0.0,120,"walk",0,0.0]])
+                  await process_frame
+                  await process_frame
+                  zombies_ok = world.zombie_arena.mobs.size()==2 and world.zombie_arena.library.has_animation("Idle") and world.zombie_arena.library.has_animation("Walk") and world.zombie_arena.library.has_animation("Death") and world.zombie_arena.library.get_animation("Death").loop_mode==Animation.LOOP_NONE and world.zombie_arena.library.get_animation("Death").get_track_count()>0
+                  if zombies_ok:
+                      world.zombie_arena.sync([[0,1010.0,1005.0,0.0,0,"dead",0,12.0]])
+                      world.zombie_arena.mobs[0].animate_step(0.25,Vector3(1010,0,1005))
+                      zombies_ok = world.zombie_arena.mobs[0].health==0 and not world.zombie_arena.mobs[0].is_in_group("attackable") and world.zombie_arena.mobs[0].ap.assigned_animation=="zombie/Death"
+                  world.zombie_arena.clear()
+                  world.current_map = "valoria"
+              print("ZOMBIE MODEL RESULT ",zombies_ok)
+              if not zombies_ok: failed = true
               quit(1 if failed else 0)
           EOF
           timeout 180s /tmp/godot/Godot_v4.7.2-stable_linux.x86_64 --headless --path . --script res://world_check.gd

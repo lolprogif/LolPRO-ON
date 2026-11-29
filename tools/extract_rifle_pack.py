@@ -26,3 +26,7 @@ prepare_m4()
 # Prepare bounded green effects without altering the original portal structure.
 from prepare_portal import main as prepare_portal
 prepare_portal()
+
+# Prepare selected zombie clips before Godot imports them.
+from prepare_zombies import main as prepare_zombies
+prepare_zombies()

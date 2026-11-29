@@ -1,0 +1,115 @@
+extends Node3D
+# Only materialize models while inside the boss map. The server owns all HP/AI.
+var world: Node3D
+var mobs: Dictionary = {}
+var pending: Dictionary = {}
+var library: AnimationLibrary
+var model_scene: PackedScene
+var materials: Dictionary = {}
+var hits: Array[Dictionary] = []
+var batch: Array[Dictionary] = []
+const MOB = preload("res://zombie_mob.gd")
+const PACK := "res://assets/animations/zombies/"
+const COLORS := [Color("728b62"),Color("8e9380"),Color("687d78"),Color("997d62"),Color("697b59")]
+
+func sync(rows: Array) -> void:
+	if world.current_map!="bosses": return
+	for row in rows:
+		if not row is Array or row.size()<8: continue
+		var id := int(row[0])
+		if id<0 or id>=100: continue
+		if mobs.has(id): mobs[id].update_snapshot(row)
+		else: pending[id]=row
+
+func clear() -> void:
+	pending.clear()
+	hits.clear()
+	batch.clear()
+	for mob in mobs.values():
+		if is_instance_valid(mob):
+			mob.remove_from_group("attackable")
+			mob.queue_free()
+	mobs.clear()
+
+func request_hit(id: int, life: int) -> void:
+	if world.current_map!="bosses" or not is_instance_valid(world.net) or not world.net.cloud_active or world.net.health<=0: return
+	if hits.size()>=24: return
+	hits.append({"seq":str(Time.get_ticks_usec())+"-"+str(randi()),"id":id,"life":life})
+
+func outgoing_hits() -> Array:
+	if batch.is_empty():
+		for i in range(mini(8,hits.size())): batch.append(hits.pop_front())
+	return batch
+
+func acknowledge() -> void:
+	batch.clear()
+
+func build_mob(id: int, row: Array) -> void:
+	if model_scene==null: model_scene = load("res://assets/X Bot.fbx") as PackedScene
+	if model_scene==null: return
+	var mob := MOB.new()
+	mob.name = "Zombie_%03d" % id
+	mob.mob_id = id
+	mob.arena = self
+	add_child(mob)
+	var actor := model_scene.instantiate() as Node3D
+	if actor==null: mob.queue_free(); return
+	mob.add_child(actor)
+	mob.model = actor
+	var players := actor.find_children("*","AnimationPlayer",true,false)
+	var sks := actor.find_children("*","Skeleton3D",true,false)
+	if players.is_empty() or sks.is_empty(): mob.queue_free(); return
+	var ap := players[0] as AnimationPlayer
+	var sk := sks[0] as Skeleton3D
+	ap.stop()
+	for old in ap.get_animation_library_list(): ap.remove_animation_library(old)
+	if library==null:
+		library = AnimationLibrary.new()
+		ap.add_animation_library("zombie",library)
+		var target_root := ap.get_node_or_null(ap.root_node)
+		if target_root==null: target_root=actor
+		var fallback := {"Idle":"Idle","Walk":"Walking","Run":"Running","Attack":"Jab Cross"}
+		for clip in ["Idle","Walk","Run","Attack","Death","Rise","Hit"]:
+			var path: String = PACK+str(clip)+".fbx"
+			if clip=="Death" and ResourceLoader.exists("res://assets/animations/Zombie Death.fbx"): path="res://assets/animations/Zombie Death.fbx"
+			if not ResourceLoader.exists(path) and fallback.has(clip): path="res://assets/animations/agent/"+str(fallback[clip])+".fbx"
+			if not ResourceLoader.exists(path): continue
+			var anim: Animation = world.import_bot_clip(path,"Zombie"+clip,sk,target_root)
+			if anim==null: continue
+			anim.loop_mode = Animation.LOOP_LINEAR if clip in ["Idle","Walk","Run"] else Animation.LOOP_NONE
+			library.add_animation(clip,anim)
+			world.remove_horizontal_motion(ap,"zombie/"+clip,false)
+	else: ap.add_animation_library("zombie",library)
+	ap.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL
+	mob.ap = ap
+	# Share recolored materials across mobs instead of creating 100 unique sets.
+	for part in actor.find_children("*","MeshInstance3D",true,false):
+		var mesh := part as MeshInstance3D
+		if mesh.mesh==null: continue
+		mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		for surface in range(mesh.mesh.get_surface_count()):
+			var original := mesh.get_active_material(surface)
+			var key := str(original.get_instance_id() if original!=null else 0)+":"+str(id%COLORS.size())
+			if not materials.has(key):
+				var mat := original.duplicate() as StandardMaterial3D if original is StandardMaterial3D else StandardMaterial3D.new()
+				mat.albedo_color = COLORS[id%COLORS.size()]
+				mat.roughness = 0.95
+				materials[key]=mat
+			mesh.set_surface_override_material(surface,materials[key])
+	mobs[id]=mob
+	mob.update_snapshot(row)
+	mob.animate_step(0.2,world.player.position)
+
+func _process(delta: float) -> void:
+	if not is_instance_valid(world): return
+	if world.current_map!="bosses":
+		if not mobs.is_empty() or not pending.is_empty(): clear()
+		return
+	var count := 3 if OS.has_feature("mobile") else 6
+	for i in range(mini(count,pending.size())):
+		var id: int = pending.keys()[0]
+		var row: Array = pending[id]
+		pending.erase(id)
+		build_mob(id,row)
+	for mob in mobs.values():
+		if is_instance_valid(mob): mob.animate_step(delta,world.player.position)

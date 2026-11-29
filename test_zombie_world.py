@@ -1,0 +1,32 @@
+import unittest
+import zombie_world as z
+
+class ArenaTest(unittest.TestCase):
+    def test_population(self):
+        a=z.initial(10)
+        self.assertEqual(len(a['mobs']),100)
+        self.assertEqual(len({m['id'] for m in a['mobs']}),100)
+        self.assertTrue(all(not z.safe((m['x'],m['z'])) for m in a['mobs']))
+    def test_pursuit_attack_and_respawn(self):
+        a=z.initial(10); m=a['mobs'][0]
+        p={'map_id':'bosses','pos':[m['x']+1,0,m['z']],'hp':100,'seen':12,'generation':0,'weapon':0}
+        z.step(a,{'p':p},12)
+        self.assertLess(p['hp'],100)
+        p['hp']=100
+        for i in range(4):
+            z.apply_hits(a,p,[{'seq':str(i),'id':m['id'],'life':0}],13+i,0)
+        self.assertEqual(m['hp'],0)
+        z.step(a,{},m['until']+0.1)
+        self.assertEqual(m['state'],'rise')
+        self.assertEqual(m['hp'],z.HP)
+        self.assertEqual(m['life'],1)
+        z.step(a,{},m['until']+0.2)
+        self.assertNotEqual(m['state'],'rise')
+    def test_dedup(self):
+        a=z.initial(10); m=a['mobs'][0]
+        p={'map_id':'bosses','pos':[m['x'],0,m['z']],'hp':100,'generation':0,'weapon':1}
+        hit={'seq':'a','id':0,'life':0}
+        z.apply_hits(a,p,[hit],11,0)
+        z.apply_hits(a,p,[hit],12,0)
+        self.assertEqual(m['hp'],105)
+if __name__=='__main__': unittest.main()
