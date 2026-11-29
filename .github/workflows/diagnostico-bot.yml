@@ -43,7 +43,16 @@ jobs:
               await process_frame
               var target_sks = target.find_children("*","Skeleton3D",true,false)
               var target_aps = target.find_children("*","AnimationPlayer",true,false)
-              print("TARGET skeletons=",target_sks.size()," players=",target_aps.size())
+              var target_meshes = target.find_children("*","MeshInstance3D",true,false)
+              var target_trees = target.find_children("*","AnimationTree",true,false)
+              print("TARGET skeletons=",target_sks.size()," players=",target_aps.size()," meshes=",target_meshes.size()," animation_trees=",target_trees.size())
+              for mi in target_meshes:
+                  var skel_node = mi.get_node_or_null(mi.skeleton)
+                  var bind_count = mi.skin.get_bind_count() if mi.skin != null else -1
+                  print("MESH path=",mi.get_path()," mesh=",mi.mesh," skin=",mi.skin," binds=",bind_count," skeleton_path=",mi.skeleton," resolved=",skel_node)
+              for tree_node in target_trees:
+                  print("ANIMATION_TREE active=",tree_node.active," player=",tree_node.anim_player," root=",tree_node.tree_root)
+
               if target_sks.is_empty() or target_aps.is_empty():
                   print("FAIL: target needs Skeleton3D and AnimationPlayer"); quit(1); return
               var tsk: Skeleton3D = target_sks[0]
