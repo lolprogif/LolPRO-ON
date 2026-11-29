@@ -83,8 +83,56 @@ jobs:
               if ap.current_animation!="bot_external/BotIdle" or not ap.is_playing() or ap.current_animation_position<0.1 or changed<10:
                   print("WORLD TEST FAIL: real World did not advance X Bot Idle")
                   quit(1)
+                  return
+              print("WORLD TEST PASS: actual World scene advances X Bot Idle")
+              world.set_physics_process(false)
+              var failed = false
+              for clip_name in ["BotIdle", "BotWalk", "BotRun"]:
+                  var clip_path = "bot_external/" + clip_name
+                  if not ap.has_animation(clip_path):
+                      print("LOCOMOTION TEST FAIL: missing ",clip_path)
+                      failed = true
+                      continue
+                  var anim: Animation = ap.get_animation(clip_path)
+                  var root_motion_tracks = 0
+                  for track in range(anim.get_track_count()):
+                      if anim.track_get_type(track) != Animation.TYPE_POSITION_3D:
+                          continue
+                      var node_path: NodePath = anim.track_get_path(track)
+                      var bone = ""
+                      if node_path.get_subname_count() > 0:
+                          bone = String(node_path.get_subname(node_path.get_subname_count()-1)).to_lower()
+                      if not (bone.ends_with("hips") or bone.ends_with("root") or bone.ends_with("pelvis") or bone.is_empty()):
+                          continue
+                      if anim.track_get_key_count(track) == 0:
+                          continue
+                      root_motion_tracks += 1
+                      var first: Vector3 = anim.track_get_key_value(track,0)
+                      for key in range(anim.track_get_key_count(track)):
+                          var value: Vector3 = anim.track_get_key_value(track,key)
+                          if absf(value.x-first.x)>0.001 or absf(value.z-first.z)>0.001:
+                              print("ROOT MOTION TEST FAIL: ",clip_path," has horizontal root drift")
+                              failed = true
+                              break
+                  print("ROOT MOTION TEST ",clip_path," tracks=",root_motion_tracks," flat=true")
+              world.animate("Walking",0.82)
+              if ap.current_animation!="bot_external/BotWalk" or absf(ap.speed_scale-0.82)>0.001:
+                  print("LOCOMOTION TEST FAIL: walking state/speed ",ap.current_animation," rate=",ap.speed_scale)
+                  failed = true
               else:
-                  print("WORLD TEST PASS: actual World scene advances X Bot Idle")
-                  quit(0)
+                  print("LOCOMOTION TEST PASS: walk state and cadence rate")
+              world.animate("Running",1.0)
+              if ap.current_animation!="bot_external/BotRun" or absf(ap.speed_scale-1.0)>0.001:
+                  print("LOCOMOTION TEST FAIL: running state/speed ",ap.current_animation," rate=",ap.speed_scale)
+                  failed = true
+              else:
+                  print("LOCOMOTION TEST PASS: run state and cadence rate")
+              world.animate("Idle")
+              if ap.current_animation!="bot_external/BotIdle" or absf(ap.speed_scale-1.0)>0.001:
+                  print("LOCOMOTION TEST FAIL: idle did not reset animation speed")
+                  failed = true
+              else:
+                  print("LOCOMOTION TEST PASS: idle reset")
+              quit(1 if failed else 0)
           EOF
           /tmp/godot/Godot_v4.7.2-stable_linux.x86_64 --headless --path . --script res://world_check.gd
