@@ -556,7 +556,8 @@ func animate(state):
 				var wanted: Array = {
 					"Idle":["idle loop","idle","standing","stand","wait"],
 					"Walking":["agentwalk","walk loop","walking","walk"],
-					"Running":["run loop","running","run"],
+					# Use the uploaded AgentWalk clip for running too, with a faster playback rate.
+					"Running":["agentwalk","walk loop","walking","walk","run loop","running","run"],
 					"Jumping":["jump"],
 					"Attack1":["agentjab","jab","sword slash","slash"],
 					"Attack2":["agentcross","cross","sword thrust","thrust"]
