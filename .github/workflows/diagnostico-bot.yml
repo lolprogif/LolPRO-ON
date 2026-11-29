@@ -13,9 +13,9 @@ jobs:
       - uses: actions/checkout@v4
       - name: Godot
         run: |
-          curl -fL https://github.com/godotengine/godot-builds/releases/download/4.5.1-stable/Godot_v4.5.1-stable_linux.x86_64.zip -o /tmp/godot.zip
+          curl -fL https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_linux.x86_64.zip -o /tmp/godot.zip
           unzip -o /tmp/godot.zip -d /tmp
-          chmod +x /tmp/Godot_v4.5.1-stable_linux.x86_64
+          chmod +x /tmp/Godot_v4.7.2-stable_linux.x86_64
       - name: Testar FBX isoladamente
         run: |
           mkdir -p /tmp/bot-test
@@ -133,10 +133,10 @@ jobs:
                       var a: Quaternion = before[i]
                       var b: Quaternion = tsk.get_bone_pose_rotation(i)
                       if absf(a.dot(b))<0.99999: changed+=1
-                  print("PLAYBACK ",name," playing=",tap.is_playing()," current=",tap.current_animation," changed_bone_poses=",changed)
+                  print("PLAYBACK ",name," playing=",tap.is_playing()," process=",tap.is_processing()," physics_process=",tap.is_physics_processing()," current=",tap.current_animation," changed_bone_poses=",changed)
                   if not tap.is_playing() or tap.current_animation!=full or changed==0: failed=true
                   tap.stop()
               quit(1 if failed else 0)
           EOF
-          /tmp/Godot_v4.5.1-stable_linux.x86_64 --headless --editor --path /tmp/bot-test --import
-          /tmp/Godot_v4.5.1-stable_linux.x86_64 --headless --path /tmp/bot-test --script res://check.gd
+          /tmp/Godot_v4.7.2-stable_linux.x86_64 --headless --editor --path /tmp/bot-test --import
+          /tmp/Godot_v4.7.2-stable_linux.x86_64 --headless --path /tmp/bot-test --script res://check.gd
