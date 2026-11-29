@@ -543,6 +543,30 @@ jobs:
               var reticle_aim_ok: bool = is_equal_approx(world.rifle_ray_sphere(Vector3.ZERO,Vector3.FORWARD,Vector3(0,0,-5),0.4),4.6) and world.rifle_ray_sphere(Vector3.ZERO,Vector3.FORWARD,Vector3(2,0,-5),0.4)<0.0 and world.rifle_ray_sphere(Vector3.ZERO,Vector3.FORWARD,Vector3(0,0,5),0.4)<0.0
               var reticle = shortcut_hud.rifle_crosshair
               reticle_aim_ok = reticle_aim_ok and is_instance_valid(reticle) and reticle.mouse_filter==Control.MOUSE_FILTER_IGNORE and reticle.size.x<=20 and reticle.size.y<=20
+              # Real scene integration, not just ray math: fire without selecting a target.
+              world.current_map = "bosses"
+              world.player.position = Vector3(1000,0.75,1005)
+              world.camera.global_position = Vector3(996,1.6,1005)
+              world.camera.look_at(Vector3(1025,1.05,1005),Vector3.UP)
+              var shot_dummy := ComboTarget.new()
+              root.add_child(shot_dummy)
+              shot_dummy.global_position = Vector3(1025,0,1005)
+              shot_dummy.add_to_group("attackable")
+              world.combat_target = null
+              world.show_gear(world.player,{"weapon":1})
+              world.rifle_mode.ammo = 3
+              world.attack_cooldown = 0.0
+              var direct_hit: Dictionary = world.rifle_aim_hit()
+              reticle_aim_ok = reticle_aim_ok and direct_hit.get("target")==shot_dummy
+              world.fire_rifle(true,true)
+              reticle_aim_ok = reticle_aim_ok and shot_dummy.hits==1 and world.rifle_mode.ammo==2 and world.combat_target==null
+              world.camera.look_at(Vector3(1025,1.05,1030),Vector3.UP)
+              world.fire_rifle(true,true)
+              reticle_aim_ok = reticle_aim_ok and shot_dummy.hits==1 and world.rifle_mode.ammo==1
+              shot_dummy.remove_from_group("attackable")
+              shot_dummy.queue_free()
+              world.show_gear(world.player,{"weapon":0})
+              world.current_map = "valoria"
               print("RIFLE CENTER AIM AND SMALL CROSSHAIR RESULT ",reticle_aim_ok)
               if not reticle_aim_ok: failed = true
               print("ZOMBIE MODEL RESULT ",zombies_ok)

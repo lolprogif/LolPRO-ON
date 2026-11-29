@@ -128,7 +128,7 @@ def apply_hits(arena,me,hits,now,generation):
         m=arena['mobs'][int(i)]
         if m['hp']<=0 or m['state']=='rise' or hit.get('life')!=m['life']: continue
         armed=bool(me.get('weapon',0))
-        max_range=21.5 if armed else 3.2
+        max_range=31.5 if armed else 3.2
         if distance(pos2(me),(m['x'],m['z']))>max_range: continue
         # Server determines damage and rate; the client does not send damage.
         if now-me.get('zombie_last_hit',-100)<0.16: continue

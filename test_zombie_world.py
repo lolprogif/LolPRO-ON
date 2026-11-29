@@ -37,7 +37,7 @@ class ArenaTest(unittest.TestCase):
         a.pop('hp_version'); m['hp']=120
         z.migrate(a)
         self.assertEqual(m['hp'],100)
-        p={'map_id':'bosses','pos':[m['x']+8,0,m['z']],'hp':100,'generation':0,'weapon':1}
+        p={'map_id':'bosses','pos':[m['x']+25,0,m['z']],'hp':100,'generation':0,'weapon':1}
         for i in range(20):
             z.apply_hits(a,p,[{'seq':str(i),'id':0.0,'life':0}],11+i*0.25,0)
             self.assertEqual(m['hp'],100-(i+1)*5)
