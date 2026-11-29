@@ -94,7 +94,8 @@ var attack_cooldown := 0.0
 var bot_combo_serial: int = 0
 var rifle_mode = preload("res://rifle_mode.gd").new()
 var rifle_crosshair_on_target: bool = false
-const RIFLE_RANGE := 20.0
+const RIFLE_RANGE := 60.0
+const RIFLE_AIM_ASSIST_DOT := 0.985
 var portal_guard: Node3D
 var boss_return_guard: Node3D
 var ammo_shop_guard: Node3D
@@ -860,6 +861,8 @@ func _notification(what: int):
 func rotate_camera_drag(relative: Vector2, sensitivity: float = 1.0) -> void:
 	yaw -= relative.x * 0.003 * sensitivity
 	pitch = clampf(pitch - relative.y * 0.003 * sensitivity,-AIM_PITCH_LIMIT,AIM_PITCH_LIMIT)
+	# Apply aim immediately, not one physics frame after a mouse/touch shot.
+	pivot.rotation = Vector3(pitch,yaw,0)
 
 func _input(event):
 	if not camera_mouse_pending: return
@@ -1027,7 +1030,14 @@ func _physics_process(delta):
 			click_destination = combat_target.global_position
 			var attack_offset := click_destination-player.global_position
 			attack_offset.y = 0
-			if attack_offset.length() > 1.85:
+			if rifle_mode.is_equipped(models.get("Avatar")):
+				# Ranged combat never runs up to a selected mob.
+				click_moving = false
+				if attack_offset.length()<=RIFLE_RANGE:
+					player.rotation.y = atan2(attack_offset.x,attack_offset.z)
+					if attack_cooldown<=0.0: attack(false)
+				else: auto_attack = false
+			elif attack_offset.length() > 1.85:
 				direction = attack_offset.normalized()
 				click_moving = true
 			else:
@@ -1105,6 +1115,8 @@ func _physics_process(delta):
 	if pitch > 0.0:
 		orbit_distance = minf(distance,maxf(0.8,(pivot.position.y-player.position.y-0.25)/maxf(sin(pitch),0.001)))
 	camera.position.z = minf(orbit_distance,lerpf(camera.position.z,orbit_distance,1.0-exp(-12.0*delta)))
+	# Shoulder offset keeps the player model clear of the tiny centered reticle.
+	camera.position.x = lerpf(camera.position.x,0.72 if armed else 0.0,1.0-exp(-12.0*delta))
 	# The reticle and manual shots use the very same center-screen ray.
 	rifle_crosshair_on_target = false
 	if armed:
@@ -1255,6 +1267,10 @@ func rifle_ray_sphere(origin: Vector3, direction: Vector3, center: Vector3, radi
 	if forward+half_chord<0.0: return -1.0
 	return maxf(0.0,forward-half_chord)
 
+func rifle_target_distance(candidate: Node3D) -> float:
+	var difference := candidate.global_position-player.global_position
+	return Vector2(difference.x,difference.z).length()
+
 func rifle_aim_hit(selected: Node3D = null) -> Dictionary:
 	var gun_origin := player.global_position+Vector3.UP*(0.65 if crouching else 1.0)
 	var center := get_viewport().get_visible_rect().size*0.5
@@ -1264,7 +1280,7 @@ func rifle_aim_hit(selected: Node3D = null) -> Dictionary:
 		# Preserve click-to-target auto attack; manual shooting never snaps to a selection.
 		ray_origin = gun_origin
 		direction = (selected.global_position+Vector3.UP*1.05-ray_origin).normalized()
-	var ray_range := RIFLE_RANGE+ray_origin.distance_to(gun_origin)
+	var ray_range := RIFLE_RANGE+ray_origin.distance_to(gun_origin)+2.0
 	var end_point := ray_origin+direction*ray_range
 	var wall_query := PhysicsRayQueryParameters3D.create(ray_origin,end_point)
 	wall_query.exclude = [player.get_rid()]
@@ -1277,7 +1293,7 @@ func rifle_aim_hit(selected: Node3D = null) -> Dictionary:
 		var candidate := node as Node3D
 		if not target_is_alive(candidate) or not candidate.has_method("take_damage"): continue
 		if is_instance_valid(selected) and candidate!=selected: continue
-		if candidate.global_position.distance_to(player.global_position)>RIFLE_RANGE: continue
+		if rifle_target_distance(candidate)>RIFLE_RANGE: continue
 		# Ignore creatures behind the shooter, even if the orbit camera sees them.
 		if (candidate.global_position+Vector3.UP-gun_origin).dot(direction)<-0.45: continue
 		var hit_distance := -1.0
@@ -1294,6 +1310,34 @@ func rifle_aim_hit(selected: Node3D = null) -> Dictionary:
 		best=candidate
 		best_distance=hit_distance
 		best_point=impact
+	# If the thin center ray narrowly misses an animated limb or torso, allow
+	# a small, visible aim assist. A direct hit always wins. No selected mob
+	# is required, and a shot cannot pass through a wall or target behind us.
+	if not is_instance_valid(best) and not is_instance_valid(selected):
+		var best_alignment := RIFLE_AIM_ASSIST_DOT
+		for node in get_tree().get_nodes_in_group("attackable"):
+			var candidate := node as Node3D
+			if not target_is_alive(candidate) or not candidate.has_method("take_damage"): continue
+			if rifle_target_distance(candidate)>RIFLE_RANGE: continue
+			var body_point := candidate.global_position+Vector3.UP*1.05
+			var to_body := body_point-ray_origin
+			if camera.is_position_behind(body_point) or to_body.length_squared()<0.01: continue
+			if (body_point-gun_origin).dot(direction)<0.0: continue
+			var alignment := direction.dot(to_body.normalized())
+			if alignment<=best_alignment: continue
+			# Limit aim assistance in world space as well, so it does not grow at 60m.
+			if to_body.cross(direction).length()>1.1: continue
+			var sight := PhysicsRayQueryParameters3D.create(ray_origin,body_point)
+			sight.exclude = [player.get_rid()]
+			var sight_hit := get_world_3d().direct_space_state.intersect_ray(sight)
+			if not sight_hit.is_empty() and sight_hit.get("collider")!=candidate: continue
+			var muzzle := PhysicsRayQueryParameters3D.create(gun_origin,body_point)
+			muzzle.exclude = [player.get_rid()]
+			var obstruction := get_world_3d().direct_space_state.intersect_ray(muzzle)
+			if not obstruction.is_empty() and obstruction.get("collider")!=candidate: continue
+			best=candidate
+			best_alignment=alignment
+			best_point=body_point
 	if not is_instance_valid(best):
 		var offset := best_point-gun_origin
 		if offset.length()>RIFLE_RANGE: best_point=gun_origin+offset.normalized()*RIFLE_RANGE
@@ -1314,7 +1358,8 @@ func fire_rifle(manual: bool, _directional: bool) -> void:
 	var selected: Node3D = combat_target if not manual and target_is_alive(combat_target) else null
 	var result := rifle_aim_hit(selected)
 	var best: Node3D = result.get("target")
-	if is_instance_valid(best): best.take_damage(15)
+	if is_instance_valid(best):
+		best.take_damage(5 if best.has_meta("zombie_mob") else 15)
 	show_m4_effect(bot,result["point"])
 
 func show_m4_effect(bot: Node3D, end_point: Vector3) -> void:
@@ -2131,7 +2176,7 @@ func click_world(screen_pos: Vector2, allow_ground: bool = true, mobile_interact
 		if mobile_interaction and not combat_target.is_in_group("attackable"):
 			if select_remote_at(screen_pos,true): return
 		click_destination = combat_target.global_position
-		click_moving = true
+		click_moving = not rifle_mode.is_equipped(models.get("Avatar"))
 		auto_attack = true
 	elif allow_ground and not hit.is_empty():
 		auto_attack = false
