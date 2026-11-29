@@ -934,8 +934,8 @@ func attack(manual: bool = true):
 		admin_animation_until = 0
 		current = ""
 		if not play_agent_punch(punch_clip):
-			# Never substitute a sword/other attack clip for the requested punch.
-			play_agent_procedural_punch(models.get("Avatar"), brute_attack_index % 2 == 1)
+			# Do not replace a missing uploaded punch with a generated or generic attack.
+			push_warning("Animação Jab/Cross não disponível: "+punch_clip)
 		current = "Attack1" if brute_attack_index % 2 == 1 else "Attack2"
 		admin_animation_until = Time.get_ticks_msec() + 580
 		attack_anim_until = admin_animation_until
