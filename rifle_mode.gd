@@ -2,6 +2,7 @@ extends RefCounted
 # Separate animation library; the original unarmed clips are never replaced.
 const DIRECTIONS = ["forward","forward right","right","backward right","backward","backward left","left","forward left"]
 const PACK = "res://assets/animations/rifle/"
+const M4_PROP = "res://assets/weapons/M4ThirdPerson.glb"
 var clip_cache: Dictionary = {}
 
 func find_bot(node: Node3D) -> Node3D:
@@ -28,11 +29,13 @@ func equip(world: Node3D, bot: Node3D, enabled: bool) -> void:
 			visual = Node3D.new()
 			visual.name = "RiflePreview"
 			bot.add_child(visual)
-			# Stylized in-game placeholder; the uploaded FBX contains no rifle mesh.
-			world.add_gear_detail(visual,Vector3(0,0.035,0.12),Vector3(0.09,0.11,0.42),Color("303b46"))
-			world.add_gear_detail(visual,Vector3(0,0.035,0.41),Vector3(0.045,0.045,0.24),Color("202831"))
-			world.add_gear_detail(visual,Vector3(0,-0.055,0.08),Vector3(0.075,0.16,0.10),Color("303b46"))
-			world.add_gear_detail(visual,Vector3(0,0.03,-0.20),Vector3(0.075,0.09,0.24),Color("444d55"))
+			var prop = load(M4_PROP) if ResourceLoader.exists(M4_PROP) else null
+			if prop is PackedScene:
+				var rifle := prop.instantiate() as Node3D
+				rifle.name = "M4Model"
+				visual.add_child(rifle)
+			else:
+				push_warning("Modelo M4 não preparado; execute tools/extract_rifle_pack.py antes de importar.")
 			ap.mixer_applied.connect(update_visual.bind(bot,sk,visual))
 		visual.show()
 	else:
@@ -46,6 +49,7 @@ func equip(world: Node3D, bot: Node3D, enabled: bool) -> void:
 		ap.seek(0.0,true)
 		ap.advance(0.0)
 		sk.force_update_all_bone_transforms()
+		if enabled and is_instance_valid(visual): update_visual(bot,sk,visual)
 
 func request_aim(bot: Node3D) -> void:
 	if is_equipped(bot): bot.set_meta("rifle_aim_until",Time.get_ticks_msec()+700)

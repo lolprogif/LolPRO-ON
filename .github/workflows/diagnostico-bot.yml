@@ -10,6 +10,8 @@ on:
       - 'assets/animations/agent/*.fbx'
       - 'assets/animations/agent/*.zip'
       - 'tools/extract_rifle_pack.py'
+      - 'tools/prepare_m4.py'
+      - 'assets/m4_-_fps_weapon_animations_pack_v.1.glb'
       - 'rifle_mode.gd'
       - 'hud.gd'
       - 'network.gd'
@@ -422,6 +424,14 @@ jobs:
               shortcut_ok = shortcut_ok and shortcut_hud.weapon==1 and world.rifle_mode.is_equipped(actor)
               shortcut_hud.activate_shortcut("weapon")
               shortcut_ok = shortcut_ok and shortcut_hud.weapon==0 and not world.rifle_mode.is_equipped(actor)
+              var m4_ok: bool = is_instance_valid(shortcut_hud.m4_icon) and ResourceLoader.exists("res://assets/weapons/M4ThirdPerson.glb")
+              shortcut_hud.activate_shortcut("weapon")
+              var m4_prop := actor.get_node_or_null("RiflePreview/M4Model")
+              m4_ok = m4_ok and is_instance_valid(m4_prop) and m4_prop.find_children("*Mag2*","Node",true,false).is_empty() and m4_prop.find_children("*Hand*","Node",true,false).is_empty()
+              m4_ok = m4_ok and shortcut_hud.quick_buttons[0].icon == shortcut_hud.m4_icon
+              shortcut_hud.activate_shortcut("weapon")
+              print("M4 MODEL AND ICON RESULT ",m4_ok)
+              if not m4_ok: failed = true
               print("CUSTOM SHORTCUT RESULT ",shortcut_ok)
               if not shortcut_ok: failed = true
               var focus_ok: bool = true
