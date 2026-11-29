@@ -133,6 +133,7 @@ func _ready():
 		if xbot_model != null:
 			player.add_child(xbot_model)
 			models["Avatar"] = xbot_model
+			setup_agent_external_animations.call_deferred(xbot_model)
 			using_agent = false
 			using_brute = false
 	else:
@@ -309,7 +310,7 @@ func setup_agent_external_animations(actor_override: Node3D = null):
 			continue
 		var transferred := Animation.new()
 		transferred.length = source_clip.length
-		transferred.loop_mode = Animation.LOOP_LINEAR if clip_name == "AgentWalk" else Animation.LOOP_NONE
+		transferred.loop_mode = Animation.LOOP_LINEAR if clip_name in ["AgentWalk","AgentRun"] else Animation.LOOP_NONE
 		for track in range(source_clip.get_track_count()):
 			var track_type := source_clip.track_get_type(track)
 			if track_type not in [Animation.TYPE_ROTATION_3D, Animation.TYPE_POSITION_3D, Animation.TYPE_SCALE_3D]: continue
@@ -530,6 +531,12 @@ func animate(state):
 		var anim = actor.find_children("*","AnimationPlayer",true,false)
 		if not anim.is_empty():
 			var ap: AnimationPlayer = anim[0]
+			# The X Bot uses the two uploaded Mixamo locomotion clips, retargeted to its skeleton.
+			var xbot_clip := {"Walking":"agent_external/AgentWalk","Running":"agent_external/AgentRun"}.get(state,"")
+			if not String(xbot_clip).is_empty() and ap.has_animation(String(xbot_clip)):
+				ap.stop()
+				ap.play(String(xbot_clip),0.10,1.0)
+				return
 			var desired := ""
 			if using_agent:
 				var wanted: Array = {
