@@ -645,6 +645,7 @@ func setup_bot_gait_layer(actor: Node3D, ap: AnimationPlayer, sk: Skeleton3D) ->
 	actor.set_meta("bot_gait_weight",0.0)
 	ap.mixer_applied.connect(apply_bot_gait_layer.bind(actor,ap,sk))
 	ap.mixer_applied.connect(align_bot_attack_forward.bind(actor,ap,sk))
+	ap.mixer_applied.connect(apply_sword_carry_pose.bind(actor,ap,sk))
 
 func update_bot_gait(actor: Node3D, state: String, rate: float, delta: float) -> void:
 	if not is_instance_valid(actor) or not actor.has_meta("bot_gait_clips"): return
@@ -1517,6 +1518,48 @@ func signature_reset_gear(actor: Node3D) -> void:
 func sword_equipped(actor: Node3D) -> bool:
 	return is_instance_valid(actor) and bool(actor.get_meta("sword_equipped",false))
 
+# Right-hand carry stance, independent of the imported blade's original axes.
+# Do not overwrite the sword combo: the grip follows the animated wrist.
+func apply_sword_carry_pose(bot: Node3D, ap: AnimationPlayer, sk: Skeleton3D) -> void:
+	if not sword_equipped(bot) or rifle_mode.is_equipped(bot): return
+	if not ap.current_animation in ["bot_external/BotIdle","bot_external/BotWalk","bot_external/BotRun","bot_external/BotJump","bot_external/BotCrouchIdle","bot_external/BotCrouchWalk"]: return
+	var attachment := sk.get_node_or_null("OneHandSword") as BoneAttachment3D
+	if not is_instance_valid(attachment): return
+	var grip := attachment.get_node_or_null("SwordGrip") as Node3D
+	if not is_instance_valid(grip): return
+	var upper := find_compatible_bone(sk,"rightarm")
+	var fore := find_compatible_bone(sk,"rightforearm")
+	var hand := find_compatible_bone(sk,"righthand")
+	var left := find_compatible_bone(sk,"leftarm")
+	if upper<0 or fore<0 or hand<0 or left<0: return
+	var forward := bot_attack_forward(bot,sk)
+	var up := (sk.global_basis.inverse()*Vector3.UP).normalized()
+	var side := bot_attack_flat(sk.get_bone_global_pose(upper).origin-sk.get_bone_global_pose(left).origin,up).normalized()
+	if side.length_squared()<0.01: side = up.cross(forward).normalized()
+	var upper_vector := sk.get_bone_global_pose(fore).origin-sk.get_bone_global_pose(upper).origin
+	var upper_goal := (-up*0.94+forward*0.25+side*0.18).normalized()
+	bot_rotate_pose_toward(sk,upper,upper_vector,upper_goal,0.95,PI)
+	var lower_vector := sk.get_bone_global_pose(hand).origin-sk.get_bone_global_pose(fore).origin
+	var lower_goal := (forward*0.91-up*0.30+side*0.12).normalized()
+	bot_rotate_pose_toward(sk,fore,lower_vector,lower_goal,0.97,PI)
+	# The hand stays naturally aligned with the forearm, with the palm at the handle.
+	var middle := find_compatible_bone(sk,"rightHandMiddle1")
+	if middle>=0:
+		var hand_vector := sk.get_bone_global_pose(middle).origin-sk.get_bone_global_pose(hand).origin
+		bot_rotate_pose_toward(sk,hand,hand_vector,lower_goal,0.85,PI)
+	var hand_world := sk.global_transform*sk.get_bone_global_pose(hand)
+	var palm := hand_world.origin
+	if middle>=0: palm = palm.lerp(sk.to_global(sk.get_bone_global_pose(middle).origin),0.72)
+	# In the reference stance the blade faces forward and up, away from the leg.
+	var blade_axis := (sk.global_basis*(forward*0.70+up*0.70+side*0.15)).normalized()
+	var world_side := (sk.global_basis*side).normalized()
+	var blade_right := (world_side-blade_axis*world_side.dot(blade_axis)).normalized()
+	if blade_right.length_squared()<0.01: blade_right = Vector3.UP.cross(blade_axis).normalized()
+	var blade_up := blade_axis.cross(blade_right).normalized()
+	var desired := Transform3D(Basis(blade_right,blade_up,blade_axis).scaled(Vector3.ONE*0.62),palm)
+	# Local grip is preserved during the combo, so the sword rotates with the hand.
+	grip.transform = hand_world.affine_inverse()*desired
+
 func equip_sword(bot: Node3D, enabled: bool) -> void:
 	if not is_instance_valid(bot): return
 	var skeletons := bot.find_children("*","Skeleton3D",true,false)
@@ -1536,17 +1579,30 @@ func equip_sword(bot: Node3D, enabled: bool) -> void:
 	attachment.name = "OneHandSword"
 	sk.add_child(attachment)
 	attachment.bone_name = sk.get_bone_name(hand)
+	var grip := Node3D.new()
+	grip.name = "SwordGrip"
+	attachment.add_child(grip)
 	var blade := scene.instantiate() as Node3D
 	if blade==null:
 		attachment.queue_free()
 		return
 	blade.name = "SwordModel"
-	attachment.add_child(blade)
-	var unit_scale := sk.global_basis.get_scale()
-	blade.scale = Vector3(0.62/maxf(absf(unit_scale.x),0.0001),0.62/maxf(absf(unit_scale.y),0.0001),0.62/maxf(absf(unit_scale.z),0.0001))
-	blade.rotation.y = PI*0.5
-	blade.position.y = 0.045/maxf(absf(unit_scale.y),0.0001)
+	grip.add_child(blade)
+	# GLB mesh points along its native +Z, with a -90 degree X node rotation.
+	# Normalize the mesh axes and center the narrow handle (z=-0.16) at the grip.
+	var mesh_node := blade as MeshInstance3D
+	if mesh_node==null:
+		var meshes := blade.find_children("*","MeshInstance3D",true,false)
+		if not meshes.is_empty(): mesh_node = meshes[0] as MeshInstance3D
+	if is_instance_valid(mesh_node):
+		var mesh_relative := grip.global_transform.affine_inverse()*mesh_node.global_transform
+		blade.transform = Transform3D(Basis.IDENTITY,Vector3(0,0,0.16))*mesh_relative.affine_inverse()*blade.transform
+	var hand_world := sk.global_transform*sk.get_bone_global_pose(hand)
+	var unit_scale := hand_world.basis.get_scale()
+	grip.scale = Vector3(0.62/maxf(absf(unit_scale.x),0.0001),0.62/maxf(absf(unit_scale.y),0.0001),0.62/maxf(absf(unit_scale.z),0.0001))
 	bot.set_meta("sword_equipped",true)
+	var aps := bot.find_children("*","AnimationPlayer",true,false)
+	if not aps.is_empty(): apply_sword_carry_pose(bot,aps[0] as AnimationPlayer,sk)
 
 func show_gear(actor: Node3D, data: Dictionary):
 	var flags: Dictionary = data.get("gear",{}).duplicate()
