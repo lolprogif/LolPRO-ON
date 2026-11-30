@@ -130,11 +130,15 @@ func install_shrine(parent: Node3D) -> bool:
 # scripts are added by these decorative resources. Preserve original materials.
 func place_model(parent: Node3D, file: String, label: String, pos: Vector3, dimensions: Vector3, yaw: float = 0.0, stretch: bool = false) -> Node3D:
 	var path := "res://"+file
-	if not ResourceLoader.exists(path): return null
+	if not ResourceLoader.exists(path):
+		push_warning("Valoria resource missing: "+path)
+		return null
 	if not imported_models.has(path):
 		imported_models[path] = load(path) as PackedScene
 	var packed := imported_models[path] as PackedScene
-	if packed == null: return null
+	if packed == null:
+		push_warning("Valoria resource is not a scene: "+path)
+		return null
 	var holder := Node3D.new()
 	holder.name = label
 	parent.add_child(holder)
@@ -153,12 +157,26 @@ func place_model(parent: Node3D, file: String, label: String, pos: Vector3, dime
 		var bounds: AABB = (holder.global_transform.affine_inverse()*mesh.global_transform)*mesh.get_aabb()
 		merged = merged.merge(bounds) if found else bounds
 		found = true
-	if not found or minf(merged.size.x,minf(merged.size.y,merged.size.z)) < 0.001:
+	# Flat meshes (animated water sheets, banners) can have zero depth.
+	# Fit only the nondegenerate axes and keep a finite scale on the others.
+	var ratios := Vector3.ONE
+	var factor: float = INF
+	var valid_axes := 0
+	if found:
+		for axis in range(3):
+			if merged.size[axis] > 0.0001:
+				ratios[axis] = dimensions[axis] / merged.size[axis]
+				factor = minf(factor,ratios[axis])
+				valid_axes += 1
+	if not found or valid_axes < 2:
+		push_warning("Valoria model has insufficient mesh bounds: "+file+" "+str(merged))
 		holder.queue_free()
 		return null
-	var ratios := dimensions / merged.size
-	var factor := minf(ratios.x,minf(ratios.y,ratios.z))
+	for axis in range(3):
+		if merged.size[axis] <= 0.0001:
+			ratios[axis] = factor
 	var fitted := ratios if stretch else Vector3.ONE*factor
+	print("VALORIA PROP ",label," bounds=",merged," scale=",fitted)
 	pivot.scale = fitted
 	pivot.position = -Vector3(merged.get_center().x,merged.position.y,merged.get_center().z)*fitted
 	holder.position = pos
