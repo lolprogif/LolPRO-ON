@@ -141,7 +141,7 @@ def apply_hits(arena,me,hits,now,generation):
         # Server determines damage and rate; the client does not send damage.
         if now-me.get('zombie_last_hit',-100)<0.16: continue
         me['zombie_last_hit']=now
-        damage=rifle_damage(dist) if armed else HIT_DAMAGE
+        damage=rifle_damage(dist) if armed else (20 if me.get('gear',{}).get('sword',0) else HIT_DAMAGE)
         m['hp']=max(0,m['hp']-damage)
         if m['hp']==0: m.update(state='dead',until=now+RESPAWN)
         else: m.update(state='hit',until=now+0.18)

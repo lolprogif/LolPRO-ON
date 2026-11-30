@@ -491,6 +491,29 @@ jobs:
                           carry_ok = carry_ok and carry_axis.dot(Vector3.UP)>0.5 and carry_axis.dot(facing)>0.5
                       print("SWORD CARRY ANGLE RESULT ",carry_ok)
                   shop_ok = shop_ok and carry_ok
+                  # A click produces exactly one slash and one hit, not the full 4.3s combo.
+                  var slash_dummy := ComboTarget.new()
+                  world.add_child(slash_dummy)
+                  slash_dummy.global_position = world.player.global_position+Vector3(0,0,1)
+                  slash_dummy.add_to_group("attackable")
+                  world.combat_target=slash_dummy
+                  world.attack_cooldown=0.0
+                  world.sword_next_strike=0
+                  world.sword_last_strike_ms=-10000
+                  world.attack(false)
+                  var slash_ok: bool = ap.assigned_animation=="bot_external/BotSwordStrike1" and not world.auto_attack
+                  await create_timer(1.0).timeout
+                  slash_ok = slash_ok and slash_dummy.hits==1 and slash_dummy.health==100
+                  world.attack_cooldown=0.0
+                  world.attack(false)
+                  slash_ok = slash_ok and ap.assigned_animation=="bot_external/BotSwordStrike2"
+                  await create_timer(1.0).timeout
+                  slash_ok = slash_ok and slash_dummy.hits==2 and slash_dummy.health==80
+                  print("SWORD SINGLE STRIKE RESULT ",slash_ok)
+                  slash_dummy.remove_from_group("attackable")
+                  slash_dummy.queue_free()
+                  world.combat_target=null
+                  shop_ok = shop_ok and slash_ok
                   shortcut_hud.item_action("sword")
                   shop_ok = shop_ok and not world.sword_equipped(actor)
                   world.player.position = saved_pos
