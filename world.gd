@@ -2076,15 +2076,11 @@ func refinement_glow(mesh: MeshInstance3D, mat: StandardMaterial3D, rank: int):
 
 # Valoria: procedural oriental-fantasy starter town.
 func create_valoria():
-	var stone := Color("343b43")
 	var dark_stone := Color("202832")
 	var roof := Color("171f2b")
 	var gold := Color("a77b3e")
 	var wood := Color("493329")
-	# Main raised courtyard and the road leading to the temple.
-	map_box("Courtyard", Vector3(0,-0.195,0), Vector3(36,0.45,34), stone)
-	map_box("TempleRoad", Vector3(0,-0.09,-18), Vector3(12,0.3,24), dark_stone)
-	## Continuous paving avoids overlapping decorative road surfaces.
+	# Open grass plaza: the walkable terrain supplies its floor and collision.
 	# Entrance stairs.
 	# Decorative steps sit over a continuous walkable ramp; they do not block the player.
 	for i in range(5):
@@ -2112,17 +2108,7 @@ func create_valoria():
 		temple_lantern(Vector3(x,4.7,-28.9))
 		temple_light(Vector3(x,3.7,-28.5),Color("ffc581"),1.15,8.0)
 	temple_light(Vector3(0,3.5,-30.0),Color("ffc18a"),1.5,9.0)
-	# Separate interior on the same map, preserving network coordinates.
-	map_box("HallFloor",Vector3(0,0.1,70),Vector3(24,0.2,24),stone)
-	for x in [-12.0,12.0]:
-		map_box("HallWall",Vector3(x,4,70),Vector3(1,8,24),dark_stone)
-	for z in [58.0,82.0]:
-		map_box("HallWall",Vector3(0,4,z),Vector3(24,8,1),dark_stone)
-	for x in [-8.0,8.0]:
-		for z in [62.0,70.0,78.0]:
-			map_box("HallColumn",Vector3(x,4,z),Vector3(1.2,8,1.2),stone)
-	map_box("HallCeiling",Vector3(0,8,70),Vector3(24,0.5,24),dark_stone)
-	castle_portal(Vector3(0,2.6,80),Vector3(0,1.2,-35))
+	# Removed unused exterior hall and decorative gate; NPC travel remains unchanged.
 	# Symmetrical houses with clear access to the shop NPC.
 	for side in [-1.0,1.0]:
 		for i in range(3):
@@ -2134,16 +2120,7 @@ func create_valoria():
 				map_box("HouseRoof", Vector3(x,4.5,z), Vector3(8.5,0.55,8.5), roof, false)
 				map_box("HouseDoor", Vector3(x,1.1,z+3.56), Vector3(1.6,2.2,0.18), dark_stone, false)
 				map_box("HouseTrim", Vector3(x,3.25,z+3.7), Vector3(2.0,0.18,0.25), gold, false)
-	# Courtyard lanterns and braziers.
-	for x in [-12.0,12.0]:
-		for z in [-12.0,2.0,15.0]:
-			var stone_lamp: Node3D = valoria_visual.place_model(self,"japanese_stone_lantern.glb","ValoriaStoneLantern"+str(x)+"_"+str(z),Vector3(x,0.03,z),Vector3(1.3,2.8,1.3))
-			map_box("LanternStand", Vector3(x,1.5,z), Vector3(0.65,3.0,0.65), dark_stone).visible = stone_lamp == null
-			# The imported stone lamp already has its own housing; avoid stacking a second lantern.
-			if stone_lamp == null:
-				map_fire(Vector3(x,2.6,z))
-			else:
-				temple_light(Vector3(x,2.1,z),Color("ffc581"),0.95,6.0)
+	# No freestanding plaza lanterns or their collision/light sources.
 	# Open plaza: no boundary wall collision, gate, signs or colored stalls.
 	valoria_visual.mountains(self)
 	valoria_visual.landscape_props(self)

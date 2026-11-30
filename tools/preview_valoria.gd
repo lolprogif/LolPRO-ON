@@ -17,10 +17,6 @@ func capture():
 		push_error("Valoria HDRI did not load")
 		quit(1)
 		return
-	if world.valoria_visual.texture_for("stone_tiles","albedo") == null:
-		push_error("New stone floor texture did not load")
-		quit(1)
-		return
 	if not is_instance_valid(world.get_node_or_null("ValoriaOwnTemple")):
 		push_error("Original temple failed to build")
 		quit(1)
@@ -30,9 +26,14 @@ func capture():
 			push_error("Missing imported visual: "+expected)
 			quit(1)
 			return
-	for removed in ["CourtyardWall","GatePost","ValoriaMarket-1","ValoriaMarket1","ValoriaLake","ValoriaRiverChannel","ValoriaWaterfall","WaterfallFoam","ValoriaJapaneseShrine"]:
+	for removed in ["CourtyardWall","GatePost","ValoriaMarket-1","ValoriaMarket1","ValoriaLake","ValoriaRiverChannel","ValoriaWaterfall","WaterfallFoam","ValoriaJapaneseShrine","Courtyard","TempleRoad","HallFloor","HallWall","HallColumn","HallCeiling","ToriiPillar","ToriiTopBeam","LanternStand"]:
 		if is_instance_valid(world.get_node_or_null(removed)):
 			push_error("Removed object still present: "+removed)
+			quit(1)
+			return
+	for node in world.get_children():
+		if str(node.name).begins_with("ValoriaStoneLantern"):
+			push_error("Freestanding lantern still present: "+str(node.name))
 			quit(1)
 			return
 	# Confirm the new ground is actually collidable below the former map edge.
@@ -49,6 +50,13 @@ func capture():
 		quit(1)
 		return
 	print("VALORIA VALLEY COLLISION PASS ",hit["position"])
+	var grass_query := PhysicsRayQueryParameters3D.create(Vector3(7,5,8),Vector3(7,-2,8))
+	var grass_hit := world.get_world_3d().direct_space_state.intersect_ray(grass_query)
+	if grass_hit.is_empty() or grass_hit.get("collider") != terrain:
+		push_error("Grass plaza collision failed: "+str(grass_hit))
+		quit(1)
+		return
+	print("VALORIA GRASS PLAZA PASS ",grass_hit["position"])
 	world.player.position=Vector3(0,0.1,-2)
 	world.player.rotation.y=PI
 	var cam := Camera3D.new()
@@ -57,7 +65,7 @@ func capture():
 	cam.fov=64.0
 	root.size=Vector2i(1280,720)
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path("res://preview-valoria"))
-	var shots := [[Vector3(0,3.0,6),Vector3(0,6.0,-34),"01-templo"],[Vector3(16,5,5),Vector3(0,6,-34),"02-praca"],[Vector3(125,4,115),Vector3(0,2,0),"03-vale-jogavel"]]
+	var shots := [[Vector3(0,3.0,6),Vector3(0,6.0,-34),"01-templo"],[Vector3(16,5,5),Vector3(0,6,-34),"02-praca"],[Vector3(125,4,115),Vector3(0,2,0),"03-vale-jogavel"],[Vector3(0,3,5),Vector3(0,2,70),"04-praca-verde-sem-bloco"]]
 	for shot in shots:
 		cam.global_position=shot[0]
 		cam.look_at(shot[1])
