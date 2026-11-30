@@ -507,7 +507,7 @@ jobs:
                   carry_ok = carry_ok and world.sword_locomotion_rate("Walking",2.8)>1.5
                   print("SWORD PACK LOCOMOTION RESULT ",carry_ok)
                   shop_ok = shop_ok and carry_ok
-                  # Verify all three strikes retain native XBot bone proportions and moving legs.
+                  # Verify both retained strikes retain native XBot bone proportions and moving legs.
                   world.play_actor_base_animation(actor,"Idle",1.0)
                   ap.seek(0.1,true)
                   var native_positions: Array[Vector3] = []
@@ -517,7 +517,7 @@ jobs:
                       native_scales.append(sk.get_bone_pose_scale(bone))
                   var proportions_ok: bool = true
                   var sword_leg: int = world.find_compatible_bone(sk,"leftupleg")
-                  for strike in range(1,4):
+                  for strike in [1,3]:
                       world.play_bot_punch_on_actor(actor,"BotSwordStrike"+str(strike))
                       world.update_bot_gait(actor,"Running",1.0,0.2)
                       actor.set_meta("bot_gait_phase",0.1)
@@ -555,17 +555,17 @@ jobs:
                   slash_ok = slash_ok and slash_dummy.hits==1 and world.bot_combo_serial==first_serial
                   world.attack_cooldown=0.0
                   world.attack(false)
-                  slash_ok = slash_ok and ap.assigned_animation=="bot_external/BotSwordStrike2"
+                  slash_ok = slash_ok and ap.assigned_animation=="bot_external/BotSwordStrike3" and not ap.has_animation("bot_external/BotSwordStrike2")
                   await create_timer(ap.get_animation(ap.assigned_animation).length / 1.60 + 0.12).timeout
                   slash_ok = slash_ok and slash_dummy.hits==2 and slash_dummy.health==80
                   world.attack_cooldown=0.0
                   world.attack(false)
-                  slash_ok = slash_ok and ap.assigned_animation=="bot_external/BotSwordStrike3"
+                  slash_ok = slash_ok and ap.assigned_animation=="bot_external/BotSwordStrike1"
                   await create_timer(ap.get_animation(ap.assigned_animation).length / 1.60 + 0.12).timeout
-                  slash_ok = slash_ok and slash_dummy.hits==3 and slash_dummy.health==60 and world.sword_next_strike==0 and not ap.has_animation("bot_external/BotSwordStrike4")
+                  slash_ok = slash_ok and slash_dummy.hits==3 and slash_dummy.health==60 and world.sword_next_strike==1 and not ap.has_animation("bot_external/BotSwordStrike4")
                   world.attack_cooldown=0.0
                   world.attack(false)
-                  slash_ok = slash_ok and ap.assigned_animation=="bot_external/BotSwordStrike1"
+                  slash_ok = slash_ok and ap.assigned_animation=="bot_external/BotSwordStrike3"
                   await create_timer(ap.get_animation(ap.assigned_animation).length / 1.60 + 0.12).timeout
                   slash_ok = slash_ok and slash_dummy.hits==4 and slash_dummy.health==40
                   print("SWORD SINGLE STRIKE RESULT ",slash_ok)
@@ -691,3 +691,15 @@ jobs:
               quit(1 if failed else 0)
           EOF
           timeout 180s /tmp/godot/Godot_v4.7.2-stable_linux.x86_64 --headless --path . --script res://world_check.gd
+
+      - name: Renderizar prévia real da espada no Godot
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb xauth libgl1-mesa-dri
+          LIBGL_ALWAYS_SOFTWARE=1 timeout 120s xvfb-run -a -s "-screen 0 1280x720x24" /tmp/godot/Godot_v4.7.2-stable_linux.x86_64 --path . --rendering-method gl_compatibility --script res://tools/preview_sword.gd
+      - name: Disponibilizar imagens da prévia
+        uses: actions/upload-artifact@v4
+        with:
+          name: Previa-espada-Godot
+          path: preview/*.png
+          if-no-files-found: error

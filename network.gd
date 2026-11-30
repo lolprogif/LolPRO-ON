@@ -323,7 +323,7 @@ func update_remote(id,pos: Vector3,angle: float,state: String,display_name: Stri
 	r.state = state
 	if state in ["Attack1","Attack2","Sword1","Sword2","Sword3","Sword4"] and not world.rifle_mode.is_equipped(model):
 		if state.begins_with("Sword"):
-			if state=="Sword4":
+			if state in ["Sword2","Sword4"]:
 				world.play_actor_base_animation(model,"Idle") # compatibility with old clients
 			else:
 				world.play_bot_punch_on_actor(model,"BotSwordStrike"+state.trim_prefix("Sword"))

@@ -425,7 +425,6 @@ func setup_bot_external_animations(actor_override: Node3D = null):
 	sources["BotSwordJump"] = "res://assets/animations/sword_pack/sword and shield jump.fbx"
 	sources["BotSwordCrouchIdle"] = "res://assets/animations/sword_pack/sword and shield crouch idle.fbx"
 	sources["BotSwordStrike1"] = "res://assets/animations/sword_pack/sword and shield slash.fbx"
-	sources["BotSwordStrike2"] = "res://assets/animations/sword_pack/sword and shield attack (4).fbx"
 	sources["BotSwordStrike3"] = "res://assets/animations/sword_pack/sword and shield slash (3).fbx"
 	for clip_name in sources:
 		var transferred: Animation = import_bot_clip(str(sources[clip_name]),str(clip_name),target_skeleton,target_root)
@@ -446,7 +445,7 @@ func setup_bot_external_animations(actor_override: Node3D = null):
 		for locomotion_clip in ["BotIdle", "BotWalk", "BotRun", "BotJabCross", "BotCrouchIdle", "BotCrouchWalk", "BotSwordCombo"]:
 			remove_horizontal_motion(target_ap, "bot_external/" + locomotion_clip, false)
 		remove_horizontal_motion(target_ap, "bot_external/BotJump", true)
-		for sword_clip in ["BotSwordIdle","BotSwordWalk","BotSwordRun","BotSwordJump","BotSwordCrouchIdle","BotSwordCrouchWalk","BotSwordStrike1","BotSwordStrike2","BotSwordStrike3"]:
+		for sword_clip in ["BotSwordIdle","BotSwordWalk","BotSwordRun","BotSwordJump","BotSwordCrouchIdle","BotSwordCrouchWalk","BotSwordStrike1","BotSwordStrike3"]:
 			remove_horizontal_motion(target_ap, "bot_external/" + sword_clip, sword_clip == "BotSwordJump")
 		actor.set_meta("bot_actor",true)
 		setup_bot_gait_layer(actor, target_ap, target_skeleton)
@@ -647,6 +646,7 @@ var sword_next_strike := 0
 var sword_last_strike_ms := -10000
 const PUNCH_SPEED := 1.25
 const SWORD_ATTACK_SPEED := 1.60
+const SWORD_ACTIVE_STRIKES := [1,3]
 # Each slash is independently committed; leave a small neutral recovery window.
 const SWORD_STRIKE_GAP := 0.10
 const SWORD_CHAIN_RESET_MS := 1800
@@ -1394,27 +1394,29 @@ func attack(manual: bool = true, directional: bool = false):
 	var ap: AnimationPlayer = players[0]
 	var using_sword := sword_equipped(actor)
 	var strike_index := 0
+	var strike_number := 1
 	if using_sword:
 		var since_last_strike := Time.get_ticks_msec()-sword_last_strike_ms
 		# No buffered/automatic next slash on release. A fresh press or a still-held
 		# attack is required after the previous strike and its recovery window.
 		if since_last_strike < ceili(SWORD_STRIKE_GAP*1000.0): return
 		if since_last_strike > SWORD_CHAIN_RESET_MS: sword_next_strike=0
-		strike_index=sword_next_strike
-	var attack_clip := "BotSwordStrike"+str(strike_index+1) if using_sword else "BotJabCross"
+		strike_index=sword_next_strike % SWORD_ACTIVE_STRIKES.size()
+		strike_number = int(SWORD_ACTIVE_STRIKES[strike_index])
+	var attack_clip := "BotSwordStrike"+str(strike_number) if using_sword else "BotJabCross"
 	if not ap.has_animation("bot_external/"+attack_clip): return
 	var attack_rate: float = SWORD_ATTACK_SPEED if using_sword else PUNCH_SPEED
 	var duration: float = ap.get_animation("bot_external/"+attack_clip).length/attack_rate
 	if not play_bot_punch(attack_clip): return
 	if using_sword:
-		sword_next_strike=(strike_index+1)%SWORD_HIT_TIMES.size()
+		sword_next_strike=(strike_index+1)%SWORD_ACTIVE_STRIKES.size()
 		sword_last_strike_ms=Time.get_ticks_msec()+ceili(duration*1000.0)
 		# Selecting a target approaches and performs ONE slash; only held attack repeats.
 		auto_attack=false
 		click_moving=false
 	bot_combo_serial += 1
 	var serial := bot_combo_serial
-	current = "Sword"+str(strike_index+1) if using_sword else ("Attack1" if serial % 2 == 1 else "Attack2")
+	current = "Sword"+str(strike_number) if using_sword else ("Attack1" if serial % 2 == 1 else "Attack2")
 	attack_cooldown = duration + (SWORD_STRIKE_GAP if using_sword else 0.04)
 	attack_anim_until = Time.get_ticks_msec() + ceili(duration * 1000.0)
 	var hit_map := current_map
@@ -1765,24 +1767,38 @@ func adjust_sword_locomotion_pose(bot: Node3D, ap: AnimationPlayer, sk: Skeleton
 	var up := (sk.global_basis.inverse()*Vector3.UP).normalized()
 	var torso := sk.get_bone_global_pose(neck).origin-sk.get_bone_global_pose(spine).origin
 	if torso.length_squared()<0.000001: return
-	# Lift the trunk without straightening the bent legs or changing the weapon grip.
-	bot_rotate_pose_toward(sk,spine,torso,up,0.80,deg_to_rad(14.0 if crouched else 16.0))
+	# Keep the run unchanged; increase only the crouched torso correction.
+	bot_rotate_pose_toward(sk,spine,torso,up,0.90 if crouched else 0.80,deg_to_rad(30.0 if crouched else 16.0))
 	if not crouched: return
-	var right := find_compatible_bone(sk,"rightarm")
 	var left := find_compatible_bone(sk,"leftarm")
-	var elbow := find_compatible_bone(sk,"rightforearm")
-	var hand := find_compatible_bone(sk,"righthand")
-	var knee := find_compatible_bone(sk,"rightleg")
-	if right<0 or left<0 or elbow<0 or hand<0 or knee<0: return
-	var shoulder_pos := sk.get_bone_global_pose(right).origin
-	var arm := sk.get_bone_global_pose(elbow).origin-shoulder_pos
-	var side := bot_attack_flat(shoulder_pos-sk.get_bone_global_pose(left).origin,up).normalized()
-	var wrist_pos := sk.get_bone_global_pose(hand).origin
+	var right := find_compatible_bone(sk,"rightarm")
+	var elbow := find_compatible_bone(sk,"leftforearm")
+	var hand := find_compatible_bone(sk,"lefthand")
+	var knee := find_compatible_bone(sk,"leftleg")
+	if left<0 or right<0 or elbow<0 or hand<0 or knee<0: return
+	var shoulder := sk.get_bone_global_pose(left).origin
 	var knee_pos := sk.get_bone_global_pose(knee).origin
-	# Small clearance only if the sword wrist falls below the knee.
-	if (wrist_pos-knee_pos).dot(up)<0.0:
-		var clearance := (arm.normalized()+up*0.40+side*0.22).normalized()
-		bot_rotate_pose_toward(sk,right,arm,clearance,0.75,deg_to_rad(12.0))
+	var outward := bot_attack_flat(shoulder-sk.get_bone_global_pose(right).origin,up).normalized()
+	var upper_len := shoulder.distance_to(sk.get_bone_global_pose(elbow).origin)
+	var margin := maxf(upper_len*0.28,0.001)
+	# Correct only the free left arm. The sword hand, grip and right arm retain
+	# their original animation; the legs stay in the original crouched cycle.
+	for pass_index in range(3):
+		var elbow_pos := sk.get_bone_global_pose(elbow).origin
+		var wrist_pos := sk.get_bone_global_pose(hand).origin
+		var clearance := minf((elbow_pos-knee_pos).dot(up),(wrist_pos-knee_pos).dot(up))
+		if clearance >= margin: break
+		var arm := elbow_pos-shoulder
+		var desired := arm+up*(margin-clearance+upper_len*0.12)+outward*upper_len*0.18
+		bot_rotate_pose_toward(sk,left,arm,desired,1.0,deg_to_rad(22.0))
+		sk.force_update_all_bone_transforms()
+	var elbow_pos := sk.get_bone_global_pose(elbow).origin
+	var wrist_pos := sk.get_bone_global_pose(hand).origin
+	var wrist_clearance := (wrist_pos-knee_pos).dot(up)
+	if wrist_clearance < margin:
+		var forearm := wrist_pos-elbow_pos
+		bot_rotate_pose_toward(sk,elbow,forearm,forearm+up*(margin-wrist_clearance)+outward*upper_len*0.10,1.0,deg_to_rad(35.0))
+		sk.force_update_all_bone_transforms()
 
 func apply_sword_carry_pose(bot: Node3D, ap: AnimationPlayer, sk: Skeleton3D) -> void:
 	if not sword_equipped(bot) or rifle_mode.is_equipped(bot): return
