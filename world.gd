@@ -340,7 +340,7 @@ func find_compatible_bone(skeleton: Skeleton3D, source_name: String) -> int:
 func split_sword_strikes(library: AnimationLibrary, source: Animation) -> void:
 	var neutral := library.get_animation("BotIdle")
 	var upper_tracks := ["spine","spine1","spine2","neck","head","rightshoulder","rightarm","rightforearm","leftshoulder","leftarm","leftforearm"]
-	for index in range(4):
+	for index in range(SWORD_HIT_TIMES.size()):
 		var begin: float = SWORD_CUTS[index]
 		var finish: float = minf(SWORD_CUTS[index+1],source.length)
 		if finish<=begin: continue
@@ -601,8 +601,8 @@ func play_bot_punch(clip_short_name: String) -> bool:
 	if not models.has("Avatar"): return false
 	return play_bot_punch_on_actor(models["Avatar"],clip_short_name)
 
-const SWORD_HIT_TIMES := [0.40,0.42,0.37,0.34]
-const SWORD_CUTS := [0.0,0.72,1.43,2.12,2.95]
+const SWORD_HIT_TIMES := [0.40,0.42,0.37]
+const SWORD_CUTS := [0.0,0.72,1.43,2.12]
 var sword_next_strike := 0
 var sword_last_strike_ms := -10000
 const PUNCH_SPEED := 1.25
@@ -1347,7 +1347,7 @@ func attack(manual: bool = true, directional: bool = false):
 	var duration: float = ap.get_animation("bot_external/"+attack_clip).length/attack_rate
 	if not play_bot_punch(attack_clip): return
 	if using_sword:
-		sword_next_strike=(strike_index+1)%4
+		sword_next_strike=(strike_index+1)%SWORD_HIT_TIMES.size()
 		sword_last_strike_ms=Time.get_ticks_msec()
 		# Selecting a target approaches and performs ONE slash; only held attack repeats.
 		auto_attack=false
@@ -1623,6 +1623,78 @@ func rotate_sword_joint(sk: Skeleton3D, bone: int, from: Vector3, toward: Vector
 	sk.set_bone_pose_rotation(bone,(Quaternion.IDENTITY.slerp(local_correction,weight)*pose_rotation).normalized())
 	sk.force_update_all_bone_transforms()
 
+# Two-bone leg solve in skeleton space: plant each foot, flex the knee
+# toward the anatomical front and keep native thigh/shin lengths.
+func sword_plant_leg(sk: Skeleton3D, thigh: int, shin: int, foot: int, target: Vector3, forward: Vector3, foot_rotation: Quaternion) -> void:
+	var hip := sk.get_bone_global_pose(thigh).origin
+	var knee := sk.get_bone_global_pose(shin).origin
+	var ankle := sk.get_bone_global_pose(foot).origin
+	var upper_len := hip.distance_to(knee)
+	var lower_len := knee.distance_to(ankle)
+	var offset := target-hip
+	if upper_len<0.0001 or lower_len<0.0001 or offset.length_squared()<0.000001: return
+	var axis := offset.normalized()
+	var reach := clampf(offset.length(),absf(upper_len-lower_len)+0.00001,(upper_len+lower_len)*0.998)
+	var along := (upper_len*upper_len-lower_len*lower_len+reach*reach)/(2.0*reach)
+	var bend := sqrt(maxf(0.0,upper_len*upper_len-along*along))
+	var bend_dir := (forward-axis*forward.dot(axis)).normalized()
+	if bend_dir.length_squared()<0.01: return
+	var new_knee := hip+axis*along+bend_dir*bend
+	rotate_sword_joint(sk,thigh,knee-hip,new_knee-hip,1.0)
+	knee = sk.get_bone_global_pose(shin).origin
+	ankle = sk.get_bone_global_pose(foot).origin
+	rotate_sword_joint(sk,shin,ankle-knee,hip+axis*reach-knee,1.0)
+	var foot_parent := sk.get_bone_parent(foot)
+	if foot_parent>=0:
+		var parent_rotation := sk.get_bone_global_pose(foot_parent).basis.orthonormalized().get_rotation_quaternion()
+		sk.set_bone_pose_rotation(foot,(parent_rotation.inverse()*foot_rotation).normalized())
+		sk.force_update_all_bone_transforms()
+
+# Sword-only grounded ready stance. Never modify unarmed or moving poses.
+func apply_sword_ready_stance(bot: Node3D, ap: AnimationPlayer, sk: Skeleton3D, forward: Vector3, up: Vector3) -> void:
+	var idle := ap.get_animation("bot_external/BotIdle")
+	if idle==null: return
+	# Start with the native idle lower-body sample on every mixer application,
+	# so applying the stance repeatedly cannot accumulate hip displacement.
+	var sample := ap.current_animation_position if ap.current_animation=="bot_external/BotIdle" else float(bot.get_meta("bot_gait_phase",0.0))*idle.length
+	var entry: Dictionary = bot.get_meta("bot_gait_clips",{}).get("BotIdle",{})
+	for item in entry.get("tracks",[]):
+		var track: int = item[0]
+		var bone: int = item[1]
+		match int(item[2]):
+			Animation.TYPE_ROTATION_3D: sk.set_bone_pose_rotation(bone,idle.rotation_track_interpolate(track,sample))
+			Animation.TYPE_POSITION_3D: sk.set_bone_pose_position(bone,idle.position_track_interpolate(track,sample))
+			Animation.TYPE_SCALE_3D: sk.set_bone_pose_scale(bone,idle.scale_track_interpolate(track,sample))
+	sk.force_update_all_bone_transforms()
+	var hips := find_compatible_bone(sk,"hips")
+	var lt := find_compatible_bone(sk,"leftupleg")
+	var ls := find_compatible_bone(sk,"leftleg")
+	var lf := find_compatible_bone(sk,"leftfoot")
+	var rt := find_compatible_bone(sk,"rightupleg")
+	var rs := find_compatible_bone(sk,"rightleg")
+	var rf := find_compatible_bone(sk,"rightfoot")
+	if mini(hips,mini(lt,mini(ls,mini(lf,mini(rt,mini(rs,rf))))))<0: return
+	var left_ankle := sk.get_bone_global_pose(lf)
+	var right_ankle := sk.get_bone_global_pose(rf)
+	var side := bot_attack_flat(sk.get_bone_global_pose(rt).origin-sk.get_bone_global_pose(lt).origin,up).normalized()
+	if side.length_squared()<0.01: return
+	var leg_len := sk.get_bone_global_pose(lt).origin.distance_to(sk.get_bone_global_pose(ls).origin)+sk.get_bone_global_pose(ls).origin.distance_to(left_ankle.origin)
+	if leg_len<0.0001: return
+	# Wider staggered stance, left foot forward, right back. Both stay at
+	# their original ground height while the pelvis drops a small amount.
+	var left_target := left_ankle.origin-side*leg_len*0.085+forward*leg_len*0.13
+	var right_target := right_ankle.origin+side*leg_len*0.085-forward*leg_len*0.13
+	var hip_parent := sk.get_bone_parent(hips)
+	var local_drop := -up*leg_len*0.075
+	if hip_parent>=0: local_drop = sk.get_bone_global_pose(hip_parent).basis.inverse()*local_drop
+	sk.set_bone_pose_position(hips,sk.get_bone_pose_position(hips)+local_drop)
+	sk.force_update_all_bone_transforms()
+	sword_plant_leg(sk,lt,ls,lf,left_target,forward,left_ankle.basis.orthonormalized().get_rotation_quaternion())
+	sword_plant_leg(sk,rt,rs,rf,right_target,forward,right_ankle.basis.orthonormalized().get_rotation_quaternion())
+	if ap.current_animation=="bot_external/BotIdle":
+		var spine := find_compatible_bone(sk,"spine")
+		if spine>=0: rotate_sword_joint(sk,spine,up,(up+forward*0.14).normalized(),0.8)
+
 func apply_sword_carry_pose(bot: Node3D, ap: AnimationPlayer, sk: Skeleton3D) -> void:
 	if not sword_equipped(bot) or rifle_mode.is_equipped(bot): return
 	var striking := String(ap.current_animation).begins_with("bot_external/BotSwordStrike")
@@ -1638,6 +1710,8 @@ func apply_sword_carry_pose(bot: Node3D, ap: AnimationPlayer, sk: Skeleton3D) ->
 	if upper<0 or fore<0 or hand<0 or left<0: return
 	var forward := bot_attack_forward(bot,sk)
 	var up := (sk.global_basis.inverse()*Vector3.UP).normalized()
+	if ap.current_animation=="bot_external/BotIdle" or (striking and str(bot.get_meta("bot_gait_clip",""))=="BotIdle"):
+		apply_sword_ready_stance(bot,ap,sk,forward,up)
 	var side := bot_attack_flat(sk.get_bone_global_pose(upper).origin-sk.get_bone_global_pose(left).origin,up).normalized()
 	if side.length_squared()<0.01: side = up.cross(forward).normalized()
 	var upper_vector := sk.get_bone_global_pose(fore).origin-sk.get_bone_global_pose(upper).origin
@@ -1666,7 +1740,7 @@ func apply_sword_carry_pose(bot: Node3D, ap: AnimationPlayer, sk: Skeleton3D) ->
 	var palm := hand_world.origin
 	if middle>=0: palm = palm.lerp(sk.to_global(sk.get_bone_global_pose(middle).origin),0.72)
 	# In the reference stance the blade faces forward and up, away from the leg.
-	var blade_axis := (sk.global_basis*(forward*0.70+up*0.70+side*0.15)).normalized()
+	var blade_axis := (sk.global_basis*(forward*0.78+up*0.62+side*0.15)).normalized()
 	var world_side := (sk.global_basis*side).normalized()
 	var blade_right := (world_side-blade_axis*world_side.dot(blade_axis)).normalized()
 	if blade_right.length_squared()<0.01: blade_right = Vector3.UP.cross(blade_axis).normalized()
@@ -1686,6 +1760,9 @@ func equip_sword(bot: Node3D, enabled: bool) -> void:
 		sk.remove_child(old)
 		old.queue_free()
 	bot.set_meta("sword_equipped",false)
+	if bot==models.get("Avatar"):
+		sword_next_strike=0
+		sword_last_strike_ms=-10000
 	if not enabled: return
 	var hand := find_compatible_bone(sk,"mixamorig_RightHand")
 	if hand<0: return
