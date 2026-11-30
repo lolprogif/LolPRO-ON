@@ -27,6 +27,7 @@ var pinch_span := 0.0
 var pinch_locked := false
 var tap_origins := {}
 var tap_started_ms := {}
+var gesture_left := {}
 const TOUCH_DRAG_THRESHOLD := 18.0
 var defaults := {"move":Vector2(0.15,0.78),"jump":Vector2(0.92,0.78),"attack":Vector2(0.78,0.78),"run":Vector2(0.78,0.56),"mic":Vector2(0.08,0.43),"crouch":Vector2(0.92,0.56),"reload":Vector2(0.66,0.78)}
 var positions := {}
@@ -197,6 +198,8 @@ func _input(event):
 			if editing:
 				selected = hit
 				size_slider.set_value_no_signal(radii[hit])
+			elif hit == "move":
+				tap_origins.clear()
 			elif hit == "jump": world.touch_jump = true
 			elif hit == "attack": start_attack_control(-1)
 			elif hit == "run": world.touch_run = not world.touch_run
@@ -281,9 +284,10 @@ func handle_pinch(event: InputEvent) -> bool:
 			var was_locked := pinch_locked
 			if tracked and not was_locked and tap_origins.has(event.index):
 				var start: Vector2 = tap_origins[event.index]
-				if start.distance_to(event.position) < TOUCH_DRAG_THRESHOLD:
+				if start.distance_to(event.position) < TOUCH_DRAG_THRESHOLD and not fingers.values().any(func(v): return v[0] == "move"):
 					if not world.try_guard_click(event.position):
-						world.click_world(event.position, event.position.x < get_viewport_rect().size.x * 0.5,true)
+						world.click_world(event.position, bool(gesture_left.get(event.index,false)),true)
+			gesture_left.erase(event.index)
 			zoom_touches.erase(event.index)
 			tap_origins.erase(event.index)
 			tap_started_ms.erase(event.index)
@@ -296,6 +300,7 @@ func handle_pinch(event: InputEvent) -> bool:
 				if event.position.distance_to(center(key)) <= float(radii[key]):
 					return false
 		zoom_touches[event.index] = event.position
+		gesture_left[event.index] = event.position.x < get_viewport_rect().size.x * 0.5
 		tap_origins[event.index] = event.position
 		tap_started_ms[event.index] = Time.get_ticks_msec()
 		if zoom_touches.size() >= 2:
@@ -329,10 +334,10 @@ func handle_pinch(event: InputEvent) -> bool:
 				var points := zoom_touches.values()
 				var span: float = points[0].distance_to(points[1])
 				if pinch_span > 8.0 and span > 8.0:
-					world.distance = clampf(world.distance * pinch_span / span,0.8,24.0)
+					world.distance = clampf(world.distance * pinch_span / span,0.35,36.0)
 				pinch_span = span
 			world.rotate_camera_drag(event.relative,0.5*world.touch_sensitivity/50.0)
-		elif not tap_origins.has(event.index):
+		elif not tap_origins.has(event.index) and not bool(gesture_left.get(event.index,false)):
 			world.rotate_camera_drag(drag_delta,world.touch_sensitivity/50.0)
 		return true
 	return pinch_locked

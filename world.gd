@@ -1309,7 +1309,7 @@ func _physics_process(delta):
 	# Looking upward puts the orbit camera lower. Shorten the orbit before it passes under the player.
 	var orbit_distance := distance
 	if pitch > 0.0:
-		orbit_distance = minf(distance,maxf(0.8,(pivot.position.y-player.position.y-0.25)/maxf(sin(pitch),0.001)))
+		orbit_distance = minf(distance,maxf(0.35,(pivot.position.y-player.position.y-0.25)/maxf(sin(pitch),0.001)))
 	camera.position.z = minf(orbit_distance,lerpf(camera.position.z,orbit_distance,1.0-exp(-12.0*delta)))
 	# Shoulder offset keeps the player model clear of the tiny centered reticle.
 	camera.position.x = lerpf(camera.position.x,0.72 if armed else 0.0,1.0-exp(-12.0*delta))
