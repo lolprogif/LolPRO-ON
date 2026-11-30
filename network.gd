@@ -183,6 +183,13 @@ func _process(delta):
 				var planar_speed := Vector2(sample_velocity.x,sample_velocity.z).length() if age < 0.55 else 0.0
 				gait_state = "Idle" if planar_speed < 0.18 else ("Running" if planar_speed > 3.4 else "Walking")
 				gait_rate = clampf(planar_speed / (5.2 if gait_state == "Running" else 2.8),0.55,1.10)
+			if world.sword_equipped(r.model) and gait_state in ["Walking","Running","CrouchWalk"]:
+				var sword_velocity: Vector3 = r.get("remote_velocity",Vector3.ZERO)
+				var sword_planar := Vector2(sword_velocity.x,sword_velocity.z).length()
+				if sword_planar>0.18:
+					gait_rate = world.sword_locomotion_rate(gait_state,sword_planar)
+				if r.state==gait_state:
+					world.play_actor_base_animation(r.model,gait_state,gait_rate)
 			world.update_bot_gait(r.model,gait_state,gait_rate,delta)
 		if Time.get_ticks_msec() >= int(r.get("chat_until",0)):
 			var speech: Label3D = r.get("chat_bubble")

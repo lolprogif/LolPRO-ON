@@ -424,9 +424,8 @@ func setup_bot_external_animations(actor_override: Node3D = null):
 	sources["BotSwordRun"] = "res://assets/animations/sword_pack/sword and shield run.fbx"
 	sources["BotSwordJump"] = "res://assets/animations/sword_pack/sword and shield jump.fbx"
 	sources["BotSwordCrouchIdle"] = "res://assets/animations/sword_pack/sword and shield crouch idle.fbx"
-	sources["BotSwordCrouchWalk"] = "res://assets/animations/sword_pack/sword and shield crouching.fbx"
 	sources["BotSwordStrike1"] = "res://assets/animations/sword_pack/sword and shield slash.fbx"
-	sources["BotSwordStrike2"] = "res://assets/animations/sword_pack/sword and shield slash (2).fbx"
+	sources["BotSwordStrike2"] = "res://assets/animations/sword_pack/sword and shield attack (4).fbx"
 	sources["BotSwordStrike3"] = "res://assets/animations/sword_pack/sword and shield slash (3).fbx"
 	for clip_name in sources:
 		var transferred: Animation = import_bot_clip(str(sources[clip_name]),str(clip_name),target_skeleton,target_root)
@@ -437,6 +436,8 @@ func setup_bot_external_animations(actor_override: Node3D = null):
 			if clip_name=="BotJabCross": trim_punch_recovery(transferred)
 			library.add_animation(clip_name,transferred)
 			imported += 1
+	if library.has_animation("BotCrouchWalk") and library.has_animation("BotSwordCrouchIdle"):
+		library.add_animation("BotSwordCrouchWalk",build_sword_crouch_walk(library.get_animation("BotCrouchWalk"),library.get_animation("BotSwordCrouchIdle")))
 	if imported > 0:
 		if target_ap.has_animation_library("bot_external"): target_ap.remove_animation_library("bot_external")
 		target_ap.add_animation_library("bot_external", library)
@@ -474,6 +475,30 @@ func reveal_bot_after_pose(actor: Node3D, ap: AnimationPlayer, sk: Skeleton3D) -
 	ap.advance(0.0)
 	sk.force_update_all_bone_transforms()
 	actor.show()
+
+# The pack's crouching.fbx is a stand-up transition, not a walk cycle.
+# Keep the proven continuous crouched leg cycle and the new sword guard above the hips.
+func sword_crouch_leg_track(clip: Animation, track: int) -> bool:
+	var bone := normalize_bone_label(String(clip.track_get_path(track).get_concatenated_subnames()))
+	return bone in ["hips","leftupleg","leftleg","leftfoot","lefttoebase","lefttoeend","rightupleg","rightleg","rightfoot","righttoebase","righttoeend"]
+
+func build_sword_crouch_walk(gait: Animation, guard: Animation) -> Animation:
+	var result := gait.duplicate(true) as Animation
+	result.loop_mode = Animation.LOOP_LINEAR
+	for track in range(result.get_track_count()-1,-1,-1):
+		if not sword_crouch_leg_track(result,track):
+			result.remove_track(track)
+	for track in range(guard.get_track_count()):
+		if sword_crouch_leg_track(guard,track) or guard.track_get_key_count(track)==0: continue
+		var kind := guard.track_get_type(track)
+		if kind not in [Animation.TYPE_ROTATION_3D,Animation.TYPE_POSITION_3D,Animation.TYPE_SCALE_3D]: continue
+		var copied := result.add_track(kind)
+		result.track_set_path(copied,guard.track_get_path(track))
+		# Sample the guard at a stable frame; keep the weapon hand and arm pose.
+		var value = guard.track_get_key_value(track,0)
+		result.track_insert_key(copied,0.0,value)
+		result.track_insert_key(copied,result.length,value)
+	return result
 
 func import_bot_clip(source_path: String, clip_name: String, target_skeleton: Skeleton3D, target_root: Node) -> Animation:
 	var source_scene = load(source_path)
@@ -621,6 +646,9 @@ const SWORD_CUTS := [0.0,0.72,1.43,2.12]
 var sword_next_strike := 0
 var sword_last_strike_ms := -10000
 const PUNCH_SPEED := 1.25
+const SWORD_ATTACK_SPEED := 1.60
+const SWORD_WALK_NATIVE_SPEED := 1.62 # 1.7767m / 1.10s from the original FBX
+const SWORD_CROUCH_MOVE_SPEED := 1.25
 # The two impacts are at source times 0.40 and 0.67. The original
 # 1.9667s clip then waits in guard; end as soon as the second retracts.
 const PUNCH_ACTIVE_END := 0.84
@@ -651,8 +679,8 @@ func play_bot_punch_on_actor(actor: Node3D, clip_short_name: String) -> bool:
 		ap.play(clip_path,0.09)
 	elif clip_short_name.begins_with("BotSwordStrike"):
 		if ap.assigned_animation==clip_path: ap.stop(true)
-		ap.speed_scale = 1.0
-		ap.play(clip_path,0.10)
+		ap.speed_scale = SWORD_ATTACK_SPEED
+		ap.play(clip_path,0.07)
 	else:
 		ap.speed_scale = 1.0
 		ap.stop()
@@ -756,7 +784,7 @@ func update_bot_gait(actor: Node3D, state: String, rate: float, delta: float) ->
 			else:
 				if previous != name and (name.ends_with("Jump") or previous.ends_with("Jump") or weight < 0.01):
 					phase = 0.0
-				phase += delta / JUMP_DURATION if name.ends_with("Jump") else delta * clampf(rate,0.55,1.10) / maxf(clip.length,0.001)
+				phase += delta / JUMP_DURATION if name.ends_with("Jump") else delta * clampf(rate,0.55,1.90 if name.begins_with("BotSword") else 1.10) / maxf(clip.length,0.001)
 		phase = clampf(phase,0.0,1.0) if name.ends_with("Jump") else fposmod(phase,1.0)
 		actor.set_meta("bot_gait_clip",name)
 		actor.set_meta("bot_gait_phase",phase)
@@ -927,6 +955,10 @@ func apply_bot_rifle_aim(actor: Node3D, ap: AnimationPlayer, sk: Skeleton3D) -> 
 	var grip_direction := sk.get_bone_global_pose(left).origin-sk.get_bone_global_pose(right).origin
 	bot_rotate_pose_toward(sk,spine,grip_direction,desired,weight,1.55)
 
+func sword_locomotion_rate(state: String, planar_speed: float) -> float:
+	var nominal: float = 5.555556 if state=="Running" else (SWORD_CROUCH_MOVE_SPEED if state=="CrouchWalk" else SWORD_WALK_NATIVE_SPEED)
+	return clampf(planar_speed/maxf(nominal,0.01),0.55,1.10 if state=="Running" else 1.90)
+
 func play_actor_base_animation(actor: Node3D, state: String, playback_rate: float = 1.0):
 	if not is_instance_valid(actor): return
 	var bot: Node3D = rifle_mode.find_bot(actor)
@@ -947,7 +979,7 @@ func play_actor_base_animation(actor: Node3D, state: String, playback_rate: floa
 		# One airborne cycle; do not restart if it finishes just before landing.
 		if ap.assigned_animation == clip: return
 	else:
-		ap_speed_scale(ap, playback_rate if state in ["Walking", "Running"] else 1.0)
+		ap_speed_scale(ap, playback_rate if state in ["Walking", "Running"] or (state == "CrouchWalk" and sword_equipped(actor)) else 1.0)
 	if ap.current_animation != clip or not ap.is_playing():
 		var after_punch := ap.assigned_animation == "bot_external/BotJabCross"
 		var after_combo := after_punch or String(ap.assigned_animation).begins_with("bot_external/BotSwordStrike")
@@ -1198,6 +1230,7 @@ func _physics_process(delta):
 	var sprinting: bool = armed and running and not typing and Input.is_physical_key_pressed(KEY_SHIFT)
 	var run_speed: float = (20.0 / 3.6) * admin_run_percent / 100.0
 	var speed: float = 2.24 if crouching else (maxf(7.2, run_speed) if sprinting else (run_speed if running else 2.8))
+	if crouching and sword_equipped(bot): speed = SWORD_CROUCH_MOVE_SPEED
 	player.velocity.x = move_toward(player.velocity.x,direction.x*speed,delta*30.0)
 	player.velocity.z = move_toward(player.velocity.z,direction.z*speed,delta*28.0)
 	var jump_now: bool = not typing and (Input.is_physical_key_pressed(KEY_SPACE) or touch_jump)
@@ -1239,11 +1272,8 @@ func _physics_process(delta):
 	elif moving_now:
 		locomotion_state = "Running" if running else "Walking"
 		animation_rate = clampf(planar_speed / maxf(speed,0.01),0.55,1.10)
-		if sword_equipped(bot):
-			# At default speed the walk/run clips remain unchanged; at a different
-			# actual movement speed, advance the stride at the corresponding cadence.
-			var nominal := 5.555556 if running else 2.8
-			animation_rate = clampf(planar_speed/nominal,0.55,1.10)
+	if sword_equipped(bot) and locomotion_state in ["Walking","Running","CrouchWalk"]:
+		animation_rate = sword_locomotion_rate(locomotion_state,planar_speed)
 	if armed:
 		rifle_mode.set_motion(bot,player,real_velocity,sprinting,jumping,player.velocity.y)
 	if models.has("Avatar"):
@@ -1366,7 +1396,7 @@ func attack(manual: bool = true, directional: bool = false):
 		strike_index=sword_next_strike
 	var attack_clip := "BotSwordStrike"+str(strike_index+1) if using_sword else "BotJabCross"
 	if not ap.has_animation("bot_external/"+attack_clip): return
-	var attack_rate: float = 1.0 if using_sword else PUNCH_SPEED
+	var attack_rate: float = SWORD_ATTACK_SPEED if using_sword else PUNCH_SPEED
 	var duration: float = ap.get_animation("bot_external/"+attack_clip).length/attack_rate
 	if not play_bot_punch(attack_clip): return
 	if using_sword:
@@ -1718,10 +1748,41 @@ func apply_sword_ready_stance(bot: Node3D, ap: AnimationPlayer, sk: Skeleton3D, 
 		var spine := find_compatible_bone(sk,"spine")
 		if spine>=0: rotate_sword_joint(sk,spine,up,(up+forward*0.14).normalized(),0.8)
 
+func adjust_sword_locomotion_pose(bot: Node3D, ap: AnimationPlayer, sk: Skeleton3D) -> void:
+	var clip := String(ap.current_animation).get_file()
+	var crouched := clip in ["BotSwordCrouchIdle","BotSwordCrouchWalk"]
+	if not crouched and clip!="BotSwordRun": return
+	var spine := find_compatible_bone(sk,"spine")
+	var neck := find_compatible_bone(sk,"neck")
+	if spine<0 or neck<0: return
+	var up := (sk.global_basis.inverse()*Vector3.UP).normalized()
+	var torso := sk.get_bone_global_pose(neck).origin-sk.get_bone_global_pose(spine).origin
+	if torso.length_squared()<0.000001: return
+	# Lift the trunk without straightening the bent legs or changing the weapon grip.
+	bot_rotate_pose_toward(sk,spine,torso,up,0.80,deg_to_rad(14.0 if crouched else 16.0))
+	if not crouched: return
+	var right := find_compatible_bone(sk,"rightarm")
+	var left := find_compatible_bone(sk,"leftarm")
+	var elbow := find_compatible_bone(sk,"rightforearm")
+	var hand := find_compatible_bone(sk,"righthand")
+	var knee := find_compatible_bone(sk,"rightleg")
+	if right<0 or left<0 or elbow<0 or hand<0 or knee<0: return
+	var shoulder_pos := sk.get_bone_global_pose(right).origin
+	var arm := sk.get_bone_global_pose(elbow).origin-shoulder_pos
+	var side := bot_attack_flat(shoulder_pos-sk.get_bone_global_pose(left).origin,up).normalized()
+	var wrist_pos := sk.get_bone_global_pose(hand).origin
+	var knee_pos := sk.get_bone_global_pose(knee).origin
+	# Small clearance only if the sword wrist falls below the knee.
+	if (wrist_pos-knee_pos).dot(up)<0.0:
+		var clearance := (arm.normalized()+up*0.40+side*0.22).normalized()
+		bot_rotate_pose_toward(sk,right,arm,clearance,0.75,deg_to_rad(12.0))
+
 func apply_sword_carry_pose(bot: Node3D, ap: AnimationPlayer, sk: Skeleton3D) -> void:
 	if not sword_equipped(bot) or rifle_mode.is_equipped(bot): return
-	# The new FBX clips own the full sword pose; never overwrite their joints.
-	if String(ap.current_animation).begins_with("bot_external/BotSword"): return
+	# Keep the imported sword grip. Adjust only the requested locomotion postures.
+	if String(ap.current_animation).begins_with("bot_external/BotSword"):
+		adjust_sword_locomotion_pose(bot,ap,sk)
+		return
 	var striking := String(ap.current_animation).begins_with("bot_external/BotSwordStrike")
 	if not striking and not ap.current_animation in ["bot_external/BotIdle","bot_external/BotWalk","bot_external/BotRun","bot_external/BotJump","bot_external/BotCrouchIdle","bot_external/BotCrouchWalk"]: return
 	var attachment := sk.get_node_or_null("OneHandSword") as BoneAttachment3D
