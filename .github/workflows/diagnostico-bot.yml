@@ -534,6 +534,8 @@ jobs:
                   shop_ok = shop_ok and proportions_ok
                   # A click produces exactly one slash and one hit, not the full 4.3s combo.
                   var slash_dummy := ComboTarget.new()
+                  slash_dummy.health = 240
+                  slash_dummy.max_health = 240
                   world.add_child(slash_dummy)
                   slash_dummy.global_position = world.player.global_position+Vector3(0,0,1)
                   slash_dummy.add_to_group("attackable")
@@ -542,31 +544,31 @@ jobs:
                   world.sword_next_strike=0
                   world.sword_last_strike_ms=-10000
                   world.attack(false)
-                  var slash_ok: bool = ap.assigned_animation=="bot_external/BotSwordStrike1" and not world.auto_attack and is_equal_approx(ap.speed_scale,1.60)
+                  var slash_ok: bool = ap.assigned_animation=="bot_external/BotSwordStrike1" and not world.auto_attack and is_equal_approx(ap.speed_scale,1.84)
                   var first_serial: int = world.bot_combo_serial
                   world.attack_cooldown=0.0
                   world.attack(false)
                   slash_ok = slash_ok and world.bot_combo_serial==first_serial and world.sword_next_strike==1
-                  world.attack_cooldown=ap.get_animation(ap.assigned_animation).length/1.60 + world.SWORD_STRIKE_GAP
-                  await create_timer(ap.get_animation(ap.assigned_animation).length / 1.60 + 0.12).timeout
-                  slash_ok = slash_ok and slash_dummy.hits==1 and slash_dummy.health==100 and world.bot_combo_serial==first_serial
+                  world.attack_cooldown=ap.get_animation(ap.assigned_animation).length/1.84 + world.SWORD_STRIKE_GAP
+                  await create_timer(ap.get_animation(ap.assigned_animation).length / 1.84 + 0.12).timeout
+                  slash_ok = slash_ok and slash_dummy.hits==1 and slash_dummy.health==190 and world.bot_combo_serial==first_serial
                   # A released attack must never start the next slash on its own.
                   await create_timer(0.20).timeout
                   slash_ok = slash_ok and slash_dummy.hits==1 and world.bot_combo_serial==first_serial
                   world.attack_cooldown=0.0
                   world.attack(false)
                   slash_ok = slash_ok and ap.assigned_animation=="bot_external/BotSwordStrike3" and not ap.has_animation("bot_external/BotSwordStrike2")
-                  await create_timer(ap.get_animation(ap.assigned_animation).length / 1.60 + 0.12).timeout
-                  slash_ok = slash_ok and slash_dummy.hits==2 and slash_dummy.health==80
+                  await create_timer(ap.get_animation(ap.assigned_animation).length / 1.84 + 0.12).timeout
+                  slash_ok = slash_ok and slash_dummy.hits==2 and slash_dummy.health==140
                   world.attack_cooldown=0.0
                   world.attack(false)
                   slash_ok = slash_ok and ap.assigned_animation=="bot_external/BotSwordStrike1"
-                  await create_timer(ap.get_animation(ap.assigned_animation).length / 1.60 + 0.12).timeout
-                  slash_ok = slash_ok and slash_dummy.hits==3 and slash_dummy.health==60 and world.sword_next_strike==1 and not ap.has_animation("bot_external/BotSwordStrike4")
+                  await create_timer(ap.get_animation(ap.assigned_animation).length / 1.84 + 0.12).timeout
+                  slash_ok = slash_ok and slash_dummy.hits==3 and slash_dummy.health==90 and world.sword_next_strike==1 and not ap.has_animation("bot_external/BotSwordStrike4")
                   world.attack_cooldown=0.0
                   world.attack(false)
                   slash_ok = slash_ok and ap.assigned_animation=="bot_external/BotSwordStrike3"
-                  await create_timer(ap.get_animation(ap.assigned_animation).length / 1.60 + 0.12).timeout
+                  await create_timer(ap.get_animation(ap.assigned_animation).length / 1.84 + 0.12).timeout
                   slash_ok = slash_ok and slash_dummy.hits==4 and slash_dummy.health==40
                   print("SWORD SINGLE STRIKE RESULT ",slash_ok)
                   slash_dummy.remove_from_group("attackable")
