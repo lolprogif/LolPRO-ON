@@ -56,4 +56,15 @@ class ArenaTest(unittest.TestCase):
         p={'map_id':'bosses','pos':[m['x']+50,0,m['z']],'hp':100,'generation':0,'weapon':0}
         z.apply_hits(a,p,[{'seq':'punch','id':0,'life':0}],11,0)
         self.assertEqual(m['hp'],100)
+    def test_sword_twenty_damage_five_strikes_and_no_range_buff(self):
+        a=z.initial(10); m=a['mobs'][0]
+        p={'map_id':'bosses','pos':[m['x']+1,0,m['z']],'hp':100,'generation':0,'weapon':0,'gear':{'sword':1}}
+        for i in range(5):
+            z.apply_hits(a,p,[{'seq':'slash'+str(i),'id':0,'life':0}],11+i,0)
+            self.assertEqual(m['hp'],100-(i+1)*20)
+        self.assertEqual(m['state'],'dead')
+        a=z.initial(10); m=a['mobs'][0]
+        p['pos']=[m['x']+10,0,m['z']]
+        z.apply_hits(a,p,[{'seq':'too-far','id':0,'life':0}],20,0)
+        self.assertEqual(m['hp'],100)
 if __name__=='__main__': unittest.main()

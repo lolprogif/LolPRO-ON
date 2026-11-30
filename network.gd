@@ -156,7 +156,7 @@ func _process(delta):
 		var predicted: Vector3 = r.target
 		var now_ms := Time.get_ticks_msec()
 		var age := maxf(0.0,float(now_ms-int(r.get("sample_ms",now_ms)))/1000.0)
-		var moving: bool = r.state in ["Walking","Running","Jumping","CrouchWalk","Attack1","Attack2"] and not bool(r.node.get_meta("is_dead",false))
+		var moving: bool = r.state in ["Walking","Running","Jumping","CrouchWalk","Attack1","Attack2","Sword1","Sword2","Sword3","Sword4"] and not bool(r.node.get_meta("is_dead",false))
 		if cloud_active and moving:
 			# HTTP snapshots arrive irregularly. Continue a short, bounded velocity
 			# prediction instead of pulling the model back toward an old snapshot.
@@ -178,7 +178,7 @@ func _process(delta):
 		if is_instance_valid(r.get("model")) and not bool(r.node.get_meta("is_dead",false)):
 			var gait_state: String = str(r.state)
 			var gait_rate := 1.0
-			if gait_state in ["Attack1","Attack2"]:
+			if gait_state in ["Attack1","Attack2","Sword1","Sword2","Sword3","Sword4"]:
 				var sample_velocity: Vector3 = r.get("remote_velocity",Vector3.ZERO)
 				var planar_speed := Vector2(sample_velocity.x,sample_velocity.z).length() if age < 0.55 else 0.0
 				gait_state = "Idle" if planar_speed < 0.18 else ("Running" if planar_speed > 3.4 else "Walking")
@@ -226,7 +226,7 @@ func submit(pos: Vector3, angle: float, state: String):
 func broadcast(id: int,pos: Vector3,angle: float,state: String):
 	if id != multiplayer.get_unique_id(): update_remote(id,pos,angle,state)
 func update_remote(id,pos: Vector3,angle: float,state: String,display_name: String = "", avatar: String = "whiteclown", chat_text: String = "", chat_seq: String = "", source_time: float = 0.0):
-	if not state in ["Idle","Walking","Running","Jumping","CrouchIdle","CrouchWalk","Attack1","Attack2"]: return
+	if not state in ["Idle","Walking","Running","Jumping","CrouchIdle","CrouchWalk","Attack1","Attack2","Sword1","Sword2","Sword3","Sword4"]: return
 	if not remotes.has(id):
 		var n := Node3D.new()
 		world.add_child(n)
@@ -254,12 +254,12 @@ func update_remote(id,pos: Vector3,angle: float,state: String,display_name: Stri
 		var sample_dt := float(now-int(r.get("sample_ms",now)))/1000.0
 		if source_time > 0.0 and last_source > 0.0: sample_dt = source_time-last_source
 		var displacement: Vector3 = pos-r.target
-		if sample_dt > 0.02 and sample_dt < 0.8 and displacement.length() < 4.0 and state in ["Walking","Running","Jumping","CrouchWalk","Attack1","Attack2"]:
+		if sample_dt > 0.02 and sample_dt < 0.8 and displacement.length() < 4.0 and state in ["Walking","Running","Jumping","CrouchWalk","Attack1","Attack2","Sword1","Sword2","Sword3","Sword4"]:
 			var measured := displacement/sample_dt
 			var planar := Vector3(measured.x,0,measured.z).limit_length(6.5)
 			measured = planar + Vector3.UP * clampf(measured.y,-5.0,5.0)
 			var previous: Vector3 = r.get("remote_velocity",Vector3.ZERO)
-			r.remote_velocity = previous.lerp(measured,0.7) if r.state in ["Walking","Running","Jumping","CrouchWalk","Attack1","Attack2"] else measured
+			r.remote_velocity = previous.lerp(measured,0.7) if r.state in ["Walking","Running","Jumping","CrouchWalk","Attack1","Attack2","Sword1","Sword2","Sword3","Sword4"] else measured
 			r.sample_interval = lerpf(float(r.get("sample_interval",0.10)),sample_dt,0.3)
 		else:
 			r.remote_velocity = Vector3.ZERO
@@ -270,7 +270,7 @@ func update_remote(id,pos: Vector3,angle: float,state: String,display_name: Stri
 		r.source_time = source_time
 		r.target = pos
 		r.angle = angle
-	if not state in ["Walking","Running","Jumping","CrouchWalk","Attack1","Attack2"]:
+	if not state in ["Walking","Running","Jumping","CrouchWalk","Attack1","Attack2","Sword1","Sword2","Sword3","Sword4"]:
 		r.remote_velocity = Vector3.ZERO
 	if not chat_seq.is_empty() and chat_seq != str(r.get("chat_seq","")) and not chat_text.is_empty():
 		var speech: Label3D = r.get("chat_bubble")
@@ -290,7 +290,7 @@ func update_remote(id,pos: Vector3,angle: float,state: String,display_name: Stri
 			r.hp = new_hp
 	if bool(r.node.get_meta("is_dead",false)) and int(r.get("hp",100)) <= 0: return
 	if r.state == state and r.get("avatar","") == avatar: return
-	var motion: String = "Idle" if state in ["Attack1","Attack2"] else state
+	var motion: String = "Idle" if state in ["Attack1","Attack2","Sword1","Sword2","Sword3","Sword4"] else state
 	# All remote playable avatars use the same X Bot base model.
 	var model_path: String = "res://assets/X Bot.fbx"
 	if state == "Jumping" and r.get("avatar","") == avatar and is_instance_valid(r.model):
@@ -314,8 +314,11 @@ func update_remote(id,pos: Vector3,angle: float,state: String,display_name: Stri
 		world.setup_bot_external_animations(model)
 	r.avatar = avatar
 	r.state = state
-	if state in ["Attack1","Attack2"] and not world.rifle_mode.is_equipped(model):
-		world.play_bot_punch_on_actor(model,"BotSwordCombo" if world.sword_equipped(model) else "BotJabCross")
+	if state in ["Attack1","Attack2","Sword1","Sword2","Sword3","Sword4"] and not world.rifle_mode.is_equipped(model):
+		if state.begins_with("Sword"):
+			world.play_bot_punch_on_actor(model,"BotSwordStrike"+state.trim_prefix("Sword"))
+		else:
+			world.play_bot_punch_on_actor(model,"BotJabCross")
 	else:
 		world.play_actor_base_animation(model,motion)
 

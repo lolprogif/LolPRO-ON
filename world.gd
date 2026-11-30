@@ -333,6 +333,28 @@ func find_compatible_bone(skeleton: Skeleton3D, source_name: String) -> int:
 				return index
 	return -1
 
+# Each strike owns a separate non-looping animation and a single impact.
+# Keep the original source clip as an asset; omit the long final recovery.
+func split_sword_strikes(library: AnimationLibrary, source: Animation) -> void:
+	for index in range(4):
+		var begin: float = SWORD_CUTS[index]
+		var finish: float = minf(SWORD_CUTS[index+1],source.length)
+		if finish<=begin: continue
+		var clip := Animation.new()
+		clip.length = finish-begin
+		clip.loop_mode = Animation.LOOP_NONE
+		for track in range(source.get_track_count()):
+			if source.track_get_type(track)!=Animation.TYPE_ROTATION_3D: continue
+			var copied := clip.add_track(Animation.TYPE_ROTATION_3D)
+			clip.track_set_path(copied,source.track_get_path(track))
+			clip.track_insert_key(copied,0.0,source.rotation_track_interpolate(track,begin))
+			for key in range(source.track_get_key_count(track)):
+				var time := source.track_get_key_time(track,key)
+				if time>begin and time<finish:
+					clip.track_insert_key(copied,time-begin,source.track_get_key_value(track,key))
+			clip.track_insert_key(copied,clip.length,source.rotation_track_interpolate(track,finish))
+		library.add_animation("BotSwordStrike"+str(index+1),clip)
+
 func setup_bot_external_animations(actor_override: Node3D = null):
 	var actor: Node3D = actor_override if is_instance_valid(actor_override) else (models.get("Avatar") as Node3D)
 	if not is_instance_valid(actor): return
@@ -367,6 +389,7 @@ func setup_bot_external_animations(actor_override: Node3D = null):
 			transferred = import_bot_clip("res://assets/animations/agent/Running Jump.fbx","BotJump",target_skeleton,target_root)
 		if transferred != null:
 			library.add_animation(clip_name,transferred)
+			if clip_name=="BotSwordCombo": split_sword_strikes(library,transferred)
 			imported += 1
 	if imported > 0:
 		if target_ap.has_animation_library("bot_external"): target_ap.remove_animation_library("bot_external")
@@ -539,6 +562,10 @@ func play_bot_punch(clip_short_name: String) -> bool:
 	if not models.has("Avatar"): return false
 	return play_bot_punch_on_actor(models["Avatar"],clip_short_name)
 
+const SWORD_HIT_TIMES := [0.40,0.42,0.37,0.34]
+const SWORD_CUTS := [0.0,0.72,1.43,2.12,2.95]
+var sword_next_strike := 0
+var sword_last_strike_ms := -10000
 const PUNCH_SPEED := 1.25
 const PUNCH_REACH_RATIO := 0.95
 
@@ -564,6 +591,10 @@ func play_bot_punch_on_actor(actor: Node3D, clip_short_name: String) -> bool:
 		if ap.assigned_animation==clip_path: ap.stop(true)
 		ap.speed_scale = PUNCH_SPEED
 		ap.play(clip_path,0.09)
+	elif clip_short_name.begins_with("BotSwordStrike"):
+		if ap.assigned_animation==clip_path: ap.stop(true)
+		ap.speed_scale = 1.0
+		ap.play(clip_path,0.10)
 	else:
 		ap.speed_scale = 1.0
 		ap.stop()
@@ -852,7 +883,7 @@ func play_actor_base_animation(actor: Node3D, state: String, playback_rate: floa
 	else:
 		ap_speed_scale(ap, playback_rate if state in ["Walking", "Running"] else 1.0)
 	if ap.current_animation != clip or not ap.is_playing():
-		var after_combo := ap.assigned_animation == "bot_external/BotJabCross"
+		var after_combo := ap.assigned_animation == "bot_external/BotJabCross" or String(ap.assigned_animation).begins_with("bot_external/BotSwordStrike")
 		ap.play(clip,0.24 if after_combo else 0.16)
 		if after_combo and state in ["Walking","Running","Jumping"] and str(actor.get_meta("bot_gait_clip","")) == clip.get_file():
 			var phase: float = float(actor.get_meta("bot_gait_phase",0.0))
@@ -1257,20 +1288,30 @@ func attack(manual: bool = true, directional: bool = false):
 	if players.is_empty(): return
 	var ap: AnimationPlayer = players[0]
 	var using_sword := sword_equipped(actor)
-	var attack_clip := "BotSwordCombo" if using_sword else "BotJabCross"
+	var strike_index := 0
+	if using_sword:
+		if Time.get_ticks_msec()-sword_last_strike_ms>1800: sword_next_strike=0
+		strike_index=sword_next_strike
+	var attack_clip := "BotSwordStrike"+str(strike_index+1) if using_sword else "BotJabCross"
 	if not ap.has_animation("bot_external/"+attack_clip): return
 	var attack_rate: float = 1.0 if using_sword else PUNCH_SPEED
 	var duration: float = ap.get_animation("bot_external/"+attack_clip).length/attack_rate
 	if not play_bot_punch(attack_clip): return
+	if using_sword:
+		sword_next_strike=(strike_index+1)%4
+		sword_last_strike_ms=Time.get_ticks_msec()
+		# Selecting a target approaches and performs ONE slash; only held attack repeats.
+		auto_attack=false
+		click_moving=false
 	bot_combo_serial += 1
 	var serial := bot_combo_serial
-	current = "Attack1" if serial % 2 == 1 else "Attack2"
+	current = "Sword"+str(strike_index+1) if using_sword else ("Attack1" if serial % 2 == 1 else "Attack2")
 	attack_cooldown = duration + 0.04
 	attack_anim_until = Time.get_ticks_msec() + ceili(duration * 1000.0)
 	var hit_map := current_map
 	var hit_generation: int = net.generation if is_instance_valid(net) and net.cloud_active else -1
 	# Mixamo FBX: left elbow extension at 0.40s, right at 0.67s.
-	for hit_time in ([0.75,1.65,2.65,3.55] if using_sword else [0.40,0.67]):
+	for hit_time in ([SWORD_HIT_TIMES[strike_index]] if using_sword else [0.40,0.67]):
 		get_tree().create_timer(float(hit_time)/attack_rate, false).timeout.connect(func():
 			if serial != bot_combo_serial or current_map != hit_map or not is_instance_valid(player): return
 			if is_instance_valid(net) and net.cloud_active and (net.health <= 0 or net.generation != hit_generation): return
@@ -1280,7 +1321,7 @@ func attack(manual: bool = true, directional: bool = false):
 			if impact_target.has_meta("zombie_mob"): impact_offset.y=0.0
 			if impact_offset.length() > (2.4 if impact_target.has_meta("zombie_mob") else 2.15): return
 			if impact_target.has_method("take_damage"):
-				impact_target.take_damage(30)
+				impact_target.take_damage(20 if using_sword else 30)
 			elif free_combat and is_instance_valid(net) and net.cloud_active:
 				for id in net.remotes:
 					if net.remotes[id].get("node") == impact_target:
