@@ -355,6 +355,24 @@ func split_sword_strikes(library: AnimationLibrary, source: Animation) -> void:
 			clip.track_insert_key(copied,clip.length,source.rotation_track_interpolate(track,finish))
 		library.add_animation("BotSwordStrike"+str(index+1),clip)
 
+# Trim only the unarmed animation; retain the exact sampled boundary on
+# every bone so there is no sudden pose jump from deleting the tail keys.
+func trim_punch_recovery(clip: Animation) -> void:
+	if clip.length<=PUNCH_ACTIVE_END: return
+	for track in range(clip.get_track_count()):
+		var type := clip.track_get_type(track)
+		var boundary: Variant
+		match type:
+			Animation.TYPE_ROTATION_3D: boundary = clip.rotation_track_interpolate(track,PUNCH_ACTIVE_END)
+			Animation.TYPE_POSITION_3D: boundary = clip.position_track_interpolate(track,PUNCH_ACTIVE_END)
+			Animation.TYPE_SCALE_3D: boundary = clip.scale_track_interpolate(track,PUNCH_ACTIVE_END)
+			_: continue
+		for key in range(clip.track_get_key_count(track)-1,-1,-1):
+			if clip.track_get_key_time(track,key)>=PUNCH_ACTIVE_END:
+				clip.track_remove_key(track,key)
+		clip.track_insert_key(track,PUNCH_ACTIVE_END,boundary)
+	clip.length = PUNCH_ACTIVE_END
+
 func setup_bot_external_animations(actor_override: Node3D = null):
 	var actor: Node3D = actor_override if is_instance_valid(actor_override) else (models.get("Avatar") as Node3D)
 	if not is_instance_valid(actor): return
@@ -388,6 +406,7 @@ func setup_bot_external_animations(actor_override: Node3D = null):
 			push_warning("Novo pulo indisponível; usando Running Jump de reserva.")
 			transferred = import_bot_clip("res://assets/animations/agent/Running Jump.fbx","BotJump",target_skeleton,target_root)
 		if transferred != null:
+			if clip_name=="BotJabCross": trim_punch_recovery(transferred)
 			library.add_animation(clip_name,transferred)
 			if clip_name=="BotSwordCombo": split_sword_strikes(library,transferred)
 			imported += 1
@@ -567,6 +586,10 @@ const SWORD_CUTS := [0.0,0.72,1.43,2.12,2.95]
 var sword_next_strike := 0
 var sword_last_strike_ms := -10000
 const PUNCH_SPEED := 1.25
+# The two impacts are at source times 0.40 and 0.67. The original
+# 1.9667s clip then waits in guard; end as soon as the second retracts.
+const PUNCH_ACTIVE_END := 0.84
+const PUNCH_RETURN_BLEND := 0.12
 const PUNCH_REACH_RATIO := 0.95
 
 func play_bot_punch_on_actor(actor: Node3D, clip_short_name: String) -> bool:
@@ -786,7 +809,7 @@ func align_bot_attack_forward(actor: Node3D, ap: AnimationPlayer, sk: Skeleton3D
 	# Ease the procedural pose out before the animation mixer returns to idle.
 	var time := ap.current_animation_position
 	var remaining := ap.current_animation_length-time
-	var correction_weight := smoothstep(0.0,0.18,remaining)
+	var correction_weight := smoothstep(0.0,0.14,remaining)
 	bot_rotate_pose_yaw(sk,spine,chest_forward,forward,up,0.85*correction_weight)
 	if head >= 0:
 		var head_local_forward := sk.get_bone_global_rest(head).basis.inverse()*forward
@@ -883,8 +906,9 @@ func play_actor_base_animation(actor: Node3D, state: String, playback_rate: floa
 	else:
 		ap_speed_scale(ap, playback_rate if state in ["Walking", "Running"] else 1.0)
 	if ap.current_animation != clip or not ap.is_playing():
-		var after_combo := ap.assigned_animation == "bot_external/BotJabCross" or String(ap.assigned_animation).begins_with("bot_external/BotSwordStrike")
-		ap.play(clip,0.24 if after_combo else 0.16)
+		var after_punch := ap.assigned_animation == "bot_external/BotJabCross"
+		var after_combo := after_punch or String(ap.assigned_animation).begins_with("bot_external/BotSwordStrike")
+		ap.play(clip,PUNCH_RETURN_BLEND if after_punch else (0.24 if after_combo else 0.16))
 		if after_combo and state in ["Walking","Running","Jumping"] and str(actor.get_meta("bot_gait_clip","")) == clip.get_file():
 			var phase: float = float(actor.get_meta("bot_gait_phase",0.0))
 			ap.seek(clampf(phase*ap.get_animation(clip).length,0.0,maxf(0.0,ap.get_animation(clip).length-0.001)),false)

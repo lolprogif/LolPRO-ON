@@ -171,6 +171,9 @@ jobs:
                   quit(1)
                   return
               var combo: Animation = ap.get_animation(combo_path)
+              if combo.length>0.85 or combo.length<0.80:
+                  print("PUNCH RECOVERY FAIL: clip duration ",combo.length)
+                  failed = true
               var dummy = ComboTarget.new()
               world.add_child(dummy)
               dummy.global_position = world.player.global_position + Vector3(0,0,1)
@@ -188,7 +191,20 @@ jobs:
               if dummy.hits != 2 or dummy.health != 60:
                   print("COMBO FAIL: second impact hits=",dummy.hits," HP=",dummy.health)
                   failed = true
-              await create_timer(maxf(combo.length/1.25-0.64,0.0)+0.30).timeout
+              # The diagnostic freezes physics for the impact measurements.
+              # Re-enable it to exercise the real return-to-locomotion path.
+              world.auto_attack = false
+              world.click_moving = false
+              world.set_physics_process(true)
+              var return_deadline: int = world.attack_anim_until+150
+              while Time.get_ticks_msec()<return_deadline:
+                  await process_frame
+              await physics_frame
+              await process_frame
+              world.set_physics_process(false)
+              var recovered: bool = ap.assigned_animation=="bot_external/BotIdle"
+              print("PUNCH QUICK RETURN RESULT ",recovered," current=",ap.assigned_animation," recovery deadline checked")
+              if not recovered: failed = true
               if dummy.hits != 2:
                   print("COMBO FAIL: repeated damage")
                   failed = true
