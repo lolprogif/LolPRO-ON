@@ -7,6 +7,7 @@ HIT_DAMAGE = 5
 RIFLE_RANGE = 60.0
 DAMAGE = 5
 SWORD_DAMAGE = 50
+KILL_HEAL = 10
 SWORD_AREA_RANGE = 2.4
 SWORD_AREA_DOT = 0.5
 DETECT = 16.0
@@ -127,6 +128,12 @@ def damage_mob(m,damage,now):
     if m['hp']==0: m.update(state='dead',until=now+RESPAWN)
     else: m.update(state='hit',until=now+0.18)
 
+def damage_and_reward(m,damage,now,me):
+    if m['hp']<=0: return
+    damage_mob(m,damage,now)
+    if m['hp']==0 and me.get('hp',0)>0:
+        me['hp']=min(me.get('max_hp',100),me['hp']+KILL_HEAL)
+
 def sword_area_targets(arena,me):
     px,pz=pos2(me)
     angle=me.get('angle',0.0)
@@ -156,7 +163,7 @@ def apply_hits(arena,me,hits,now,generation):
             if now-me.get('zombie_last_hit',-100)<0.16: continue
             me['zombie_last_hit']=now
             for mob in sword_area_targets(arena,me):
-                damage_mob(mob,SWORD_DAMAGE,now)
+                damage_and_reward(mob,SWORD_DAMAGE,now,me)
             continue
         i=hit.get('id')
         # Godot JSON may encode integral IDs as floating-point numbers.
@@ -171,7 +178,7 @@ def apply_hits(arena,me,hits,now,generation):
         if now-me.get('zombie_last_hit',-100)<0.16: continue
         me['zombie_last_hit']=now
         damage=rifle_damage(dist) if armed else (SWORD_DAMAGE if me.get('gear',{}).get('sword',0) else HIT_DAMAGE)
-        damage_mob(m,damage,now)
+        damage_and_reward(m,damage,now,me)
 
 def snapshot(arena,now):
     return [[m['id'],round(m['x'],3),round(m['z'],3),round(m['angle'],4),m['hp'],m['state'],m['life'],
