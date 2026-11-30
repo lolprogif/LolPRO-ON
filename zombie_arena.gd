@@ -133,7 +133,7 @@ func build_boss(row: Array) -> void:
 	for part in actor.find_children("*","MeshInstance3D",true,false):
 		var mesh := part as MeshInstance3D
 		height=maxf(height,mesh.get_aabb().size.y*mesh.global_basis.y.length())
-	actor.scale *= 20.0/maxf(height,0.1)
+	actor.scale *= 8.0/maxf(height,0.1)
 	var players := actor.find_children("*","AnimationPlayer",true,false)
 	if not players.is_empty():
 		mob.ap=players[0] as AnimationPlayer

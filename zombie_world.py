@@ -1,12 +1,12 @@
 """Authoritative shared zombie arena. Values are provisional gameplay configuration."""
 import math
 
-COUNT = 100
+COUNT = 3
 HP = 100
 HIT_DAMAGE = 5
 RIFLE_RANGE = 60.0
 DAMAGE = 5
-SWORD_DAMAGE = 50
+SWORD_DAMAGE = 100
 KILL_HEAL = 10
 SWORD_AREA_RANGE = 5.0
 DETECT = 16.0
@@ -31,7 +31,7 @@ def safe(p):
 def initial(now):
     mobs=[]
     # Five concentric rings; offset successive rings, no crowd in the exit lane.
-    for ring,count in enumerate((12,16,20,24,28)):
+    for ring,count in enumerate((COUNT,)):
         radius=10.0+ring*4.8
         for i in range(count):
             a=2*math.pi*(i+0.5*(ring%2))/count
@@ -40,9 +40,12 @@ def initial(now):
             if safe((x,z)): x += 5.0 if x>=1000 else -5.0
             m={'id':len(mobs),'x':round(x,3),'z':round(z,3),'sx':round(x,3),'sz':round(z,3),'hp':HP,'angle':round(a,4),'state':'idle','until':0.0,'attack_at':now+1.0+(i%5)*0.12,'life':0}
             mobs.append(m)
-    return {'at':now,'mobs':mobs,'hp_version':2,'wave':1,'phase':'waves','next_wave':0}
+    return {'at':now,'mobs':mobs,'hp_version':2,'wave':1,'phase':'waves','next_wave':0,'test_count':COUNT}
 
 def migrate(arena):
+    if arena.get('test_count')!=COUNT:
+        arena.clear()
+        arena.update(initial(0))
     # Existing persisted arenas must also use the new HP, not just fresh spawns.
     if arena.get('hp_version')!=2:
         for m in arena['mobs']:
@@ -168,8 +171,9 @@ def apply_hits(arena,me,hits,now,generation):
             continue
         i=hit.get('id')
         # Godot JSON may encode integral IDs as floating-point numbers.
-        if type(i) not in (int,float) or not math.isfinite(i) or not 0<=i<len(arena['mobs']) or int(i)!=i: continue
-        m=arena['mobs'][int(i)]
+        if type(i) not in (int,float) or not math.isfinite(i) or not 0<=i<=102 or int(i)!=i: continue
+        m=next((mob for mob in arena['mobs'] if mob['id']==int(i)),None)
+        if m is None: continue
         if m['hp']<=0 or m['state']=='rise' or hit.get('life')!=m['life']: continue
         armed=bool(me.get('weapon',0))
         dist=distance(pos2(me),(m['x'],m['z']))
@@ -196,9 +200,9 @@ def advance_wave(arena,now):
         else:
             arena['phase']='boss'
             arena['mobs'].append(special_mob(100,1012,1000,10000,'boss',now))
-    elif arena['phase']=='boss' and arena['mobs'][100]['hp']<=0:
+    elif arena['phase']=='boss' and arena['mobs'][COUNT]['hp']<=0:
         arena['phase']='complete'
-        for m in arena['mobs'][101:]:
+        for m in arena['mobs'][COUNT+1:]:
             m.update(hp=0,state='dead',until=now+8)
 
 def boss_step(arena,m,living,now,dt):
@@ -219,7 +223,7 @@ def boss_step(arena,m,living,now,dt):
                 if not p['hp']: p['respawn_at']=now+3
         m.update(state='attack',until=now+1,attack_at=now+4)
         return
-    if m['hp']<=7000 and len(arena['mobs'])==101:
+    if m['hp']<=7000 and len(arena['mobs'])==COUNT+1:
         for i,offset in enumerate((-5,5),101):
             arena['mobs'].append(special_mob(i,m['x']+offset,m['z'],500,'helper',now))
     if dist<=12 and now>=m['attack_at']:

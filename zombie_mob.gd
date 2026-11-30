@@ -42,7 +42,7 @@ func update_snapshot(row: Array) -> void:
 	target_position = next_pos
 	target_angle = float(row[3])
 	max_health = 10000 if mob_id==100 else (500 if mob_id>=101 else 100)
-	if mob_id==100: hp_label.position.y=21.0
+	if mob_id==100: hp_label.position.y=8.5
 	elif mob_id>=101: hp_label.position.y=3.5
 	var next_hp := clampi(int(row[4]),0,max_health)
 	if initialized and next_hp<health: damage_display_until=Time.get_ticks_msec()+3500
@@ -69,13 +69,21 @@ func animate_step(delta: float, player_pos: Vector3) -> void:
 	if mob_id==100:
 		if is_instance_valid(hp_label): hp_label.visible=health>0
 		if is_instance_valid(ap):
-			var desired: String = str({"run":"walk","cast":"attack","dead":"death","hit":"hit"}.get(state,"idle"))
+			var desired: String = str({"run":"run","walk":"walk","cast":"attack","attack":"attack","dead":"death","hit":"hit"}.get(state,"idle"))
 			var chosen := ""
 			for name in ap.get_animation_list():
 				if str(name).to_lower().contains(desired):
 					chosen=str(name)
 					break
+			if chosen.is_empty() and state in ["run","walk"]:
+				for name in ap.get_animation_list():
+					var lower := str(name).to_lower()
+					if "walk" in lower or "run" in lower or "move" in lower or "locomotion" in lower:
+						chosen=str(name)
+						break
 			if not chosen.is_empty() and chosen!=last_clip:
+				if state in ["run","walk","idle"]:
+					ap.get_animation(chosen).loop_mode=Animation.LOOP_LINEAR
 				ap.play(chosen,0.1)
 				last_clip=chosen
 			ap.advance(delta)
