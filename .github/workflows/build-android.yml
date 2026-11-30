@@ -140,6 +140,8 @@ jobs:
         run: |
           python3 tools/extract_spell_packs.py
           python3 tools/extract_rifle_pack.py
+          python3 -m pip install Pillow
+          python3 tools/prepare_valoria_materials.py
 
       - name: Importar jogo e validar scripts
         shell: bash

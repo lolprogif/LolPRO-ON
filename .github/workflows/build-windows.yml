@@ -46,6 +46,8 @@ jobs:
         run: |
           python tools/extract_spell_packs.py
           python tools/extract_rifle_pack.py
+          python -m pip install Pillow
+          python tools/prepare_valoria_materials.py
 
       - name: Importar projeto e validar scripts do jogo
         shell: pwsh

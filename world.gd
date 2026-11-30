@@ -104,6 +104,7 @@ var current_map: String = "valoria"
 var zombie_arena: Node3D
 const BOSS_CENTER := Vector3(1000,0,1000)
 const BOSS_HALF := 250.0
+var valoria_visual = preload("res://valoria_visual.gd").new()
 var graphics_environment: Environment
 var graphics_sun: DirectionalLight3D
 var graphics_quality: int = 1
@@ -131,7 +132,7 @@ func _ready():
 	graphics_sun = sun
 	var graphics_config := ConfigFile.new()
 	graphics_config.load("user://graphics.cfg")
-	apply_graphics(int(graphics_config.get_value("graphics","quality",1)))
+	apply_graphics(int(graphics_config.get_value("graphics","quality",1 if OS.has_feature("mobile") else 2)))
 	var ground := StaticBody3D.new()
 	add_child(ground)
 	create_valoria()
@@ -155,7 +156,7 @@ func _ready():
 	mat.roughness = 0.95
 	mat.albedo_texture = noise
 	mat.uv1_scale = Vector3(90,90,90)
-	mesh.material_override = mat
+	mesh.material_override = valoria_visual.material("grass_ground",Color(0.85,0.87,0.79),0.28) if valoria_visual.texture_for("grass_ground","albedo") != null else mat
 	ground.add_child(mesh)
 	var floor_shape := CollisionShape3D.new()
 	var box := BoxShape3D.new()
@@ -184,6 +185,7 @@ func _ready():
 	player.add_child(col)
 	if player.position.x > 700.0 and player.position.z > 700.0:
 		current_map = "bosses"
+	apply_map_atmosphere()
 	# Single playable character for the clean rebuild: X Bot.
 	var avatar_id := "xbot"
 	var xbot_path := "res://assets/X Bot.fbx"
@@ -2134,7 +2136,7 @@ void fragment() {
 		cliff_mesh.radial_segments = 12
 		cliff_mesh.rings = 8
 		cliff.mesh = cliff_mesh
-		cliff.material_override = castle_stone(Color("39483f"))
+		cliff.material_override = valoria_visual.material("rock_wall_10",Color(0.72,0.75,0.71),0.25)
 		add_child(cliff)
 		cliff.position = Vector3(side*23.0,6.0,-101.0)
 		cliff.scale = Vector3(13.0,13.0,9.0)
@@ -2185,13 +2187,14 @@ func create_valoria():
 	for x in [-5.0,5.0]:
 		temple_lantern(Vector3(x,1.8,-26.5))
 	temple_light(Vector3(0,5,-34),Color("ffd08a"),2.0,15.0)
-	temple_light(Vector3(0,4,-37),Color("399dff"),1.5,9.0)
+	temple_light(Vector3(0,4,-37),Color("e6a45c"),0.85,9.0)
 	# Three-tier oriental roof with raised eaves and gold ridge.
 	for tier in range(3):
 		var y := 8.0+float(tier)*2.0
 		var width := 23.0-float(tier)*3.3
 		var depth := 16.0-float(tier)*2.4
 		map_box("PagodaRoof", Vector3(0,y,-34), Vector3(width,0.55,depth), roof, false)
+		valoria_visual.roof_details(self,y,width,depth)
 		map_box("RoofGoldRidge", Vector3(0,y+0.35,-34), Vector3(width*0.52,0.12,0.22), gold, false)
 		for side in [-1.0,1.0]:
 			var eave := map_box("RaisedEave", Vector3(side*(width*0.5-0.4),y+0.45,-34), Vector3(0.65,0.7,depth), roof, false)
@@ -2234,10 +2237,8 @@ func create_valoria():
 	for z in [-16.0,16.0]:
 		for side in [-1.0,1.0]:
 			map_box("CourtyardWall", Vector3(float(side)*10.5,1.0,z), Vector3(13,2.0,0.8), dark_stone)
-	# Distant silhouettes make the playable area feel like a larger region.
-	for i in range(9):
-		var x := -48.0+float(i)*12.0
-		map_box("DistantRock", Vector3(x,3.0,-61.0), Vector3(8,6+float(i%3)*2.0,7), Color("242d37"), false)
+	# Real rock textures on continuous irregular mountain meshes.
+	valoria_visual.mountains(self)
 	# Spawn point and a short sign at the town entrance.
 	map_box("WelcomeSign", Vector3(0,1.5,17.0), Vector3(4.5,2.8,0.35), wood, false)
 	map_box("WelcomePlaque", Vector3(0,2.0,16.78), Vector3(3.6,0.8,0.12), gold, false)
@@ -2345,7 +2346,8 @@ func map_box(label: String, pos: Vector3, size: Vector3, color: Color, solid: bo
 	var material := StandardMaterial3D.new()
 	material.albedo_color = color
 	material.roughness = 0.88
-	mesh.material_override = castle_stone(color) if label.begins_with("Castle") or label.begins_with("Hall") or label == "Battlement" else material
+	var visual_mat: StandardMaterial3D = valoria_visual.for_box(label,color)
+	mesh.material_override = visual_mat if visual_mat != null else (castle_stone(color) if label.begins_with("Castle") or label.begins_with("Hall") or label == "Battlement" else material)
 	body.add_child(mesh)
 	if solid:
 		var collision := CollisionShape3D.new()
@@ -2611,6 +2613,7 @@ func travel_to_map(destination: String) -> void:
 	attack_anim_until = 0
 	attack_cooldown = 0.0
 	current_map = next_map
+	apply_map_atmosphere()
 	if is_instance_valid(zombie_arena): zombie_arena.clear()
 	end_touch_attack()
 	mouse_attack_active = false
@@ -2706,10 +2709,32 @@ func apply_graphics(quality: int) -> void:
 	graphics_environment.adjustment_enabled = q >= 2
 	graphics_environment.adjustment_contrast = 1.08
 	graphics_environment.adjustment_saturation = 1.10
+	apply_map_atmosphere()
 	get_viewport().msaa_3d = [Viewport.MSAA_DISABLED,Viewport.MSAA_DISABLED,Viewport.MSAA_2X,Viewport.MSAA_4X][q]
 	var cfg := ConfigFile.new()
 	cfg.set_value("graphics","quality",q)
 	cfg.save("user://graphics.cfg")
+
+func apply_map_atmosphere() -> void:
+	if not is_instance_valid(graphics_environment) or not is_instance_valid(graphics_sun): return
+	var city := current_map=="valoria"
+	var sky_mat := graphics_environment.sky.sky_material as ProceduralSkyMaterial
+	if sky_mat != null:
+		sky_mat.sky_top_color = Color("343b49") if city else Color(0.19,0.43,0.72)
+		sky_mat.sky_horizon_color = Color("74777c") if city else Color(0.77,0.85,0.91)
+		sky_mat.ground_bottom_color = Color("292d33") if city else Color("4a5362")
+		sky_mat.ground_horizon_color = sky_mat.sky_horizon_color
+	graphics_sun.light_color = Color("e2c7a7") if city else Color(1.0,0.93,0.81)
+	graphics_sun.light_energy = 0.72 if city else 1.15
+	graphics_sun.rotation_degrees = Vector3(-32,-40,0) if city else Vector3(-55,-35,0)
+	graphics_environment.ambient_light_color = Color("919bab") if city else Color(0.70,0.80,0.94)
+	graphics_environment.ambient_light_energy = 0.56 if city else 0.65
+	graphics_environment.fog_light_color = Color("777c86") if city else Color(0.72,0.82,0.91)
+	graphics_environment.fog_density = 0.006 if city else 0.002
+	graphics_environment.adjustment_saturation = 0.90 if city else 1.10
+	graphics_environment.adjustment_contrast = 1.08
+	if city and not OS.has_feature("mobile"):
+		graphics_sun.directional_shadow_max_distance = [25.0,70.0,110.0,160.0][graphics_quality]
 
 func play_real_crouch(actor: Node3D, state: String) -> bool:
 	if state not in ["CrouchIdle","CrouchWalk"]: return false
