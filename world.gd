@@ -1428,6 +1428,10 @@ func attack(manual: bool = true, directional: bool = false):
 	if players.is_empty(): return
 	var ap: AnimationPlayer = players[0]
 	var using_sword := sword_equipped(actor)
+	if using_sword and current_map == "bosses" and not manual:
+		auto_attack = false
+		click_moving = false
+		return
 	var strike_index := 0
 	var strike_number := 1
 	if using_sword:
@@ -2648,7 +2652,7 @@ func click_world(screen_pos: Vector2, allow_ground: bool = true, mobile_interact
 			if select_remote_at(screen_pos,true): return
 		click_destination = combat_target.global_position
 		click_moving = not rifle_mode.is_equipped(models.get("Avatar"))
-		auto_attack = true
+		auto_attack = not (current_map == "bosses" and combat_target.has_meta("zombie_mob") and sword_equipped(models.get("Avatar")))
 	elif allow_ground and not hit.is_empty():
 		auto_attack = false
 		click_destination = hit.position
