@@ -36,6 +36,20 @@ func capture():
 			push_error("Freestanding lantern still present: "+str(node.name))
 			quit(1)
 			return
+	for side in [-1,1]:
+		var fall: MeshInstance3D = world.get_node_or_null("ValoriaMountainFall"+str(side))
+		if fall == null or fall.mesh == null or not fall.has_meta("base_point"):
+			push_error("Missing fitted waterfall "+str(side))
+			quit(1)
+			return
+		var top: Vector3 = fall.get_meta("source_point")
+		var bottom: Vector3 = fall.get_meta("base_point")
+		var ground_y: float = world.valoria_visual.valley_height(bottom.x,bottom.z)
+		if top.y-bottom.y < 10.0 or absf(bottom.y-ground_y)>0.6:
+			push_error("Waterfall does not reach valley "+str(side)+" "+str(top)+" "+str(bottom))
+			quit(1)
+			return
+		print("VALORIA WATERFALL REACHES GROUND ",side," ",bottom)
 	# Confirm the new ground is actually collidable below the former map edge.
 	await physics_frame
 	var terrain: StaticBody3D = world.get_node_or_null("ValoriaTerrain")
@@ -65,7 +79,7 @@ func capture():
 	cam.fov=64.0
 	root.size=Vector2i(1280,720)
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path("res://preview-valoria"))
-	var shots := [[Vector3(0,3.0,6),Vector3(0,6.0,-34),"01-templo"],[Vector3(16,5,5),Vector3(0,6,-34),"02-praca"],[Vector3(125,4,115),Vector3(0,2,0),"03-vale-jogavel"],[Vector3(0,3,5),Vector3(0,2,70),"04-praca-verde-sem-bloco"]]
+	var shots := [[Vector3(0,3.0,6),Vector3(0,6.0,-34),"01-templo"],[Vector3(16,5,5),Vector3(0,6,-34),"02-praca"],[Vector3(125,4,115),Vector3(0,2,0),"03-vale-jogavel"],[Vector3(0,3,5),Vector3(0,2,70),"04-praca-verde-sem-bloco"],[Vector3(15,10,-72),Vector3(54,24,-141),"05-cachoeira-lateral"]]
 	for shot in shots:
 		cam.global_position=shot[0]
 		cam.look_at(shot[1])

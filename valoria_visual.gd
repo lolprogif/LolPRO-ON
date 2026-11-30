@@ -62,7 +62,10 @@ func mountain_height(x: float, z: float, noise: FastNoiseLite) -> float:
 		h = maxf(h,p.y*fall)
 	var detail := noise.get_noise_2d(x*1.5,z*1.5)
 	var ridge := 1.0-absf(noise.get_noise_2d(x*2.6,z*2.6))
-	return maxf(-0.5,h*(0.86+0.18*detail+0.11*ridge)-0.5)
+	# Fade the outer rim into the actual valley elevation instead of floating above it.
+	var edge := minf(150.0-absf(x),minf(z+188.0,-102.0-z))
+	var join := smoothstep(0.0,9.0,edge)
+	return valley_height(x,z)-0.12+maxf(0.0,h*(0.86+0.18*detail+0.11*ridge))*join
 
 func mountains(parent: Node3D) -> void:
 	var noise := FastNoiseLite.new()
@@ -190,15 +193,86 @@ func landscape_props(parent: Node3D) -> void:
 			var x: float = float(side)*(15.5+float(i)*7.5)
 			var z := -24.0-float(i)*15.0
 			place_model(parent,"cherry_blossom_trees.glb","ValoriaSakura"+str(int(side))+"_"+str(i),Vector3(x,0,z),Vector3(8.0,7.5,8.0),float(side)*0.65)
-		var fall := place_model(parent,"looping_waterfall_bones_animation.glb","ValoriaMountainFall"+str(int(side)),Vector3(float(side)*54.0,0.2,-117.0),Vector3(9,28,4),0.0,true)
-		if fall != null:
-			for item in fall.find_children("*","AnimationPlayer",true,false):
-				var ap := item as AnimationPlayer
-				for clip in ap.get_animation_list():
-					if clip == "RESET": continue
-					ap.get_animation(clip).loop_mode = Animation.LOOP_LINEAR
-					ap.play(clip)
-					break
+		build_mountain_waterfall(parent,float(side)*54.0,int(side))
+
+# Sample the same triangles as the visible mountain, including mobile's coarser grid.
+func mountain_surface(x: float, z: float, noise: FastNoiseLite) -> float:
+	var step := 4.0 if OS.has_feature("mobile") else 1.5
+	var end_x := -150.0+floorf(300.0/step)*step
+	var end_z := -188.0+floorf(88.0/step)*step
+	if x < -150.0 or x >= end_x or z < -188.0 or z >= end_z:
+		return valley_height(x,z)
+	var gx := (x+150.0)/step
+	var gz := (z+188.0)/step
+	var ix := floorf(gx)
+	var iz := floorf(gz)
+	var u := gx-ix
+	var t := gz-iz
+	var bx := -150.0+ix*step
+	var bz := -188.0+iz*step
+	var a := mountain_height(bx,bz,noise)
+	var b := mountain_height(bx+step,bz,noise)
+	var c := mountain_height(bx,bz+step,noise)
+	var d := mountain_height(bx+step,bz+step,noise)
+	if u+t<=1.0:
+		return a+(b-a)*u+(c-a)*t
+	return d+(c-d)*(1.0-u)+(b-d)*(1.0-t)
+
+func waterfall_point(x: float,z: float,noise: FastNoiseLite) -> Vector3:
+	# Small surface offset avoids z-fighting while remaining attached to rock.
+	var y := maxf(mountain_surface(x,z,noise),valley_height(x,z))
+	return Vector3(x,y+0.24,z)
+
+func build_mountain_waterfall(parent: Node3D,x: float,side: int) -> void:
+	var noise := FastNoiseLite.new()
+	noise.seed = 4108
+	noise.frequency = 0.065
+	var peak_z := -150.0
+	var peak_y := -INF
+	for i in range(76):
+		var z := -183.0+float(i)
+		var h := mountain_surface(x,z,noise)
+		if h>peak_y:
+			peak_y=h
+			peak_z=z
+	# A short run over the crest makes the start emerge from the rock.
+	var start_z := maxf(-186.0,peak_z-3.0)
+	var end_z := -100.0
+	var rows := 128
+	var columns := 8
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var points := PackedVector3Array()
+	var tex := PackedVector2Array()
+	for row in range(rows+1):
+		var t := float(row)/rows
+		var z := lerpf(start_z,end_z,t)
+		var center_x := x+float(side)*1.0*sin(t*PI)*t
+		var width := lerpf(3.6,5.0,t)*(0.72+0.28*sin(t*PI))
+		for col in range(columns+1):
+			var u := float(col)/columns
+			var px := center_x+(u-0.5)*width
+			points.append(waterfall_point(px,z,noise))
+			tex.append(Vector2(u,t))
+	for row in range(rows):
+		for col in range(columns):
+			var i := row*(columns+1)+col
+			for idx in [i,i+1,i+columns+1,i+1,i+columns+2,i+columns+1]:
+				st.set_uv(tex[idx])
+				st.add_vertex(points[idx])
+	st.index()
+	st.generate_normals()
+	var water := MeshInstance3D.new()
+	water.name = "ValoriaMountainFall"+str(side)
+	water.mesh = st.commit()
+	var mat := ShaderMaterial.new()
+	mat.shader = preload("res://assets/valoria_waterfall.gdshader")
+	water.material_override = mat
+	water.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	water.set_meta("source_point",waterfall_point(x,start_z,noise))
+	water.set_meta("base_point",waterfall_point(x,end_z,noise))
+	parent.add_child(water)
+	print("VALORIA WATERFALL ",side," crest=",peak_y," start=",water.get_meta("source_point")," base=",water.get_meta("base_point"))
 
 func lantern_housing(parent: Node3D, pos: Vector3) -> void:
 	var metal := StandardMaterial3D.new()
