@@ -213,6 +213,7 @@ class Handler(BaseHTTPRequestHandler):
         players[presence_user]=presence
        except (ValueError,TypeError):
         continue
+      arena_was_occupied=any(p.get('map_id')=='bosses' and now-p.get('seen',0)<15 for p in players.values())
       db.execute('INSERT OR IGNORE INTO progress(username,slot) VALUES(?,?)',(row[0],slot))
       inv=db.execute('SELECT owned,ammo_total FROM inventory_v2 WHERE username=? AND slot=?',(row[0],slot)).fetchone()
       if inv is None:
@@ -358,7 +359,11 @@ class Handler(BaseHTTPRequestHandler):
        me['potion_seq']=potion
        if d.get('generation',0)==me['generation'] and 0<me['hp']<me.get('max_hp',100) and me['potions']>0:
         me['potions']-=1; me['hp']=min(me.get('max_hp',100),me['hp']+20)
-      if map_id=='bosses': zombie_world.apply_hits(arena,me,d.get('zombie_hits',[]),now,d.get('generation',0))
+      if map_id=='bosses' and not arena_was_occupied:
+       arena=zombie_world.initial(now)
+       me['zombie_seen']=[]
+       me['zombie_last_hit']=-100
+      elif map_id=='bosses': zombie_world.apply_hits(arena,me,d.get('zombie_hits',[]),now,d.get('generation',0))
       if any(p.get('map_id')=='bosses' for p in players.values()):
        zombie_world.step(arena,players,now)
        db.execute('UPDATE zombie_arena SET payload=? WHERE id=1',(json.dumps(arena,separators=(',',':')),))

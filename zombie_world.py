@@ -40,10 +40,10 @@ def initial(now):
             if safe((x,z)): x += 5.0 if x>=1000 else -5.0
             m={'id':len(mobs),'x':round(x,3),'z':round(z,3),'sx':round(x,3),'sz':round(z,3),'hp':HP,'angle':round(a,4),'state':'idle','until':0.0,'attack_at':now+1.0+(i%5)*0.12,'life':0}
             mobs.append(m)
-    return {'at':now,'mobs':mobs,'hp_version':2,'wave':1,'phase':'waves','next_wave':0,'test_count':COUNT,'test_waves':1,'helpers_disabled':False}
+    return {'at':now,'mobs':mobs,'hp_version':2,'wave':1,'phase':'waves','next_wave':0,'test_count':COUNT,'test_waves':1,'helpers_disabled':False,'round_id':int(now*1000)}
 
 def migrate(arena):
-    if arena.get('test_count')!=COUNT or arena.get('test_waves')!=1 or arena.get('helpers_disabled') is not False:
+    if 'round_id' not in arena or arena.get('test_count')!=COUNT or arena.get('test_waves')!=1 or arena.get('helpers_disabled') is not False:
         arena.clear()
         arena.update(initial(0))
     # Existing persisted arenas must also use the new HP, not just fresh spawns.
@@ -251,4 +251,4 @@ def boss_step(arena,m,living,now,dt):
 
 def snapshot(arena,now):
     return [[m['id'],round(m['x'],3),round(m['z'],3),round(m['angle'],4),m['hp'],m['state'],m['life'],
-             round(max(0.0,m['until']-now),2) if m['state'] in ('dead','rise','hit','attack','cast') else 0.0,arena['wave'],arena['phase']] for m in arena['mobs']]
+             round(max(0.0,m['until']-now),2) if m['state'] in ('dead','rise','hit','attack','cast') else 0.0,arena['wave'],arena['phase'],arena.get('round_id',0)] for m in arena['mobs']]

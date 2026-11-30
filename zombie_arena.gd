@@ -11,12 +11,18 @@ var batch: Array[Dictionary] = []
 var next_hit_send_ms: int = 0
 var last_damaged: Node3D
 var last_damage_ms: int = 0
+var round_id: int = -1
 const MOB = preload("res://zombie_mob.gd")
 const PACK := "res://assets/animations/zombies/"
 const COLORS := [Color("728b62"),Color("8e9380"),Color("687d78"),Color("997d62"),Color("697b59")]
 
 func sync(rows: Array) -> void:
 	if world.current_map!="bosses": return
+	if not rows.is_empty() and rows[0] is Array and rows[0].size()>10:
+		var incoming_round := int(rows[0][10])
+		if incoming_round != round_id:
+			clear()
+			round_id = incoming_round
 	for row in rows:
 		if not row is Array or row.size()<8: continue
 		var id := int(row[0])
