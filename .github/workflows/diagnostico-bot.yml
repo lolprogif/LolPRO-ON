@@ -590,7 +590,7 @@ jobs:
                   slash_dummy.remove_from_group("attackable")
                   slash_dummy.queue_free()
                   world.combat_target=null
-                  shop_ok = shop_ok and slash_ok
+                  if not slash_ok: failed = true
                   shortcut_hud.item_action("sword")
                   shop_ok = shop_ok and not world.sword_equipped(actor)
                   world.player.position = saved_pos
