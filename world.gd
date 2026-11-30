@@ -105,7 +105,7 @@ var zombie_arena: Node3D
 const BOSS_CENTER := Vector3(1000,0,1000)
 const BOSS_HALF := 250.0
 var valoria_visual = preload("res://valoria_visual.gd").new()
-var city_sky_material: ShaderMaterial
+var city_sky_material: Material
 var default_sky_material: ProceduralSkyMaterial
 var graphics_environment: Environment
 var graphics_sun: DirectionalLight3D
@@ -121,8 +121,18 @@ func _ready():
 	sky_mat.sky_horizon_color = Color(0.77,0.85,0.91)
 	sky.sky_material = sky_mat
 	default_sky_material = sky_mat
-	city_sky_material = ShaderMaterial.new()
-	city_sky_material.shader = preload("res://assets/valoria_sky.gdshader")
+	var fallback_sky := ShaderMaterial.new()
+	fallback_sky.shader = preload("res://assets/valoria_sky.gdshader")
+	city_sky_material = fallback_sky
+	var hdr_path := "res://clarens_night_01_4k.hdr"
+	if ResourceLoader.exists(hdr_path):
+		var hdr := load(hdr_path) as Texture2D
+		if hdr != null:
+			var panorama := PanoramaSkyMaterial.new()
+			panorama.panorama = hdr
+			panorama.energy_multiplier = 1.0
+			city_sky_material = panorama
+			print("VALORIA HDRI LOADED: ",hdr_path)
 	env.environment.fog_enabled = true
 	env.environment.fog_light_color = Color(0.72,0.82,0.91)
 	env.environment.fog_density = 0.003
@@ -2092,72 +2102,14 @@ func refinement_glow(mesh: MeshInstance3D, mat: StandardMaterial3D, rank: int):
 
 
 # Valoria: procedural oriental-fantasy starter town.
-func create_river_landscape() -> void:
-	# Área natural construída na faixa marrom ao fundo de Valoria,
-	# mantendo livre o gramado de circulação e as construções da cidade.
-	var water_shader := Shader.new()
-	water_shader.code = """
-shader_type spatial;
-render_mode cull_disabled;
-uniform vec4 water_color : source_color = vec4(0.035,0.30,0.43,1.0);
-uniform float flow_speed = 1.0;
-void fragment() {
-	vec2 p = UV * vec2(30.0, 18.0);
-	float wave_a = sin(p.x * 1.4 + TIME * flow_speed * 1.8 + sin(p.y * 0.5));
-	float wave_b = sin(p.y * 2.2 - TIME * flow_speed * 2.4 + wave_a);
-	float foam = smoothstep(0.72, 0.98, wave_a * wave_b);
-	ALBEDO = mix(water_color.rgb, vec3(0.72,0.91,0.96), foam * 0.48);
-	NORMAL_MAP = vec3(0.5 + wave_a*0.12, 0.5 + wave_b*0.12, 1.0);
-	ROUGHNESS = 0.2;
-	SPECULAR = 0.65;
-}
-"""
-	var lake_material := ShaderMaterial.new()
-	lake_material.shader = water_shader
-	lake_material.set_shader_parameter("water_color",Color(0.035,0.30,0.43,1.0))
-	lake_material.set_shader_parameter("flow_speed",0.75)
-	var lake := map_box("ValoriaLake",Vector3(0,0.035,-79),Vector3(118,0.07,34),Color("17647b"),false)
-	lake.material_override = lake_material
-	# Canal estreito liga a lagoa à queda d'água, sem avançar sobre a praça.
-	var channel := map_box("ValoriaRiverChannel",Vector3(0,0.04,-48),Vector3(13,0.08,30),Color("17647b"),false)
-	channel.material_override = lake_material
-	# Queda vertical visível na borda norte da lagoa.
-	var fall_material := lake_material.duplicate() as ShaderMaterial
-	fall_material.set_shader_parameter("water_color",Color(0.42,0.76,0.86,1.0))
-	fall_material.set_shader_parameter("flow_speed",3.2)
-	var waterfall := map_box("ValoriaWaterfall",Vector3(0,7.0,-98),Vector3(34,14,0.28),Color("72b9ce"),false)
-	waterfall.material_override = fall_material
-	var splash_material := StandardMaterial3D.new()
-	splash_material.albedo_color = Color(0.72,0.9,0.96,0.78)
-	splash_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	splash_material.emission_enabled = true
-	splash_material.emission = Color(0.18,0.42,0.52)
-	var splash := map_box("WaterfallFoam",Vector3(0,0.16,-96.8),Vector3(38,0.12,2.8),Color.WHITE,false)
-	splash.material_override = splash_material
-	# Lagoa e canal livres de pedras soltas no piso.
-	# Paredões laterais atrás da queda, como moldura natural da cachoeira.
-	for side in [-1.0,1.0]:
-		var cliff := MeshInstance3D.new()
-		var cliff_mesh := SphereMesh.new()
-		cliff_mesh.radial_segments = 12
-		cliff_mesh.rings = 8
-		cliff.mesh = cliff_mesh
-		cliff.material_override = valoria_visual.material("rock_wall_10",Color(0.72,0.75,0.71),0.25)
-		add_child(cliff)
-		cliff.position = Vector3(side*23.0,6.0,-101.0)
-		cliff.scale = Vector3(13.0,13.0,9.0)
-	# Mantém o rio e a queda d'água livres, sem a ponte/estrutura marrom e sem letreiro.
-
 func create_valoria():
-	create_river_landscape()
 	var stone := Color("343b43")
 	var dark_stone := Color("202832")
 	var roof := Color("171f2b")
 	var gold := Color("a77b3e")
 	var wood := Color("493329")
-	var red := Color("6e2028")
 	# Main raised courtyard and the road leading to the temple.
-	map_box("Courtyard", Vector3(0,-0.195,0), Vector3(34,0.45,34), stone)
+	map_box("Courtyard", Vector3(0,-0.195,0), Vector3(36,0.45,34), stone)
 	map_box("TempleRoad", Vector3(0,-0.09,-18), Vector3(12,0.3,24), dark_stone)
 	## Continuous paving avoids overlapping decorative road surfaces.
 	# Entrance stairs.
@@ -2174,38 +2126,19 @@ func create_valoria():
 	ramp_collision.shape = ramp_shape
 	ramp_body.add_child(ramp_collision)
 	add_child(ramp_body)
-	# Main temple platform, columns and walls.
-	var imported_shrine: bool = valoria_visual.install_shrine(self)
+	# Original Valoria temple, assembled from modular geometry and the supplied PBR materials.
 	map_box("TempleFoundation", Vector3(0,0.55,-34), Vector3(22,1.1,15), dark_stone)
-	map_box("TempleBackWall", Vector3(0,5.1,-40.5), Vector3(19,7.0,1.0), wood).visible = not imported_shrine
-	map_box("TempleLeftWall", Vector3(-9.5,4.0,-34), Vector3(1.0,5.5,13), wood).visible = not imported_shrine
-	map_box("TempleRightWall", Vector3(9.5,4.0,-34), Vector3(1.0,5.5,13), wood).visible = not imported_shrine
-	for x in [-8.0,-4.0,4.0,8.0]:
-		map_box("TempleColumn", Vector3(x,4.0,-28.2), Vector3(0.9,6.2,0.9), red).visible = not imported_shrine
-		map_box("ColumnBase", Vector3(x,1.1,-28.2), Vector3(1.5,0.8,1.5), gold).visible = not imported_shrine
-	# Portão japonês decorativo; acesso controlado pelo NPC guardião.
-	if not imported_shrine:
-		castle_portal(Vector3(0,3.6,-30.5),Vector3(0,0.2,70))
+	map_box("TempleBackWall", Vector3(0,3.6,-40.2), Vector3(19,5.0,0.65), wood).visible = false
+	map_box("TempleLeftWall", Vector3(-9.5,3.6,-35), Vector3(0.65,5.0,10), wood).visible = false
+	map_box("TempleRightWall", Vector3(9.5,3.6,-35), Vector3(0.65,5.0,10), wood).visible = false
+	valoria_visual.build_own_temple(self)
 	create_portal_guard()
 	create_test_monster()
 	create_ammo_shop()
-	for x in [-8.0,-4.0,4.0,8.0]:
-		temple_lantern(Vector3(x,3.1,-27.5))
-	for x in [-5.0,5.0]:
-		temple_lantern(Vector3(x,1.8,-26.5))
-	temple_light(Vector3(0,5,-34),Color("ffd08a"),2.0,15.0)
-	temple_light(Vector3(0,4,-37),Color("e6a45c"),0.85,9.0)
-	# Three-tier oriental roof with raised eaves and gold ridge.
-	for tier in range(0 if imported_shrine else 3):
-		var y := 8.0+float(tier)*2.0
-		var width := 23.0-float(tier)*3.3
-		var depth := 16.0-float(tier)*2.4
-		map_box("PagodaRoof", Vector3(0,y,-34), Vector3(width,0.55,depth), roof, false)
-		valoria_visual.roof_details(self,y,width,depth)
-		map_box("RoofGoldRidge", Vector3(0,y+0.35,-34), Vector3(width*0.52,0.12,0.22), gold, false)
-		for side in [-1.0,1.0]:
-			var eave := map_box("RaisedEave", Vector3(side*(width*0.5-0.4),y+0.45,-34), Vector3(0.65,0.7,depth), roof, false)
-			eave.rotation.z = -side*0.10
+	for x in [-7.5,7.5]:
+		temple_lantern(Vector3(x,4.7,-28.9))
+		temple_light(Vector3(x,3.7,-28.5),Color("ffc581"),1.15,8.0)
+	temple_light(Vector3(0,3.5,-30.0),Color("ffc18a"),1.5,9.0)
 	# Separate interior on the same map, preserving network coordinates.
 	map_box("HallFloor",Vector3(0,0.1,70),Vector3(24,0.2,24),stone)
 	for x in [-12.0,12.0]:
@@ -2217,42 +2150,30 @@ func create_valoria():
 			map_box("HallColumn",Vector3(x,4,z),Vector3(1.2,8,1.2),stone)
 	map_box("HallCeiling",Vector3(0,8,70),Vector3(24,0.5,24),dark_stone)
 	castle_portal(Vector3(0,2.6,80),Vector3(0,1.2,-35))
-	# Entrance gate in front of the courtyard.
-	for x in [-7.0,7.0]:
-		map_box("GatePost", Vector3(x,3.3,12.0), Vector3(1.25,6.5,1.25), red)
-		map_box("GateFoot", Vector3(x,0.55,12.0), Vector3(2.0,1.0,2.0), gold)
-	map_box("GateBeam", Vector3(0,6.5,12.0), Vector3(17,1.0,1.8), wood)
-	map_box("GateRoof", Vector3(0,7.25,12.0), Vector3(20,0.45,3.2), roof, false)
-	# Side buildings: market stalls and small houses.
+	# Symmetrical houses with clear access to the shop NPC.
 	for side in [-1.0,1.0]:
 		for i in range(3):
 			var z := 5.0-float(i)*10.0
 			var x: float = float(side) * 19.0
-			var house: Node3D = valoria_visual.place_model(self,"japanese_house.glb","ValoriaHouse"+str(int(side))+"_"+str(i),Vector3(x,0,z),Vector3(7.2,5.8,7.2),-float(side)*PI/2.0)
+			var house: Node3D = valoria_visual.place_model(self,"japanese_house.glb","ValoriaHouse"+str(int(side))+"_"+str(i),Vector3(x,0.03,z),Vector3(7.2,5.8,7.2),-float(side)*PI/2.0)
 			map_box("TownHouse", Vector3(x,2.0,z), Vector3(7,4,7), wood).visible = house == null
 			if house == null:
 				map_box("HouseRoof", Vector3(x,4.5,z), Vector3(8.5,0.55,8.5), roof, false)
 				map_box("HouseDoor", Vector3(x,1.1,z+3.56), Vector3(1.6,2.2,0.18), dark_stone, false)
 				map_box("HouseTrim", Vector3(x,3.25,z+3.7), Vector3(2.0,0.18,0.25), gold, false)
-		valoria_visual.place_model(self,"japanese_market_stall.glb","ValoriaMarket"+str(int(side)),Vector3(float(side)*15.2,0.03,-8.7),Vector3(2.6,3.2,3.4),-float(side)*PI/2.0)
 	# Courtyard lanterns and braziers.
 	for x in [-12.0,12.0]:
 		for z in [-12.0,2.0,15.0]:
 			var stone_lamp: Node3D = valoria_visual.place_model(self,"japanese_stone_lantern.glb","ValoriaStoneLantern"+str(x)+"_"+str(z),Vector3(x,0.03,z),Vector3(1.3,2.8,1.3))
 			map_box("LanternStand", Vector3(x,1.5,z), Vector3(0.65,3.0,0.65), dark_stone).visible = stone_lamp == null
-			map_fire(Vector3(x,2.6,z))
-	# Low boundary walls and decorative corner towers.
-	for x in [-17.0,17.0]:
-		map_box("CourtyardWall", Vector3(x,1.0,0), Vector3(0.8,2.0,33), dark_stone)
-	for z in [-16.0,16.0]:
-		for side in [-1.0,1.0]:
-			map_box("CourtyardWall", Vector3(float(side)*10.5,1.0,z), Vector3(13,2.0,0.8), dark_stone)
-	# Real rock textures on continuous irregular mountain meshes.
+			# The imported stone lamp already has its own housing; avoid stacking a second lantern.
+			if stone_lamp == null:
+				map_fire(Vector3(x,2.6,z))
+			else:
+				temple_light(Vector3(x,2.1,z),Color("ffc581"),0.95,6.0)
+	# Open plaza: no boundary wall collision, gate, signs or colored stalls.
 	valoria_visual.mountains(self)
 	valoria_visual.landscape_props(self)
-	# Spawn point and a short sign at the town entrance.
-	map_box("WelcomeSign", Vector3(0,1.5,17.0), Vector3(4.5,2.8,0.35), wood, false)
-	map_box("WelcomePlaque", Vector3(0,2.0,16.78), Vector3(3.6,0.8,0.12), gold, false)
 
 var castle_materials := {}
 var portal_lock_until := 0
@@ -2724,13 +2645,14 @@ func apply_map_atmosphere() -> void:
 		sky_mat.sky_horizon_color = Color("74777c") if city else Color(0.77,0.85,0.91)
 		sky_mat.ground_bottom_color = Color("292d33") if city else Color("4a5362")
 		sky_mat.ground_horizon_color = sky_mat.sky_horizon_color
-	graphics_sun.light_color = Color("bdccec") if city else Color(1.0,0.93,0.81)
-	graphics_sun.light_energy = 0.65 if city else 1.15
+	graphics_sun.light_color = Color("cad4ed") if city else Color(1.0,0.93,0.81)
+	graphics_sun.light_energy = 0.73 if city else 1.15
 	graphics_sun.rotation_degrees = Vector3(-32,-40,0) if city else Vector3(-55,-35,0)
 	graphics_environment.ambient_light_color = Color("aab5d0") if city else Color(0.70,0.80,0.94)
-	graphics_environment.ambient_light_energy = 0.55 if city else 0.65
+	graphics_environment.ambient_light_energy = 0.66 if city else 0.65
 	graphics_environment.fog_light_color = Color("353f53") if city else Color(0.72,0.82,0.91)
-	graphics_environment.fog_density = 0.003 if city else 0.002
+	graphics_environment.fog_density = 0.0018 if city else 0.002
+	graphics_environment.fog_sky_affect = 0.0 if city else 1.0
 	graphics_environment.adjustment_saturation = 0.90 if city else 1.10
 	graphics_environment.adjustment_contrast = 1.08
 	if RenderingServer.get_current_rendering_method()=="forward_plus":

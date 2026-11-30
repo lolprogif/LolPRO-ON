@@ -15,3 +15,8 @@ Grey roof 01 by Poly Haven (CC0). The house model remains unused until its exact
 - looping Waterfall (bones animation) — Elin, CC BY: https://sketchfab.com/3d-models/looping-waterfall-bones-animation-3448062a80364a57b8d16614b7de8c68
 Assets are scaled/positioned and animated in the game. CC BY: https://creativecommons.org/licenses/by/4.0/
 The modular fort archive (Poly Haven CC0) and third-party foam water sample archive are retained as source references, not integrated into this preview. 
+
+## Original Valoria temple
+Custom procedural three-tier temple geometry, roof profile, timber frame, illuminated window panels and trim authored for the project. Existing Poly Haven wood, stone and roof maps reused (CC0). Optional stone_tiles maps (Poly Haven CC0) used when supplied. The previous shrine model, market stalls and old lake geometry are no longer instantiated in the exterior.
+
+Clarens Night 01 HDRI — Poly Haven, CC0, https://polyhaven.com/a/clarens_night_01. Stone Tiles — Poly Haven, CC0, https://polyhaven.com/a/stone_tiles.
