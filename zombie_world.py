@@ -8,8 +8,7 @@ RIFLE_RANGE = 60.0
 DAMAGE = 5
 SWORD_DAMAGE = 50
 KILL_HEAL = 10
-SWORD_AREA_RANGE = 2.4
-SWORD_AREA_DOT = 0.5
+SWORD_AREA_RANGE = 5.0
 DETECT = 16.0
 LEASH = 35.0
 SPEED = 2.8
@@ -136,14 +135,11 @@ def damage_and_reward(m,damage,now,me):
 
 def sword_area_targets(arena,me):
     px,pz=pos2(me)
-    angle=me.get('angle',0.0)
-    fx,fz=math.sin(angle),math.cos(angle)
     for m in arena['mobs']:
         if m['hp']<=0 or m['state']=='rise': continue
         dx,dz=m['x']-px,m['z']-pz
         dist=math.hypot(dx,dz)
         if dist>SWORD_AREA_RANGE: continue
-        if dist>0.000001 and (dx*fx+dz*fz)/dist<SWORD_AREA_DOT: continue
         yield m
 
 def apply_hits(arena,me,hits,now,generation):
