@@ -1,6 +1,7 @@
 extends RefCounted
 # Pure visual changes: no collision shapes, NPC placement or map coordinates.
 var materials: Dictionary = {}
+var imported_models: Dictionary = {}
 
 func texture_for(asset: String, kind: String) -> Texture2D:
 	var quality := "mobile" if OS.has_feature("mobile") else "pc"
@@ -15,6 +16,7 @@ func material(asset: String, tint: Color, tiling: float) -> StandardMaterial3D:
 	var mat := StandardMaterial3D.new()
 	mat.albedo_color = tint
 	mat.roughness = 0.92
+	mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 	mat.uv1_triplanar = true
 	mat.uv1_world_triplanar = true
 	mat.uv1_scale = Vector3.ONE * tiling
@@ -23,7 +25,7 @@ func material(asset: String, tint: Color, tiling: float) -> StandardMaterial3D:
 	if normal != null:
 		mat.normal_enabled = true
 		mat.normal_texture = normal
-		mat.normal_scale = 0.48
+		mat.normal_scale = 0.24
 	var rough := texture_for(asset,"rough")
 	if rough != null: mat.roughness_texture = rough
 	materials[key] = mat
@@ -31,8 +33,11 @@ func material(asset: String, tint: Color, tiling: float) -> StandardMaterial3D:
 
 func for_box(label: String, color: Color) -> StandardMaterial3D:
 	if label in ["Courtyard","TempleRoad","RoadTile"]:
-		var paving := material("stone_block_wall",Color(0.95,0.95,0.95),0.32)
-		paving.roughness = 0.70
+		var paving := material("volcanic_rock_tiles",Color(0.92,0.94,1.0),0.28)
+		paving.roughness_texture = null
+		paving.roughness = 0.30
+		paving.metallic_specular = 0.65
+		paving.normal_scale = 0.15
 		return paving
 	if label in ["TempleStep","TempleFoundation","CourtyardWall","LanternStand","HallFloor","HallWall","HallColumn","HallCeiling"]:
 		return material("stone_block_wall",Color(0.85,0.85,0.85),0.42)
@@ -48,17 +53,15 @@ func for_box(label: String, color: Color) -> StandardMaterial3D:
 
 func mountain_height(x: float, z: float, noise: FastNoiseLite) -> float:
 	var h := 0.0
-	# Layered, irregular rocky silhouettes behind the playable boundary.
-	for peak in [Vector3(-113,57,-139),Vector3(-82,66,-130),Vector3(-49,50,-145),Vector3(-14,39,-150),Vector3(23,55,-146),Vector3(57,71,-132),Vector3(88,54,-122),Vector3(119,65,-143)]:
+	var warp := noise.get_noise_2d(x*0.45,z*0.45)*12.0
+	for peak in [Vector3(-118,62,-148),Vector3(-83,76,-139),Vector3(-52,56,-157),Vector3(-12,35,-171),Vector3(25,53,-164),Vector3(61,78,-145),Vector3(96,64,-132),Vector3(132,58,-151)]:
 		var p: Vector3 = peak
-		var warp := noise.get_noise_2d(x*0.8,z*0.8)*9.0
-		var dist := Vector2((x-p.x+warp)/42.0,(z-p.z+warp*0.5)/31.0).length()
-		var fall := maxf(0.0,1.0-dist)
-		h = maxf(h,p.y*pow(fall,0.92))
-	if h<0.1: return -0.5
-	var fine := noise.get_noise_2d(x,z)
-	var ridge := 1.0-absf(noise.get_noise_2d(x*2.3,z*2.3))
-	return maxf(-0.5,h*(0.78+0.40*fine+0.24*ridge)+minf(h,12.0)*noise.get_noise_2d(x*4.0,z*4.0)*0.4)
+		var dist := Vector2((x-p.x+warp)/51.0,(z-p.z+warp*0.5)/39.0).length()
+		var fall := 1.0-smoothstep(0.10,1.0,dist)
+		h = maxf(h,p.y*fall)
+	var detail := noise.get_noise_2d(x*1.5,z*1.5)
+	var ridge := 1.0-absf(noise.get_noise_2d(x*2.6,z*2.6))
+	return maxf(-0.5,h*(0.86+0.18*detail+0.11*ridge)-0.5)
 
 func mountains(parent: Node3D) -> void:
 	var noise := FastNoiseLite.new()
@@ -92,7 +95,7 @@ func mountains(parent: Node3D) -> void:
 	var node := MeshInstance3D.new()
 	node.name="ValoriaRockyMountains"
 	node.mesh=st.commit()
-	var mat := material("rock_wall_09",Color(0.60,0.64,0.69),0.085)
+	var mat := material("rock_wall_09",Color(0.76,0.80,0.79),0.11)
 	mat.cull_mode=BaseMaterial3D.CULL_DISABLED
 	node.material_override=mat
 	parent.add_child(node)
@@ -121,18 +124,27 @@ func roof_details(parent: Node3D, y: float, width: float, depth: float) -> void:
 # Place the supplied shrine behind the existing accessible landing. Measure the
 # actual imported mesh bounds instead of assuming units from the source file.
 func install_shrine(parent: Node3D) -> bool:
-	var path := "res://japanese_shrine__temple.glb"
-	if not ResourceLoader.exists(path): return false
-	var packed := load(path) as PackedScene
-	if packed == null: return false
+	return place_model(parent,"japanese_shrine__temple.glb","ValoriaJapaneseShrine",Vector3(0,1.1,-35.5),Vector3(21.5,14.0,10.0),0.0,true) != null
+
+# Fit imported meshes to a bounded world-space footprint; no collision or gameplay
+# scripts are added by these decorative resources. Preserve original materials.
+func place_model(parent: Node3D, file: String, label: String, pos: Vector3, dimensions: Vector3, yaw: float = 0.0, stretch: bool = false) -> Node3D:
+	var path := "res://"+file
+	if not ResourceLoader.exists(path): return null
+	if not imported_models.has(path):
+		imported_models[path] = load(path) as PackedScene
+	var packed := imported_models[path] as PackedScene
+	if packed == null: return null
 	var holder := Node3D.new()
-	holder.name = "ValoriaJapaneseShrine"
+	holder.name = label
 	parent.add_child(holder)
+	var pivot := Node3D.new()
+	holder.add_child(pivot)
 	var model := packed.instantiate() as Node3D
 	if model == null:
 		holder.queue_free()
-		return false
-	holder.add_child(model)
+		return null
+	pivot.add_child(model)
 	var merged := AABB()
 	var found := false
 	for item in model.find_children("*","MeshInstance3D",true,false):
@@ -141,15 +153,34 @@ func install_shrine(parent: Node3D) -> bool:
 		var bounds: AABB = (holder.global_transform.affine_inverse()*mesh.global_transform)*mesh.get_aabb()
 		merged = merged.merge(bounds) if found else bounds
 		found = true
-	if not found or merged.size.x<0.01 or merged.size.y<0.01 or merged.size.z<0.01:
+	if not found or minf(merged.size.x,minf(merged.size.y,merged.size.z)) < 0.001:
 		holder.queue_free()
-		return false
-	var factor := minf(22.0/merged.size.x,minf(16.0/merged.size.y,10.0/merged.size.z))
-	model.scale *= factor
-	model.position = model.position*factor-Vector3(merged.get_center().x,merged.position.y,merged.end.z)*factor
-	holder.position = Vector3(0,1.1,-30.4)
-	print("VALORIA SHRINE INSTALLED bounds=",merged," scale=",factor)
-	return true
+		return null
+	var ratios := dimensions / merged.size
+	var factor := minf(ratios.x,minf(ratios.y,ratios.z))
+	var fitted := ratios if stretch else Vector3.ONE*factor
+	pivot.scale = fitted
+	pivot.position = -Vector3(merged.get_center().x,merged.position.y,merged.get_center().z)*fitted
+	holder.position = pos
+	holder.rotation.y = yaw
+	return holder
+
+func landscape_props(parent: Node3D) -> void:
+	# Trees live outside the central walkable road, in the same locations on PC and mobile.
+	for side in [-1.0,1.0]:
+		for i in range(2):
+			var x := float(side)*(23.0+float(i)*4.0)
+			var z := -25.0-float(i)*14.0
+			place_model(parent,"cherry_blossom_trees.glb","ValoriaSakura"+str(side)+"_"+str(i),Vector3(x,0,z),Vector3(10,8,10),float(side)*0.65)
+		var fall := place_model(parent,"looping_waterfall_bones_animation.glb","ValoriaMountainFall"+str(side),Vector3(float(side)*54.0,0.2,-117.0),Vector3(9,28,4),0.0,true)
+		if fall != null:
+			for item in fall.find_children("*","AnimationPlayer",true,false):
+				var ap := item as AnimationPlayer
+				for clip in ap.get_animation_list():
+					if clip == "RESET": continue
+					ap.get_animation(clip).loop_mode = Animation.LOOP_LINEAR
+					ap.play(clip)
+					break
 
 func lantern_housing(parent: Node3D, pos: Vector3) -> void:
 	var metal := StandardMaterial3D.new()

@@ -2107,6 +2107,7 @@ void fragment() {
 	float wave_b = sin(p.y * 2.2 - TIME * flow_speed * 2.4 + wave_a);
 	float foam = smoothstep(0.72, 0.98, wave_a * wave_b);
 	ALBEDO = mix(water_color.rgb, vec3(0.72,0.91,0.96), foam * 0.48);
+	NORMAL_MAP = vec3(0.5 + wave_a*0.12, 0.5 + wave_b*0.12, 1.0);
 	ROUGHNESS = 0.2;
 	SPECULAR = 0.65;
 }
@@ -2158,8 +2159,7 @@ func create_valoria():
 	# Main raised courtyard and the road leading to the temple.
 	map_box("Courtyard", Vector3(0,-0.195,0), Vector3(34,0.45,34), stone)
 	map_box("TempleRoad", Vector3(0,-0.09,-18), Vector3(12,0.3,24), dark_stone)
-	for i in range(6):
-		map_box("RoadTile", Vector3(0,0.075,-8.0-float(i)*3.0), Vector3(11,0.02,2.7), stone, false)
+	## Continuous paving avoids overlapping decorative road surfaces.
 	# Entrance stairs.
 	# Decorative steps sit over a continuous walkable ramp; they do not block the player.
 	for i in range(5):
@@ -2181,10 +2181,11 @@ func create_valoria():
 	map_box("TempleLeftWall", Vector3(-9.5,4.0,-34), Vector3(1.0,5.5,13), wood).visible = not imported_shrine
 	map_box("TempleRightWall", Vector3(9.5,4.0,-34), Vector3(1.0,5.5,13), wood).visible = not imported_shrine
 	for x in [-8.0,-4.0,4.0,8.0]:
-		map_box("TempleColumn", Vector3(x,4.0,-28.2), Vector3(0.9,6.2,0.9), red)
-		map_box("ColumnBase", Vector3(x,1.1,-28.2), Vector3(1.5,0.8,1.5), gold)
+		map_box("TempleColumn", Vector3(x,4.0,-28.2), Vector3(0.9,6.2,0.9), red).visible = not imported_shrine
+		map_box("ColumnBase", Vector3(x,1.1,-28.2), Vector3(1.5,0.8,1.5), gold).visible = not imported_shrine
 	# Portão japonês decorativo; acesso controlado pelo NPC guardião.
-	castle_portal(Vector3(0,3.6,-30.5),Vector3(0,0.2,70))
+	if not imported_shrine:
+		castle_portal(Vector3(0,3.6,-30.5),Vector3(0,0.2,70))
 	create_portal_guard()
 	create_test_monster()
 	create_ammo_shop()
@@ -2227,16 +2228,20 @@ func create_valoria():
 		for i in range(3):
 			var z := 5.0-float(i)*10.0
 			var x: float = float(side) * 19.0
-			map_box("TownHouse", Vector3(x,2.0,z), Vector3(7,4,7), wood)
-			map_box("HouseRoof", Vector3(x,4.5,z), Vector3(8.5,0.55,8.5), roof, false)
-			map_box("HouseDoor", Vector3(x,1.1,z+3.56), Vector3(1.6,2.2,0.18), dark_stone, false)
-			map_box("HouseTrim", Vector3(x,3.25,z+3.7), Vector3(2.0,0.18,0.25), gold, false)
+			var house := valoria_visual.place_model(self,"japanese_house.glb","ValoriaHouse"+str(side)+"_"+str(i),Vector3(x,0,z),Vector3(7.2,5.8,7.2),-float(side)*PI/2.0)
+			map_box("TownHouse", Vector3(x,2.0,z), Vector3(7,4,7), wood).visible = house == null
+			if house == null:
+				map_box("HouseRoof", Vector3(x,4.5,z), Vector3(8.5,0.55,8.5), roof, false)
+				map_box("HouseDoor", Vector3(x,1.1,z+3.56), Vector3(1.6,2.2,0.18), dark_stone, false)
+				map_box("HouseTrim", Vector3(x,3.25,z+3.7), Vector3(2.0,0.18,0.25), gold, false)
+		valoria_visual.place_model(self,"japanese_market_stall.glb","ValoriaMarket"+str(side),Vector3(float(side)*15.2,0.03,-8.7),Vector3(2.6,3.2,3.4),-float(side)*PI/2.0)
 	# Courtyard lanterns and braziers.
 	for x in [-12.0,12.0]:
 		for z in [-12.0,2.0,15.0]:
-			map_box("LanternStand", Vector3(x,1.5,z), Vector3(0.65,3.0,0.65), dark_stone)
-			map_box("LanternCap", Vector3(x,3.15,z), Vector3(1.4,0.35,1.4), gold, false)
-			map_fire(Vector3(x,3.65,z))
+			var stone_lamp := valoria_visual.place_model(self,"japanese_stone_lantern.glb","ValoriaStoneLantern"+str(x)+"_"+str(z),Vector3(x,0.03,z),Vector3(1.3,2.8,1.3))
+			if stone_lamp == null:
+				map_box("LanternStand", Vector3(x,1.5,z), Vector3(0.65,3.0,0.65), dark_stone)
+			map_fire(Vector3(x,2.6,z))
 	# Low boundary walls and decorative corner towers.
 	for x in [-17.0,17.0]:
 		map_box("CourtyardWall", Vector3(x,1.0,0), Vector3(0.8,2.0,33), dark_stone)
@@ -2245,6 +2250,7 @@ func create_valoria():
 			map_box("CourtyardWall", Vector3(float(side)*10.5,1.0,z), Vector3(13,2.0,0.8), dark_stone)
 	# Real rock textures on continuous irregular mountain meshes.
 	valoria_visual.mountains(self)
+	valoria_visual.landscape_props(self)
 	# Spawn point and a short sign at the town entrance.
 	map_box("WelcomeSign", Vector3(0,1.5,17.0), Vector3(4.5,2.8,0.35), wood, false)
 	map_box("WelcomePlaque", Vector3(0,2.0,16.78), Vector3(3.6,0.8,0.12), gold, false)
@@ -2284,6 +2290,11 @@ func temple_light(pos: Vector3, tint: Color, energy: float, reach: float):
 	light.position = pos
 
 func temple_lantern(pos: Vector3):
+	var paper := valoria_visual.place_model(self,"japanese_paper_lantern.glb","ValoriaPaperLantern"+str(pos),pos-Vector3(0,0.32,0),Vector3(0.62,0.78,0.62))
+	if paper != null:
+		if not OS.has_feature("mobile"):
+			temple_light(pos+Vector3(0,0,0.35),Color("ffb965"),2.4,9.0)
+		return
 	var lamp := MeshInstance3D.new()
 	var shape := BoxMesh.new()
 	shape.size = Vector3(0.35,0.55,0.35)
@@ -2366,25 +2377,7 @@ func map_box(label: String, pos: Vector3, size: Vector3, color: Color, solid: bo
 	return mesh
 
 func map_fire(pos: Vector3):
-	var flame := MeshInstance3D.new()
-	var sphere := SphereMesh.new()
-	sphere.radius = 0.32
-	sphere.height = 0.75
-	flame.mesh = sphere
-	var material := StandardMaterial3D.new()
-	material.albedo_color = Color("ff7a19")
-	material.emission_enabled = true
-	material.emission = Color("ff4a08")
-	material.emission_energy_multiplier = 2.0
-	flame.material_override = material
-	flame.position = pos
-	add_child(flame)
-	var light := OmniLight3D.new()
-	light.position = pos
-	light.light_color = Color("ff762a")
-	light.light_energy = 1.5
-	light.omni_range = 8.0
-	add_child(light)
+	temple_lantern(pos)
 
 func create_portal_guard():
 	var path := "res://assets/portal_guard.fbx"
@@ -2732,19 +2725,20 @@ func apply_map_atmosphere() -> void:
 		sky_mat.sky_horizon_color = Color("74777c") if city else Color(0.77,0.85,0.91)
 		sky_mat.ground_bottom_color = Color("292d33") if city else Color("4a5362")
 		sky_mat.ground_horizon_color = sky_mat.sky_horizon_color
-	graphics_sun.light_color = Color("e2c7a7") if city else Color(1.0,0.93,0.81)
-	graphics_sun.light_energy = 0.82 if city else 1.15
+	graphics_sun.light_color = Color("bdccec") if city else Color(1.0,0.93,0.81)
+	graphics_sun.light_energy = 0.65 if city else 1.15
 	graphics_sun.rotation_degrees = Vector3(-32,-40,0) if city else Vector3(-55,-35,0)
-	graphics_environment.ambient_light_color = Color("919bab") if city else Color(0.70,0.80,0.94)
-	graphics_environment.ambient_light_energy = 0.68 if city else 0.65
+	graphics_environment.ambient_light_color = Color("aab5d0") if city else Color(0.70,0.80,0.94)
+	graphics_environment.ambient_light_energy = 0.55 if city else 0.65
 	graphics_environment.fog_light_color = Color("353f53") if city else Color(0.72,0.82,0.91)
-	graphics_environment.fog_density = 0.0015 if city else 0.002
+	graphics_environment.fog_density = 0.003 if city else 0.002
 	graphics_environment.adjustment_saturation = 0.90 if city else 1.10
 	graphics_environment.adjustment_contrast = 1.08
 	if RenderingServer.get_current_rendering_method()=="forward_plus":
 		graphics_environment.ssao_enabled = city and graphics_quality>=2
 		graphics_environment.ssil_enabled = city and graphics_quality>=3
 		graphics_environment.glow_enabled = city and graphics_quality>=2
+		graphics_environment.ssr_enabled = city and graphics_quality>=2
 	if city and not OS.has_feature("mobile"):
 		graphics_sun.directional_shadow_max_distance = [25.0,70.0,110.0,160.0][graphics_quality]
 

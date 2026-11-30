@@ -20,13 +20,17 @@ float clouds(vec2 p) {
 void sky() {
 	vec3 dir=normalize(EYEDIR);
 	float y=max(dir.y,0.0);
-	vec3 horizon=vec3(0.24,0.28,0.34);
-	vec3 zenith=vec3(0.035,0.055,0.095);
-	vec3 base=mix(horizon,zenith,smoothstep(0.0,0.82,y));
-	vec2 p=dir.xz/(y+0.27)*2.1;
+	vec3 base=mix(vec3(0.18,0.22,0.30),vec3(0.015,0.025,0.06),smoothstep(0.0,0.72,y));
+	vec2 p=dir.xz/(y+0.30)*3.3;
 	float n=clouds(p);
-	float cover=smoothstep(0.28,0.70,n);
-	vec3 cloud=mix(vec3(0.055,0.065,0.085),vec3(0.29,0.31,0.35),smoothstep(0.39,0.77,n));
-	COLOR=mix(base,cloud,cover*0.9);
-	if(dir.y<0.0){ COLOR=mix(horizon,vec3(0.09,0.10,0.13),clamp(-dir.y*2.0,0.0,1.0)); }
+	float n2=clouds(p+vec2(0.13,-0.18));
+	float cover=smoothstep(0.37,0.63,n);
+	vec3 moon_dir=normalize(vec3(0.46,0.35,-0.82));
+	float angle=acos(clamp(dot(dir,moon_dir),-1.0,1.0));
+	float halo=exp(-angle*14.0)*0.45;
+	float moon=1.0-smoothstep(0.024,0.029,angle);
+	float rim=clamp((n-n2)*5.0+0.5,0.0,1.0);
+	vec3 cloud=mix(vec3(0.045,0.055,0.09),vec3(0.45,0.49,0.60),rim*0.80+halo*0.20);
+	COLOR=mix(base+vec3(0.54,0.65,0.91)*halo+vec3(0.88,0.91,1.0)*moon*1.8,cloud,cover*0.89);
+	if(dir.y<0.0){ COLOR=mix(vec3(0.18,0.22,0.30),vec3(0.06,0.08,0.11),clamp(-dir.y*2.0,0.0,1.0)); }
 }
