@@ -105,7 +105,7 @@ var zombie_arena: Node3D
 const BOSS_CENTER := Vector3(1000,0,1000)
 const BOSS_HALF := 250.0
 var valoria_visual = preload("res://valoria_visual.gd").new()
-var city_sky_material: ShaderMaterial
+var city_sky_material: Material
 var default_sky_material: ProceduralSkyMaterial
 var graphics_environment: Environment
 var graphics_sun: DirectionalLight3D
@@ -121,8 +121,18 @@ func _ready():
 	sky_mat.sky_horizon_color = Color(0.77,0.85,0.91)
 	sky.sky_material = sky_mat
 	default_sky_material = sky_mat
-	city_sky_material = ShaderMaterial.new()
-	city_sky_material.shader = preload("res://assets/valoria_sky.gdshader")
+	var fallback_sky := ShaderMaterial.new()
+	fallback_sky.shader = preload("res://assets/valoria_sky.gdshader")
+	city_sky_material = fallback_sky
+	var hdr_path := "res://clarens_night_01_4k.hdr"
+	if ResourceLoader.exists(hdr_path):
+		var hdr := load(hdr_path) as Texture2D
+		if hdr != null:
+			var panorama := PanoramaSkyMaterial.new()
+			panorama.panorama = hdr
+			panorama.energy_multiplier = 1.0
+			city_sky_material = panorama
+			print("VALORIA HDRI LOADED: ",hdr_path)
 	env.environment.fog_enabled = true
 	env.environment.fog_light_color = Color(0.72,0.82,0.91)
 	env.environment.fog_density = 0.003

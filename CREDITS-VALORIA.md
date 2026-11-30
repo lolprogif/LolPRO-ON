@@ -18,3 +18,5 @@ The modular fort archive (Poly Haven CC0) and third-party foam water sample arch
 
 ## Original Valoria temple
 Custom procedural three-tier temple geometry, roof profile, timber frame, illuminated window panels and trim authored for the project. Existing Poly Haven wood, stone and roof maps reused (CC0). Optional stone_tiles maps (Poly Haven CC0) used when supplied. The previous shrine model, market stalls and old lake geometry are no longer instantiated in the exterior.
+
+Clarens Night 01 HDRI — Poly Haven, CC0, https://polyhaven.com/a/clarens_night_01. Stone Tiles — Poly Haven, CC0, https://polyhaven.com/a/stone_tiles.

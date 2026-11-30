@@ -13,6 +13,14 @@ func capture():
 		if child is CanvasLayer: child.hide()
 		if child==world.net: child.set_process(false)
 	world.apply_graphics(2)
+	if not world.city_sky_material is PanoramaSkyMaterial:
+		push_error("Valoria HDRI did not load")
+		quit(1)
+		return
+	if world.valoria_visual.texture_for("stone_tiles","albedo") == null:
+		push_error("New stone floor texture did not load")
+		quit(1)
+		return
 	if not is_instance_valid(world.get_node_or_null("ValoriaOwnTemple")):
 		push_error("Original temple failed to build")
 		quit(1)
