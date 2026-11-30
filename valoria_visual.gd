@@ -169,10 +169,10 @@ func landscape_props(parent: Node3D) -> void:
 	# Trees live outside the central walkable road, in the same locations on PC and mobile.
 	for side in [-1.0,1.0]:
 		for i in range(2):
-			var x := float(side)*(23.0+float(i)*4.0)
+			var x: float = float(side)*(23.0+float(i)*4.0)
 			var z := -25.0-float(i)*14.0
-			place_model(parent,"cherry_blossom_trees.glb","ValoriaSakura"+str(side)+"_"+str(i),Vector3(x,0,z),Vector3(10,8,10),float(side)*0.65)
-		var fall := place_model(parent,"looping_waterfall_bones_animation.glb","ValoriaMountainFall"+str(side),Vector3(float(side)*54.0,0.2,-117.0),Vector3(9,28,4),0.0,true)
+			place_model(parent,"cherry_blossom_trees.glb","ValoriaSakura"+str(int(side))+"_"+str(i),Vector3(x,0,z),Vector3(10,8,10),float(side)*0.65)
+		var fall := place_model(parent,"looping_waterfall_bones_animation.glb","ValoriaMountainFall"+str(int(side)),Vector3(float(side)*54.0,0.2,-117.0),Vector3(9,28,4),0.0,true)
 		if fall != null:
 			for item in fall.find_children("*","AnimationPlayer",true,false):
 				var ap := item as AnimationPlayer

@@ -2228,19 +2228,18 @@ func create_valoria():
 		for i in range(3):
 			var z := 5.0-float(i)*10.0
 			var x: float = float(side) * 19.0
-			var house := valoria_visual.place_model(self,"japanese_house.glb","ValoriaHouse"+str(side)+"_"+str(i),Vector3(x,0,z),Vector3(7.2,5.8,7.2),-float(side)*PI/2.0)
+			var house: Node3D = valoria_visual.place_model(self,"japanese_house.glb","ValoriaHouse"+str(int(side))+"_"+str(i),Vector3(x,0,z),Vector3(7.2,5.8,7.2),-float(side)*PI/2.0)
 			map_box("TownHouse", Vector3(x,2.0,z), Vector3(7,4,7), wood).visible = house == null
 			if house == null:
 				map_box("HouseRoof", Vector3(x,4.5,z), Vector3(8.5,0.55,8.5), roof, false)
 				map_box("HouseDoor", Vector3(x,1.1,z+3.56), Vector3(1.6,2.2,0.18), dark_stone, false)
 				map_box("HouseTrim", Vector3(x,3.25,z+3.7), Vector3(2.0,0.18,0.25), gold, false)
-		valoria_visual.place_model(self,"japanese_market_stall.glb","ValoriaMarket"+str(side),Vector3(float(side)*15.2,0.03,-8.7),Vector3(2.6,3.2,3.4),-float(side)*PI/2.0)
+		valoria_visual.place_model(self,"japanese_market_stall.glb","ValoriaMarket"+str(int(side)),Vector3(float(side)*15.2,0.03,-8.7),Vector3(2.6,3.2,3.4),-float(side)*PI/2.0)
 	# Courtyard lanterns and braziers.
 	for x in [-12.0,12.0]:
 		for z in [-12.0,2.0,15.0]:
-			var stone_lamp := valoria_visual.place_model(self,"japanese_stone_lantern.glb","ValoriaStoneLantern"+str(x)+"_"+str(z),Vector3(x,0.03,z),Vector3(1.3,2.8,1.3))
-			if stone_lamp == null:
-				map_box("LanternStand", Vector3(x,1.5,z), Vector3(0.65,3.0,0.65), dark_stone)
+			var stone_lamp: Node3D = valoria_visual.place_model(self,"japanese_stone_lantern.glb","ValoriaStoneLantern"+str(x)+"_"+str(z),Vector3(x,0.03,z),Vector3(1.3,2.8,1.3))
+			map_box("LanternStand", Vector3(x,1.5,z), Vector3(0.65,3.0,0.65), dark_stone).visible = stone_lamp == null
 			map_fire(Vector3(x,2.6,z))
 	# Low boundary walls and decorative corner towers.
 	for x in [-17.0,17.0]:
@@ -2290,7 +2289,7 @@ func temple_light(pos: Vector3, tint: Color, energy: float, reach: float):
 	light.position = pos
 
 func temple_lantern(pos: Vector3):
-	var paper := valoria_visual.place_model(self,"japanese_paper_lantern.glb","ValoriaPaperLantern"+str(pos),pos-Vector3(0,0.32,0),Vector3(0.62,0.78,0.62))
+	var paper: Node3D = valoria_visual.place_model(self,"japanese_paper_lantern.glb","ValoriaPaperLantern"+str(pos),pos-Vector3(0,0.32,0),Vector3(0.62,0.78,0.62))
 	if paper != null:
 		if not OS.has_feature("mobile"):
 			temple_light(pos+Vector3(0,0,0.35),Color("ffb965"),2.4,9.0)

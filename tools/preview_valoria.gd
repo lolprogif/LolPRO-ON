@@ -17,7 +17,7 @@ func capture():
 		push_error("Shrine failed to load")
 		quit(1)
 		return
-	for expected in ["ValoriaHouse"+str(-1.0)+"_0","ValoriaMarket"+str(-1.0),"ValoriaSakura"+str(-1.0)+"_0","ValoriaMountainFall"+str(-1.0)]:
+	for expected in ["ValoriaHouse"+str(-1)+"_0","ValoriaMarket"+str(-1),"ValoriaSakura"+str(-1)+"_0","ValoriaMountainFall"+str(-1)]:
 		if not is_instance_valid(world.get_node_or_null(expected)):
 			push_error("Missing imported visual: "+expected)
 			quit(1)
