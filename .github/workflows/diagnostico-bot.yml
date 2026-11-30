@@ -663,6 +663,19 @@ jobs:
                       world.zombie_arena.sync([[0,1010.0,1005.0,0.0,0,"dead",0,8.0]])
                       world.zombie_arena.mobs[0].animate_step(0.25,Vector3(1010,0,1005))
                       zombies_ok = zombies_ok and world.zombie_arena.mobs[0].health==0 and not world.zombie_arena.mobs[0].is_in_group("attackable") and world.zombie_arena.mobs[0].ap.assigned_animation=="zombie/Death"
+                  world.zombie_arena.sync([[103,1012.0,1000.0,0.0,0,"dead",0,8.0,1,"boss2",111]])
+                  var victory_ok: bool = not is_instance_valid(world.zombie_arena.victory_dialog)
+                  world.zombie_arena.sync([[103,1012.0,1000.0,0.0,0,"dead",0,8.0,1,"complete",111]])
+                  world.zombie_arena.victory_ready_at=Time.get_ticks_msec()-1
+                  world.zombie_arena.sync([[103,1012.0,1000.0,0.0,0,"dead",0,8.0,1,"complete",111]])
+                  var victory: AcceptDialog = world.zombie_arena.victory_dialog
+                  victory_ok = victory_ok and is_instance_valid(victory)
+                  if is_instance_valid(victory):
+                      victory_ok = victory_ok and victory.dialog_text=="Parabéns, você chegou ao fim!" and victory.ok_button_text=="Voltar para a cidade"
+                      victory.confirmed.emit()
+                      victory_ok = victory_ok and world.current_map=="valoria" and not victory.visible
+                  print("FINAL BOSS VICTORY AND CITY RETURN RESULT ",victory_ok)
+                  zombies_ok = zombies_ok and victory_ok
                   world.zombie_arena.clear()
                   world.current_map = "valoria"
               var reticle_aim_ok: bool = is_equal_approx(world.rifle_ray_sphere(Vector3.ZERO,Vector3.FORWARD,Vector3(0,0,-5),0.4),4.6) and world.rifle_ray_sphere(Vector3.ZERO,Vector3.FORWARD,Vector3(2,0,-5),0.4)<0.0 and world.rifle_ray_sphere(Vector3.ZERO,Vector3.FORWARD,Vector3(0,0,5),0.4)<0.0

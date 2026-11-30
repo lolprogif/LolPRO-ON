@@ -87,4 +87,25 @@ class ArenaTest(unittest.TestCase):
         p['angle']=3.141592653589793
         z.apply_hits(a,p,[{'seq':'no-sword','mode':'sword_area'}],13,0)
         self.assertEqual(a['mobs'][1]['hp'],100)
+    def test_victory_only_after_last_boss(self):
+        a=z.initial(10)
+        for m in a['mobs']: m['hp']=0
+        z.advance_wave(a,11)
+        z.advance_wave(a,17)
+        self.assertEqual(a['phase'],'boss')
+        for m in a['mobs']: m['hp']=0
+        z.advance_wave(a,18)
+        self.assertEqual(a['phase'],'boss') # helpers must also be defeated
+        for m in a['mobs']: m['hp']=0
+        z.advance_wave(a,19)
+        z.advance_wave(a,25)
+        self.assertEqual(a['phase'],'boss2')
+        final=next(m for m in a['mobs'] if m['id']==103)
+        z.advance_wave(a,26)
+        self.assertEqual(a['phase'],'boss2')
+        final['hp']=0
+        z.advance_wave(a,27)
+        self.assertEqual(a['phase'],'complete')
+        row=next(r for r in z.snapshot(a,27) if r[0]==103)
+        self.assertEqual((row[4],row[9],row[10]),(0,'complete',a['round_id']))
 if __name__=='__main__': unittest.main()

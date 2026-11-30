@@ -12,6 +12,11 @@ var next_hit_send_ms: int = 0
 var last_damaged: Node3D
 var last_damage_ms: int = 0
 var round_id: int = -1
+var victory_shown_round: int = -1
+var victory_ready_at: int = 0
+var victory_dialog: AcceptDialog
+var victory_previous_mouse_mode := Input.MOUSE_MODE_VISIBLE
+var victory_mouse_released := false
 const MOB = preload("res://zombie_mob.gd")
 const PACK := "res://assets/animations/zombies/"
 const COLORS := [Color("728b62"),Color("8e9380"),Color("687d78"),Color("997d62"),Color("697b59")]
@@ -34,8 +39,59 @@ func sync(rows: Array) -> void:
 				last_damage_ms = Time.get_ticks_msec()
 			mob.update_snapshot(row)
 		else: pending[id]=row
+	# Only the authoritative completed round, with the final X-Bot dead,
+	# can open the victory screen. Never infer victory from local corpses.
+	var completed := false
+	if round_id >= 0:
+		for row in rows:
+			if row is Array and row.size()>10 and int(row[0])==103 and int(row[4])<=0 and str(row[9])=="complete" and int(row[10])==round_id:
+				completed = true
+				break
+	if not completed:
+		victory_ready_at = 0
+	elif victory_shown_round != round_id:
+		if victory_ready_at == 0: victory_ready_at = Time.get_ticks_msec()+1500
+		if Time.get_ticks_msec()>=victory_ready_at and (not is_instance_valid(world.net) or world.net.health>0):
+			show_victory()
+
+func show_victory() -> void:
+	if world.current_map!="bosses" or victory_shown_round==round_id: return
+	victory_shown_round = round_id
+	world.end_touch_attack()
+	world.mouse_attack_active = false
+	world.auto_attack = false
+	world.click_moving = false
+	world.combat_target = null
+	world.player.velocity = Vector3.ZERO
+	if not is_instance_valid(victory_dialog):
+		victory_dialog = AcceptDialog.new()
+		victory_dialog.title = "Vitória!"
+		victory_dialog.dialog_text = "Parabéns, você chegou ao fim!"
+		victory_dialog.ok_button_text = "Voltar para a cidade"
+		victory_dialog.unresizable = true
+		victory_dialog.transient = true
+		victory_dialog.exclusive = true
+		world.add_child(victory_dialog)
+		victory_dialog.get_label().horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		victory_dialog.confirmed.connect(func():
+			restore_victory_mouse()
+			if world.current_map=="bosses": world.travel_to_map("valoria")
+		)
+		victory_dialog.canceled.connect(restore_victory_mouse)
+	victory_previous_mouse_mode = Input.mouse_mode
+	victory_mouse_released = true
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	victory_dialog.popup_centered(Vector2i(360,160))
+
+func restore_victory_mouse() -> void:
+	if victory_mouse_released:
+		victory_mouse_released = false
+		Input.mouse_mode = victory_previous_mouse_mode
 
 func clear() -> void:
+	victory_ready_at = 0
+	if is_instance_valid(victory_dialog): victory_dialog.hide()
+	restore_victory_mouse()
 	pending.clear()
 	last_damaged = null
 	last_damage_ms = 0
