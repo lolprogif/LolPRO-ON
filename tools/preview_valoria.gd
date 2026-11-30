@@ -6,7 +6,7 @@ func _initialize():
 func capture():
 	var world = load("res://World.tscn").instantiate()
 	root.add_child(world)
-	for i in range(12):
+	for i in range(3):
 		await process_frame
 	world.set_physics_process(false)
 	for child in world.get_children():
@@ -34,7 +34,7 @@ func capture():
 	for shot in shots:
 		cam.global_position=shot[0]
 		cam.look_at(shot[1])
-		for i in range(12):
+		for i in range(3):
 			await process_frame
 			await RenderingServer.frame_post_draw
 		var img := root.get_texture().get_image()

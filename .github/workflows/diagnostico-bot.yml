@@ -39,7 +39,7 @@ permissions:
 jobs:
   inspect:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - name: Validar sintaxe do servidor
@@ -732,24 +732,27 @@ jobs:
           EOF
           timeout 180s /tmp/godot/Godot_v4.7.2-stable_linux.x86_64 --headless --path . --script res://world_check.gd
 
-      - name: Renderizar prévia real da espada no Godot
+      - name: Preparar renderização em software
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq xvfb xauth libgl1-mesa-dri
-          LIBGL_ALWAYS_SOFTWARE=1 timeout 120s xvfb-run -a -s "-screen 0 1280x720x24" /tmp/godot/Godot_v4.7.2-stable_linux.x86_64 --path . --rendering-method gl_compatibility --script res://tools/preview_sword.gd
-      - name: Disponibilizar imagens da prévia
-        uses: actions/upload-artifact@v4
-        with:
-          name: Previa-espada-Godot
-          path: preview/*.png
-          if-no-files-found: error
 
       - name: Capturar cenário real de Valoria
         run: |
-          LIBGL_ALWAYS_SOFTWARE=1 timeout 120s xvfb-run -a -s "-screen 0 1280x720x24" /tmp/godot/Godot_v4.7.2-stable_linux.x86_64 --path . --rendering-method gl_compatibility --script res://tools/preview_valoria.gd
+          LIBGL_ALWAYS_SOFTWARE=1 timeout 360s xvfb-run -a -s "-screen 0 1280x720x24" /tmp/godot/Godot_v4.7.2-stable_linux.x86_64 --path . --audio-driver Dummy --rendering-method gl_compatibility --script res://tools/preview_valoria.gd
       - name: Disponibilizar prévia de Valoria
         uses: actions/upload-artifact@v4
         with:
           name: Previa-Valoria-Godot
           path: preview-valoria/*.png
+          if-no-files-found: error
+
+      - name: Renderizar prévia real da espada no Godot
+        run: |
+          LIBGL_ALWAYS_SOFTWARE=1 timeout 360s xvfb-run -a -s "-screen 0 1280x720x24" /tmp/godot/Godot_v4.7.2-stable_linux.x86_64 --path . --audio-driver Dummy --rendering-method gl_compatibility --script res://tools/preview_sword.gd
+      - name: Disponibilizar imagens da prévia
+        uses: actions/upload-artifact@v4
+        with:
+          name: Previa-espada-Godot
+          path: preview/*.png
           if-no-files-found: error
