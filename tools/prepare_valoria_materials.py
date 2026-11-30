@@ -20,7 +20,8 @@ def pick(names, tags):
     return None
 
 def main():
-    for asset in ASSETS:
+    optional = ("stone_tiles",) if (ROOT / "stone_tiles_4k.blend.zip").exists() else ()
+    for asset in ASSETS + optional:
         archive = ROOT / (asset + "_4k.blend.zip")
         if not archive.exists():
             raise FileNotFoundError(archive)

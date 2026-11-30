@@ -13,16 +13,21 @@ func capture():
 		if child is CanvasLayer: child.hide()
 		if child==world.net: child.set_process(false)
 	world.apply_graphics(2)
-	if not is_instance_valid(world.get_node_or_null("ValoriaJapaneseShrine")):
-		push_error("Shrine failed to load")
+	if not is_instance_valid(world.get_node_or_null("ValoriaOwnTemple")):
+		push_error("Original temple failed to build")
 		quit(1)
 		return
-	for expected in ["ValoriaHouse"+str(-1)+"_0","ValoriaMarket"+str(-1),"ValoriaSakura"+str(-1)+"_0","ValoriaMountainFall"+str(-1)]:
+	for expected in ["ValoriaHouse"+str(-1)+"_0","ValoriaSakura"+str(-1)+"_0","ValoriaMountainFall"+str(-1)]:
 		if not is_instance_valid(world.get_node_or_null(expected)):
 			push_error("Missing imported visual: "+expected)
 			quit(1)
 			return
-	world.player.position=Vector3(0,0.1,-8)
+	for removed in ["CourtyardWall","GatePost","ValoriaMarket-1","ValoriaMarket1","ValoriaLake","ValoriaRiverChannel","ValoriaWaterfall","WaterfallFoam","ValoriaJapaneseShrine"]:
+		if is_instance_valid(world.get_node_or_null(removed)):
+			push_error("Removed object still present: "+removed)
+			quit(1)
+			return
+	world.player.position=Vector3(0,0.1,-2)
 	world.player.rotation.y=PI
 	var cam := Camera3D.new()
 	world.add_child(cam)
@@ -30,7 +35,7 @@ func capture():
 	cam.fov=64.0
 	root.size=Vector2i(1280,720)
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path("res://preview-valoria"))
-	var shots := [[Vector3(0,3.8,9),Vector3(0,6,-34),"01-templo"],[Vector3(24,7,-4),Vector3(0,7,-37),"02-praca"]]
+	var shots := [[Vector3(0,3.0,6),Vector3(0,6.0,-34),"01-templo"],[Vector3(16,5,5),Vector3(0,6,-34),"02-praca"]]
 	for shot in shots:
 		cam.global_position=shot[0]
 		cam.look_at(shot[1])

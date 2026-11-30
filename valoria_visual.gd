@@ -33,11 +33,12 @@ func material(asset: String, tint: Color, tiling: float) -> StandardMaterial3D:
 
 func for_box(label: String, color: Color) -> StandardMaterial3D:
 	if label in ["Courtyard","TempleRoad","RoadTile"]:
-		var paving := material("volcanic_rock_tiles",Color(0.92,0.94,1.0),0.28)
+		var floor_asset := "stone_tiles" if texture_for("stone_tiles","albedo") != null else "volcanic_rock_tiles"
+		var paving := material(floor_asset,Color(0.84,0.86,0.89),0.16)
 		paving.roughness_texture = null
-		paving.roughness = 0.30
-		paving.metallic_specular = 0.65
-		paving.normal_scale = 0.15
+		paving.roughness = 0.63
+		paving.metallic_specular = 0.35
+		paving.normal_scale = 0.08
 		return paving
 	if label in ["TempleStep","TempleFoundation","CourtyardWall","LanternStand","HallFloor","HallWall","HallColumn","HallCeiling"]:
 		return material("stone_block_wall",Color(0.85,0.85,0.85),0.42)
@@ -123,8 +124,7 @@ func roof_details(parent: Node3D, y: float, width: float, depth: float) -> void:
 
 # Place the supplied shrine behind the existing accessible landing. Measure the
 # actual imported mesh bounds instead of assuming units from the source file.
-func install_shrine(parent: Node3D) -> bool:
-	return place_model(parent,"japanese_shrine__temple.glb","ValoriaJapaneseShrine",Vector3(0,1.1,-35.5),Vector3(21.5,14.0,10.0),0.0,true) != null
+
 
 # Fit imported meshes to a bounded world-space footprint; no collision or gameplay
 # scripts are added by these decorative resources. Preserve original materials.
@@ -187,9 +187,9 @@ func landscape_props(parent: Node3D) -> void:
 	# Trees live outside the central walkable road, in the same locations on PC and mobile.
 	for side in [-1.0,1.0]:
 		for i in range(2):
-			var x: float = float(side)*(23.0+float(i)*4.0)
-			var z := -25.0-float(i)*14.0
-			place_model(parent,"cherry_blossom_trees.glb","ValoriaSakura"+str(int(side))+"_"+str(i),Vector3(x,0,z),Vector3(10,8,10),float(side)*0.65)
+			var x: float = float(side)*(15.5+float(i)*7.5)
+			var z := -24.0-float(i)*15.0
+			place_model(parent,"cherry_blossom_trees.glb","ValoriaSakura"+str(int(side))+"_"+str(i),Vector3(x,0,z),Vector3(8.0,7.5,8.0),float(side)*0.65)
 		var fall := place_model(parent,"looping_waterfall_bones_animation.glb","ValoriaMountainFall"+str(int(side)),Vector3(float(side)*54.0,0.2,-117.0),Vector3(9,28,4),0.0,true)
 		if fall != null:
 			for item in fall.find_children("*","AnimationPlayer",true,false):
@@ -219,3 +219,146 @@ func lantern_piece(parent: Node3D,pos: Vector3,size: Vector3,mat: Material) -> v
 	node.material_override=mat
 	parent.add_child(node)
 	node.position=pos
+
+# Original modular temple: locally authored facade, illuminated shoji panels,
+# curved hip roofs, exposed beams and metal trim. No old pagoda instance.
+func solid_material(tint: Color, rough: float = 0.65, metallic: float = 0.0) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_color = tint
+	m.roughness = rough
+	m.metallic = metallic
+	return m
+
+func temple_box(parent: Node3D, pos: Vector3, size: Vector3, mat: Material) -> void:
+	lantern_piece(parent,pos,size,mat)
+
+func temple_beam(parent: Node3D, a: Vector3, b: Vector3, radius: float, mat: Material) -> void:
+	var delta := b-a
+	if delta.length() < 0.001: return
+	var beam := MeshInstance3D.new()
+	var mesh := CylinderMesh.new()
+	mesh.top_radius = radius
+	mesh.bottom_radius = radius
+	mesh.height = delta.length()
+	mesh.radial_segments = 6
+	beam.mesh = mesh
+	beam.material_override = mat
+	parent.add_child(beam)
+	beam.position = (a+b)*0.5
+	beam.quaternion = Quaternion(Vector3.UP,delta.normalized())
+
+func roof_point(side: int, s: float, t: float, width: float, depth: float, rise: float) -> Vector3:
+	# Four joined roof slopes; upturned corners and concave roof pitch.
+	var half_w := lerpf(width*0.5,width*0.22,t)
+	var half_d := lerpf(depth*0.5,0.10,t)
+	var curve := rise*pow(t,1.45)+0.55*pow(absf(s),5.0)*pow(1.0-t,3.0)
+	match side:
+		0: return Vector3(s*half_w,curve,half_d)
+		1: return Vector3(half_w,curve,-s*half_d)
+		2: return Vector3(-s*half_w,curve,-half_d)
+		_: return Vector3(-half_w,curve,s*half_d)
+
+func own_roof(parent: Node3D, y: float, width: float, depth: float, rise: float, tile: Material, edge: Material, ridge: Material) -> void:
+	var surface := SurfaceTool.new()
+	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var along := 16
+	var up := 8
+	var base := Vector3(0,y,0)
+	for side in range(4):
+		for i in range(along):
+			var s0 := -1.0+2.0*float(i)/along
+			var s1 := -1.0+2.0*float(i+1)/along
+			for j in range(up):
+				var t0 := float(j)/up
+				var t1 := float(j+1)/up
+				var a := base+roof_point(side,s0,t0,width,depth,rise)
+				var b := base+roof_point(side,s1,t0,width,depth,rise)
+				var c := base+roof_point(side,s0,t1,width,depth,rise)
+				var d := base+roof_point(side,s1,t1,width,depth,rise)
+				for point in [a,c,b,b,c,d]:
+					surface.add_vertex(point)
+		# Sculpted lip and golden outline follow each curved eave.
+		for i in range(8):
+			var s0 := -1.0+2.0*float(i)/8.0
+			var s1 := -1.0+2.0*float(i+1)/8.0
+			var a := base+roof_point(side,s0,0.0,width,depth,rise)
+			var b := base+roof_point(side,s1,0.0,width,depth,rise)
+			temple_beam(parent,a,b,0.105,edge)
+			temple_beam(parent,a+Vector3(0,0.075,0),b+Vector3(0,0.075,0),0.035,ridge)
+		for corner in [-1.0,1.0]:
+			var a := base+roof_point(side,float(corner),0.0,width,depth,rise)
+			var b := base+roof_point(side,float(corner),0.24,width,depth,rise)
+			temple_beam(parent,a,b,0.105,edge)
+	surface.index()
+	surface.generate_normals()
+	var shell := MeshInstance3D.new()
+	shell.mesh = surface.commit()
+	shell.material_override = tile
+	parent.add_child(shell)
+	temple_beam(parent,Vector3(-width*0.23,y+rise,0),Vector3(width*0.23,y+rise,0),0.14,edge)
+	temple_beam(parent,Vector3(-width*0.23,y+rise+0.11,0),Vector3(width*0.23,y+rise+0.11,0),0.065,ridge)
+	for side in [-1.0,1.0]:
+		var sx: float = float(side)*width*0.23
+		temple_beam(parent,Vector3(sx,y+rise,0),Vector3(sx+float(side)*0.32,y+rise+0.58,0),0.09,ridge)
+
+func shoji_panel(parent: Node3D, pos: Vector3, width: float, height: float, wood: Material, glow: Material) -> void:
+	temple_box(parent,pos,Vector3(width+0.16,height+0.16,0.16),wood)
+	temple_box(parent,pos+Vector3(0,0,0.10),Vector3(width,height,0.035),glow)
+	for i in range(1,5):
+		temple_box(parent,pos+Vector3(-width*0.5+width*float(i)/5.0,0,0.14),Vector3(0.045,height,0.045),wood)
+	for i in range(1,4):
+		temple_box(parent,pos+Vector3(0,-height*0.5+height*float(i)/4.0,0.14),Vector3(width,0.045,0.045),wood)
+
+func build_own_temple(parent: Node3D) -> void:
+	var temple := Node3D.new()
+	temple.name = "ValoriaOwnTemple"
+	parent.add_child(temple)
+	temple.position = Vector3(0,1.1,-35.0)
+	var red := material("medieval_wood",Color(0.62,0.19,0.14),0.36)
+	var dark := material("medieval_wood",Color(0.24,0.16,0.12),0.42)
+	var plaster := solid_material(Color("58413a"))
+	var gold := solid_material(Color("b58a42"),0.38,0.62)
+	var tile := material("grey_roof_01",Color(0.58,0.63,0.72),0.45)
+	tile.cull_mode = BaseMaterial3D.CULL_DISABLED
+	var glow := solid_material(Color("f3b268"),0.8)
+	glow.emission_enabled = true
+	glow.emission = Color("ffae54")
+	glow.emission_energy_multiplier = 0.65
+	# Each level is built as a separate facade and roof, not a stretched imported building.
+	for level in range(3):
+		var width: float = [19.0,13.8,9.0][level]
+		var depth: float = [10.0,7.6,5.4][level]
+		var bottom: float = [0.0,5.0,8.9][level]
+		var height: float = [4.5,3.25,2.7][level]
+		var front := depth*0.5
+		temple_box(temple,Vector3(0,bottom+height*0.5,-0.28),Vector3(width-0.4,height,depth-0.65),plaster)
+		temple_box(temple,Vector3(0,bottom+0.16,0),Vector3(width+0.42,0.32,depth+0.35),dark)
+		temple_box(temple,Vector3(0,bottom+height-0.16,0),Vector3(width+0.80,0.38,depth+0.65),red)
+		temple_box(temple,Vector3(0,bottom+height+0.08,0),Vector3(width+1.1,0.16,depth+0.9),gold)
+		for i in range(7):
+			var x := -width*0.48+width*0.96*float(i)/6.0
+			for side in [-1.0,1.0]:
+				temple_box(temple,Vector3(x,bottom+height*0.5,float(side)*(front+0.04)),Vector3(0.30,height,0.30),red)
+				temple_box(temple,Vector3(x,bottom+0.14,float(side)*(front+0.04)),Vector3(0.42,0.22,0.42),gold)
+		for i in range(6):
+			var x := -width*0.40+width*0.80*float(i)/5.0
+			if level==0 and (i==2 or i==3): continue
+			shoji_panel(temple,Vector3(x,bottom+height*0.55,front+0.02),width*0.125,height*0.55,dark,glow)
+		for side in [-1.0,1.0]:
+			for i in range(3):
+				var z := -depth*0.34+depth*0.34*float(i)
+				temple_box(temple,Vector3(float(side)*width*0.48,bottom+height*0.5,z),Vector3(0.32,height,0.32),red)
+		own_roof(temple,bottom+height+0.20,width+3.0,depth+3.2,[2.3,1.8,1.55][level],tile,dark,gold)
+	# Wide ceremonial entry, carved-looking lintel, twin doors and shoji transom.
+	temple_box(temple,Vector3(0,1.72,5.08),Vector3(3.6,3.38,0.25),dark)
+	for side in [-1.0,1.0]:
+		var x: float = float(side)*1.65
+		temple_box(temple,Vector3(x,1.9,5.26),Vector3(0.25,3.8,0.30),red)
+		temple_box(temple,Vector3(float(side)*0.24,1.65,5.28),Vector3(0.12,0.40,0.10),gold)
+	temple_box(temple,Vector3(0,3.65,5.27),Vector3(4.1,0.36,0.32),gold)
+	shoji_panel(temple,Vector3(0,4.10,5.16),2.8,0.55,dark,glow)
+	# Warm decorative eave brackets and gold bands, keeping the central NPC landing clear.
+	for x in [-8.4,-5.6,-2.8,2.8,5.6,8.4]:
+		temple_box(temple,Vector3(x,4.35,5.65),Vector3(0.5,0.25,1.12),red)
+		temple_box(temple,Vector3(x,4.55,5.82),Vector3(0.70,0.13,1.2),gold)
+	print("VALORIA CUSTOM TEMPLE BUILT")
