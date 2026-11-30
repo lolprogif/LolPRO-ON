@@ -509,7 +509,20 @@ jobs:
                           carry_ok = carry_ok and absf(carry_edge.dot(Vector3.UP))>0.5
                       print("SWORD CARRY ANGLE RESULT ",carry_ok)
                   shop_ok = shop_ok and carry_ok
-                  # Verify all four strikes retain native XBot bone proportions and moving legs.
+                  world.play_actor_base_animation(actor,"Idle",1.0)
+                  ap.seek(0.12,true)
+                  var ready_left: int = world.find_compatible_bone(sk,"leftfoot")
+                  var ready_right: int = world.find_compatible_bone(sk,"rightfoot")
+                  var ready_thigh: int = world.find_compatible_bone(sk,"leftupleg")
+                  var ready_shin: int = world.find_compatible_bone(sk,"leftleg")
+                  var ready_gap: float = sk.get_bone_global_pose(ready_left).origin.distance_to(sk.get_bone_global_pose(ready_right).origin)
+                  var ready_bend: float = (sk.get_bone_global_pose(ready_shin).origin-sk.get_bone_global_pose(ready_thigh).origin).normalized().dot((sk.get_bone_global_pose(ready_left).origin-sk.get_bone_global_pose(ready_shin).origin).normalized())
+                  world.apply_sword_carry_pose(actor,ap,sk)
+                  var repeat_gap: float = sk.get_bone_global_pose(ready_left).origin.distance_to(sk.get_bone_global_pose(ready_right).origin)
+                  var stance_ok: bool = ready_gap>0.0 and ready_bend<0.995 and absf(ready_gap-repeat_gap)<maxf(0.001,ready_gap*0.015)
+                  print("SWORD READY STANCE RESULT ",stance_ok," knee dot=",ready_bend," foot gap=",ready_gap)
+                  shop_ok = shop_ok and stance_ok
+                  # Verify all three strikes retain native XBot bone proportions and moving legs.
                   world.play_actor_base_animation(actor,"Idle",1.0)
                   ap.seek(0.1,true)
                   var native_positions: Array[Vector3] = []
@@ -519,7 +532,7 @@ jobs:
                       native_scales.append(sk.get_bone_pose_scale(bone))
                   var proportions_ok: bool = true
                   var sword_leg: int = world.find_compatible_bone(sk,"leftupleg")
-                  for strike in range(1,5):
+                  for strike in range(1,4):
                       world.play_bot_punch_on_actor(actor,"BotSwordStrike"+str(strike))
                       world.update_bot_gait(actor,"Running",1.0,0.2)
                       actor.set_meta("bot_gait_phase",0.1)
@@ -552,6 +565,16 @@ jobs:
                   slash_ok = slash_ok and ap.assigned_animation=="bot_external/BotSwordStrike2"
                   await create_timer(1.0).timeout
                   slash_ok = slash_ok and slash_dummy.hits==2 and slash_dummy.health==80
+                  world.attack_cooldown=0.0
+                  world.attack(false)
+                  slash_ok = slash_ok and ap.assigned_animation=="bot_external/BotSwordStrike3"
+                  await create_timer(1.0).timeout
+                  slash_ok = slash_ok and slash_dummy.hits==3 and slash_dummy.health==60 and world.sword_next_strike==0 and not ap.has_animation("bot_external/BotSwordStrike4")
+                  world.attack_cooldown=0.0
+                  world.attack(false)
+                  slash_ok = slash_ok and ap.assigned_animation=="bot_external/BotSwordStrike1"
+                  await create_timer(1.0).timeout
+                  slash_ok = slash_ok and slash_dummy.hits==4 and slash_dummy.health==40
                   print("SWORD SINGLE STRIKE RESULT ",slash_ok)
                   slash_dummy.remove_from_group("attackable")
                   slash_dummy.queue_free()
