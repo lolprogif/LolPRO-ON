@@ -27,8 +27,9 @@ var pinch_span := 0.0
 var pinch_locked := false
 var tap_origins := {}
 var tap_started_ms := {}
+var gesture_left := {}
 const TOUCH_DRAG_THRESHOLD := 18.0
-var defaults := {"move":Vector2(0.15,0.78),"jump":Vector2(0.92,0.78),"attack":Vector2(0.78,0.78),"run":Vector2(0.78,0.56),"mic":Vector2(0.08,0.43),"crouch":Vector2(0.92,0.56)}
+var defaults := {"move":Vector2(0.15,0.78),"jump":Vector2(0.92,0.78),"attack":Vector2(0.78,0.78),"run":Vector2(0.78,0.56),"mic":Vector2(0.08,0.43),"crouch":Vector2(0.92,0.56),"reload":Vector2(0.66,0.78)}
 var positions := {}
 var radii := {}
 var editing := false
@@ -115,7 +116,7 @@ func drag_toolbar(event: InputEvent):
 func reset_layout():
 	if is_instance_valid(toolbar): toolbar.position = Vector2(8,8)
 	positions = defaults.duplicate()
-	radii = {"move":45.0,"jump":36.0,"attack":36.0,"run":36.0,"mic":28.0,"crouch":36.0}
+	radii = {"move":45.0,"jump":36.0,"attack":36.0,"run":36.0,"mic":28.0,"crouch":36.0,"reload":30.0}
 func center(key: String) -> Vector2:
 	var v := get_viewport_rect().size
 	var r := float(radii[key])
@@ -153,6 +154,12 @@ func finish_edit():
 	editing = false
 	fingers.clear()
 	toolbar.hide()
+func gui_owns_point(point: Vector2) -> bool:
+	for child in world.get_children():
+		if child is CanvasLayer and child.has_method("blocks_world_pointer"):
+			return child.blocks_world_pointer(point)
+	return false
+
 func _input(event):
 	if is_instance_valid(world.net) and world.net.cloud_active and world.net.health <= 0:
 		stop_attack_control()
@@ -177,9 +184,11 @@ func _input(event):
 		if event.pressed:
 			if editing and toolbar.get_global_rect().has_point(event.position):
 				return
+			if not editing and gui_owns_point(event.position): return
 			var hit := ""
 			var nearest := INF
 			for key in defaults:
+				if key=="reload" and not editing and not world.rifle_mode.is_equipped(world.models.get("Avatar")): continue
 				var d: float = event.position.distance_to(center(key))
 				if d <= float(radii[key]) and d < nearest:
 					hit = key
@@ -189,11 +198,14 @@ func _input(event):
 			if editing:
 				selected = hit
 				size_slider.set_value_no_signal(radii[hit])
+			elif hit == "move":
+				tap_origins.clear()
 			elif hit == "jump": world.touch_jump = true
 			elif hit == "attack": start_attack_control(-1)
 			elif hit == "run": world.touch_run = not world.touch_run
 			elif hit == "crouch": world.toggle_crouch()
 			elif hit == "mic": toggle_mobile_mic()
+			elif hit == "reload": world.reload_rifle()
 			get_viewport().set_input_as_handled()
 		elif fingers.has(-1):
 			var released_key: String = fingers[-1][0]
@@ -216,9 +228,11 @@ func _input(event):
 		if event.pressed:
 			if editing and toolbar.get_global_rect().has_point(event.position):
 				return
+			if not editing and gui_owns_point(event.position): return
 			var hit := ""
 			var nearest := INF
 			for key in defaults:
+				if key=="reload" and not editing and not world.rifle_mode.is_equipped(world.models.get("Avatar")): continue
 				var d: float = event.position.distance_to(center(key))
 				if d <= float(radii[key]) and d < nearest:
 					hit = key
@@ -235,6 +249,7 @@ func _input(event):
 			elif hit == "run": world.touch_run = not world.touch_run
 			elif hit == "crouch": world.toggle_crouch()
 			elif hit == "mic": toggle_mobile_mic()
+			elif hit == "reload": world.reload_rifle()
 			get_viewport().set_input_as_handled()
 		elif fingers.has(event.index):
 			var key: String = fingers[event.index][0]
@@ -258,6 +273,7 @@ func _unhandled_input(event: InputEvent):
 	if not is_mobile_platform() or editing: return
 	if is_instance_valid(world.net) and world.net.cloud_active and world.net.health <= 0: return
 	if event is InputEventScreenTouch and event.pressed and not fingers.has(event.index):
+		if gui_owns_point(event.position): return
 		if handle_pinch(event):
 			get_viewport().set_input_as_handled()
 
@@ -268,9 +284,10 @@ func handle_pinch(event: InputEvent) -> bool:
 			var was_locked := pinch_locked
 			if tracked and not was_locked and tap_origins.has(event.index):
 				var start: Vector2 = tap_origins[event.index]
-				if start.distance_to(event.position) < TOUCH_DRAG_THRESHOLD:
+				if start.distance_to(event.position) < TOUCH_DRAG_THRESHOLD and not fingers.values().any(func(v): return v[0] == "move"):
 					if not world.try_guard_click(event.position):
-						world.click_world(event.position, event.position.x < get_viewport_rect().size.x * 0.5,true)
+						world.click_world(event.position, bool(gesture_left.get(event.index,false)),true)
+			gesture_left.erase(event.index)
 			zoom_touches.erase(event.index)
 			tap_origins.erase(event.index)
 			tap_started_ms.erase(event.index)
@@ -283,6 +300,7 @@ func handle_pinch(event: InputEvent) -> bool:
 				if event.position.distance_to(center(key)) <= float(radii[key]):
 					return false
 		zoom_touches[event.index] = event.position
+		gesture_left[event.index] = event.position.x < get_viewport_rect().size.x * 0.5
 		tap_origins[event.index] = event.position
 		tap_started_ms[event.index] = Time.get_ticks_msec()
 		if zoom_touches.size() >= 2:
@@ -316,11 +334,10 @@ func handle_pinch(event: InputEvent) -> bool:
 				var points := zoom_touches.values()
 				var span: float = points[0].distance_to(points[1])
 				if pinch_span > 8.0 and span > 8.0:
-					world.distance = clampf(world.distance * pinch_span / span,2.0,12.0)
+					world.distance = clampf(world.distance * pinch_span / span,0.35,36.0)
 				pinch_span = span
-			world.yaw -= event.relative.x * 0.0015 * world.touch_sensitivity / 50.0
-			world.pitch = clampf(world.pitch-event.relative.y*0.0015*world.touch_sensitivity/50.0,-1.2,0.15)
-		elif not tap_origins.has(event.index):
+			world.rotate_camera_drag(event.relative,0.5*world.touch_sensitivity/50.0)
+		elif not tap_origins.has(event.index) and not bool(gesture_left.get(event.index,false)):
 			world.rotate_camera_drag(drag_delta,world.touch_sensitivity/50.0)
 		return true
 	return pinch_locked
@@ -339,6 +356,7 @@ func _process(_delta):
 	queue_redraw()
 func _draw():
 	for key in defaults:
+		if key=="reload" and not editing and not world.rifle_mode.is_equipped(world.models.get("Avatar")): continue
 		var p := center(key)
 		var r := float(radii[key])
 		draw_circle(p,r,Color("10141cbb"))
@@ -369,7 +387,7 @@ func _draw():
 					draw_rect(Rect2(p+Vector2(r+3.0+float(bar)*5.0,8.0-h),Vector2(3.0,h)),tint)
 				draw_circle(p+Vector2(r+12.0,14.0),3.0,Color("55dd88") if connected else Color("ffb347"))
 			continue
-		var caption := str({"crouch":"Levantar" if world.crouching else "Agachar","move":"Mover","jump":"Pular","attack":"Atacar","run":"Andar" if world.touch_run else "Correr"}[key])
+		var caption := str({"crouch":"Levantar" if world.crouching else "Agachar","move":"Mover","jump":"Pular","attack":"Atirar" if world.rifle_mode.is_equipped(world.models.get("Avatar")) else "Atacar","reload":"Recarregar","run":"Andar" if world.touch_run else "Correr"}[key])
 		var font := ThemeDB.fallback_font
 		var fs := int(clampf(r*0.4,12,24))
 		draw_string(font,p+Vector2(-font.get_string_size(caption,HORIZONTAL_ALIGNMENT_LEFT,-1,fs).x/2,fs/3.0),caption,HORIZONTAL_ALIGNMENT_LEFT,-1,fs)

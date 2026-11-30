@@ -28,7 +28,6 @@ var remote_attacks := {}
 var skill_seq := ""
 var skill_index := -1
 var skill_events := {}
-var skill_buttons: Array[Button] = []
 var mana_label: Label
 var outgoing_chat := ""
 var outgoing_chat_seq := ""
@@ -83,16 +82,7 @@ func _ready():
 		revive_buttons.append(revive_button)
 		revive_button.pressed.connect(request_revive.bind(choice))
 	death_panel.hide()
-	for i in range(6):
-		var skill_button: Button = hud.quick_buttons[i]
-		skill_buttons.append(skill_button)
-		skill_button.pressed.connect(request_skill.bind(i))
-	var initial_skill_catalog: Array = preload("res://class_skills.gd").skills_for(skill_class)
-	for i in range(mini(6,initial_skill_catalog.size())):
-		skill_buttons[i].tooltip_text = str(initial_skill_catalog[i][0])
-		skill_buttons[i].text = SKILL_ICONS[i]
-		skill_buttons[i].add_theme_color_override("font_color",Color(1.0,0.88,0.55))
-		skill_buttons[i].add_theme_font_size_override("font_size",20)
+	hud.update_shortcut_catalog(skill_class)
 	var admin = preload("res://admin_panel.gd").new()
 	admin.net = self
 	layer.add_child(admin)
@@ -144,7 +134,10 @@ func join():
 func leave():
 	cloud_active = false
 	cloud_request.cancel_request()
+	skill_events.clear()
+	skill_seq = ""
 	attack_queue.clear()
+	if is_instance_valid(world.zombie_arena): world.zombie_arena.clear()
 	attack_seq = ""
 	attack_target_id = ""
 	if multiplayer.has_multiplayer_peer():
@@ -163,7 +156,7 @@ func _process(delta):
 		var predicted: Vector3 = r.target
 		var now_ms := Time.get_ticks_msec()
 		var age := maxf(0.0,float(now_ms-int(r.get("sample_ms",now_ms)))/1000.0)
-		var moving: bool = r.state in ["Walking","Running","Jumping","CrouchWalk","Attack1","Attack2"] and not bool(r.node.get_meta("is_dead",false))
+		var moving: bool = r.state in ["Walking","Running","Jumping","CrouchWalk","Attack1","Attack2","Sword1","Sword2","Sword3","Sword4"] and not bool(r.node.get_meta("is_dead",false))
 		if cloud_active and moving:
 			# HTTP snapshots arrive irregularly. Continue a short, bounded velocity
 			# prediction instead of pulling the model back toward an old snapshot.
@@ -185,11 +178,18 @@ func _process(delta):
 		if is_instance_valid(r.get("model")) and not bool(r.node.get_meta("is_dead",false)):
 			var gait_state: String = str(r.state)
 			var gait_rate := 1.0
-			if gait_state in ["Attack1","Attack2"]:
+			if gait_state in ["Attack1","Attack2","Sword1","Sword2","Sword3","Sword4"]:
 				var sample_velocity: Vector3 = r.get("remote_velocity",Vector3.ZERO)
 				var planar_speed := Vector2(sample_velocity.x,sample_velocity.z).length() if age < 0.55 else 0.0
 				gait_state = "Idle" if planar_speed < 0.18 else ("Running" if planar_speed > 3.4 else "Walking")
 				gait_rate = clampf(planar_speed / (5.2 if gait_state == "Running" else 2.8),0.55,1.10)
+			if world.sword_equipped(r.model) and gait_state in ["Walking","Running","CrouchWalk"]:
+				var sword_velocity: Vector3 = r.get("remote_velocity",Vector3.ZERO)
+				var sword_planar := Vector2(sword_velocity.x,sword_velocity.z).length()
+				if sword_planar>0.18:
+					gait_rate = world.sword_locomotion_rate(gait_state,sword_planar)
+				if r.state==gait_state:
+					world.play_actor_base_animation(r.model,gait_state,gait_rate)
 			world.update_bot_gait(r.model,gait_state,gait_rate,delta)
 		if Time.get_ticks_msec() >= int(r.get("chat_until",0)):
 			var speech: Label3D = r.get("chat_bubble")
@@ -211,6 +211,7 @@ func _process(delta):
 				attack_seq = str(pending["seq"])
 				attack_target_id = str(pending["target"])
 			var payload := {"token":cloud_token,"revive":revive_choice,"map_id":world.current_map,"pos":[p.x,p.y,p.z],"angle":world.player.rotation.y,"state":world.current,"attack":attack_seq,"target_id":attack_target_id,"free_combat":world.free_combat,"potion":potion_seq,"generation":generation,"item":item_seq,"item_action":item_action,"skill_seq":skill_seq,"skill_index":skill_index,"chat":outgoing_chat,"chat_seq":outgoing_chat_seq}
+			if is_instance_valid(world.zombie_arena) and world.current_map=="bosses": payload["zombie_hits"] = world.zombie_arena.outgoing_hits()
 			var err := cloud_request.request(cloud_url+"/world",["Content-Type: application/json"],HTTPClient.METHOD_POST,JSON.stringify(payload))
 			if err != OK: status.text = "Falha na conexão online"
 		return
@@ -232,7 +233,7 @@ func submit(pos: Vector3, angle: float, state: String):
 func broadcast(id: int,pos: Vector3,angle: float,state: String):
 	if id != multiplayer.get_unique_id(): update_remote(id,pos,angle,state)
 func update_remote(id,pos: Vector3,angle: float,state: String,display_name: String = "", avatar: String = "whiteclown", chat_text: String = "", chat_seq: String = "", source_time: float = 0.0):
-	if not state in ["Idle","Walking","Running","Jumping","CrouchIdle","CrouchWalk","Attack1","Attack2"]: return
+	if not state in ["Idle","Walking","Running","Jumping","CrouchIdle","CrouchWalk","Attack1","Attack2","Sword1","Sword2","Sword3","Sword4"]: return
 	if not remotes.has(id):
 		var n := Node3D.new()
 		world.add_child(n)
@@ -260,12 +261,12 @@ func update_remote(id,pos: Vector3,angle: float,state: String,display_name: Stri
 		var sample_dt := float(now-int(r.get("sample_ms",now)))/1000.0
 		if source_time > 0.0 and last_source > 0.0: sample_dt = source_time-last_source
 		var displacement: Vector3 = pos-r.target
-		if sample_dt > 0.02 and sample_dt < 0.8 and displacement.length() < 4.0 and state in ["Walking","Running","Jumping","CrouchWalk","Attack1","Attack2"]:
+		if sample_dt > 0.02 and sample_dt < 0.8 and displacement.length() < 4.0 and state in ["Walking","Running","Jumping","CrouchWalk","Attack1","Attack2","Sword1","Sword2","Sword3","Sword4"]:
 			var measured := displacement/sample_dt
 			var planar := Vector3(measured.x,0,measured.z).limit_length(6.5)
 			measured = planar + Vector3.UP * clampf(measured.y,-5.0,5.0)
 			var previous: Vector3 = r.get("remote_velocity",Vector3.ZERO)
-			r.remote_velocity = previous.lerp(measured,0.7) if r.state in ["Walking","Running","Jumping","CrouchWalk","Attack1","Attack2"] else measured
+			r.remote_velocity = previous.lerp(measured,0.7) if r.state in ["Walking","Running","Jumping","CrouchWalk","Attack1","Attack2","Sword1","Sword2","Sword3","Sword4"] else measured
 			r.sample_interval = lerpf(float(r.get("sample_interval",0.10)),sample_dt,0.3)
 		else:
 			r.remote_velocity = Vector3.ZERO
@@ -276,7 +277,7 @@ func update_remote(id,pos: Vector3,angle: float,state: String,display_name: Stri
 		r.source_time = source_time
 		r.target = pos
 		r.angle = angle
-	if not state in ["Walking","Running","Jumping","CrouchWalk","Attack1","Attack2"]:
+	if not state in ["Walking","Running","Jumping","CrouchWalk","Attack1","Attack2","Sword1","Sword2","Sword3","Sword4"]:
 		r.remote_velocity = Vector3.ZERO
 	if not chat_seq.is_empty() and chat_seq != str(r.get("chat_seq","")) and not chat_text.is_empty():
 		var speech: Label3D = r.get("chat_bubble")
@@ -296,7 +297,7 @@ func update_remote(id,pos: Vector3,angle: float,state: String,display_name: Stri
 			r.hp = new_hp
 	if bool(r.node.get_meta("is_dead",false)) and int(r.get("hp",100)) <= 0: return
 	if r.state == state and r.get("avatar","") == avatar: return
-	var motion: String = "Idle" if state in ["Attack1","Attack2"] else state
+	var motion: String = "Idle" if state in ["Attack1","Attack2","Sword1","Sword2","Sword3","Sword4"] else state
 	# All remote playable avatars use the same X Bot base model.
 	var model_path: String = "res://assets/X Bot.fbx"
 	if state == "Jumping" and r.get("avatar","") == avatar and is_instance_valid(r.model):
@@ -313,14 +314,21 @@ func update_remote(id,pos: Vector3,angle: float,state: String,display_name: Stri
 			model.hide()
 			model.queue_free()
 		model = replacement
+		model.hide()
 		r.node.add_child(model)
 		r.model = model
 		r.model_path = model_path
 		world.setup_bot_external_animations(model)
 	r.avatar = avatar
 	r.state = state
-	if state in ["Attack1","Attack2"] and not world.rifle_mode.is_equipped(model):
-		world.play_bot_punch_on_actor(model,"BotJabCross")
+	if state in ["Attack1","Attack2","Sword1","Sword2","Sword3","Sword4"] and not world.rifle_mode.is_equipped(model):
+		if state.begins_with("Sword"):
+			if state in ["Sword2","Sword4"]:
+				world.play_actor_base_animation(model,"Idle") # compatibility with old clients
+			else:
+				world.play_bot_punch_on_actor(model,"BotSwordStrike"+state.trim_prefix("Sword"))
+		else:
+			world.play_bot_punch_on_actor(model,"BotJabCross")
 	else:
 		world.play_actor_base_animation(model,motion)
 
@@ -385,17 +393,16 @@ func cloud_done(result: int, code: int, _headers: PackedStringArray, body: Packe
 		skill_cooldowns = own.get("cooldowns",[0,0,0,0,0,0])
 		mana_label.text = "MP %d/100" % skill_mana
 		world.get_children().filter(func(n): return n is CanvasLayer)[0].mana_bar.value = skill_mana
-		var catalog: Array = preload("res://class_skills.gd").skills_for(skill_class)
-		for i in range(6):
-			skill_buttons[i].disabled = health <= 0 or float(skill_cooldowns[i]) > 0 or skill_mana < 10+i*3
-			skill_buttons[i].tooltip_text = str(catalog[i][0]) if catalog.size()>i else ""
-			skill_buttons[i].text = SKILL_ICONS[i] if float(skill_cooldowns[i]) <= 0 else str(ceili(float(skill_cooldowns[i])))
+		world.get_children().filter(func(node): return node is CanvasLayer)[0].update_shortcut_catalog(skill_class)
 		if own.get("skill_ack","") == skill_seq: skill_seq = ""
 		show_skill_event("self",world.player,own,skill_class)
 		var hud = world.get_children().filter(func(n): return n is CanvasLayer)[0]
 		hud.hp = health
-		hud.potions = int(own.get("potions",5))
-		world.show_gear(world.player,own)
+		hud.potions = int(own.get("potions",0)) if int(own.get("inventory_version",0))==2 else 0
+		if int(own.get("inventory_version",0))==2:
+			world.show_gear(world.player,own)
+		else:
+			world.show_gear(world.player,{"weapon":0,"armor":0,"gear":{}})
 		hud.apply_progress(own)
 		if str(own.get("item_seq","")) == item_seq: item_seq = ""; item_action = ""
 		hud.refresh()
@@ -408,6 +415,9 @@ func cloud_done(result: int, code: int, _headers: PackedStringArray, body: Packe
 			world.player.velocity = Vector3.ZERO
 			world.player.rotation.y = float(own.get("angle",world.player.rotation.y))
 			world.pivot.position = world.player.position + Vector3(0,1.5,0)
+	if is_instance_valid(world.zombie_arena):
+		world.zombie_arena.acknowledge()
+		if world.current_map=="bosses" and str(own.get("map_id",""))=="bosses": world.zombie_arena.sync(data.get("zombies",[]))
 	var seen := {}
 	for item in data.get("players",[]):
 		var id := str(item["id"])
@@ -465,7 +475,7 @@ func request_item(cmd: String):
 func request_skill(index: int):
 	if index < 0 or index >= 6:
 		return
-	if cloud_active and health > 0 and skill_seq.is_empty() and not skill_buttons[index].disabled:
+	if cloud_active and health > 0 and skill_seq.is_empty() and float(skill_cooldowns[index])<=0 and skill_mana>=10+index*3:
 		skill_index = index
 		skill_seq = str(Time.get_ticks_usec())+"-"+str(randi())
 		world.cast_spell(index,world.player,true)
@@ -473,17 +483,18 @@ func request_skill(index: int):
 	elif not cloud_active:
 		world.cast_spell(index,world.player,true)
 
-func _unhandled_key_input(event: InputEvent):
-	if event is InputEventKey and event.pressed and not event.echo and event.keycode >= KEY_1 and event.keycode <= KEY_6:
-		request_skill(event.keycode-KEY_1)
+func accept_skill_event(id: String, seq: String, dead: bool) -> bool:
+	# The first snapshot contains history, not a new cast. Record it silently.
+	var first_snapshot := not skill_events.has(id)
+	var previous: String = str(skill_events.get(id,""))
+	skill_events[id] = seq
+	return not first_snapshot and not dead and not seq.is_empty() and previous != seq
 
 func show_skill_event(id: String, actor: Node3D, data: Dictionary, cl: String):
 	var seq := str(data.get("skill_event",""))
-	if bool(actor.get_meta("is_dead",false)):
-		skill_events[id] = seq
-		return
-	if seq.is_empty() or skill_events.get(id,"") == seq: return
-	skill_events[id] = seq
+	if not accept_skill_event(id,seq,bool(actor.get_meta("is_dead",false))): return
+	# Local casts already play on the deliberate input in request_skill().
+	if id == "self": return
 	world.cast_spell(int(data.get("skill_index",0)),actor,false)
 
 func show_remote_pet(actor: Node3D, data: Dictionary):

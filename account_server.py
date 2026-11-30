@@ -1,4 +1,5 @@
 import base64, binascii, json, sqlite3, hashlib, secrets, hmac, os, re, math, threading, time
+import zombie_world
 players = {}
 voice_queues = {}
 voice_last = {}
@@ -68,6 +69,11 @@ with connect_db() as db:
  db.execute('CREATE TABLE IF NOT EXISTS bans (username TEXT PRIMARY KEY)')
 with connect_db() as db:
  db.execute('CREATE TABLE IF NOT EXISTS pets (username TEXT, slot INTEGER, level INTEGER DEFAULT 1, xp INTEGER DEFAULT 0, mission INTEGER DEFAULT 0, summoned INTEGER DEFAULT 0, PRIMARY KEY(username,slot))')
+with connect_db() as db:
+ db.execute('CREATE TABLE IF NOT EXISTS inventory_v2 (username TEXT, slot INTEGER, owned TEXT NOT NULL, ammo_total INTEGER DEFAULT 0, PRIMARY KEY(username,slot))')
+with connect_db() as db:
+ db.execute('CREATE TABLE IF NOT EXISTS zombie_arena (id INTEGER PRIMARY KEY, payload TEXT NOT NULL)')
+ db.execute('INSERT OR IGNORE INTO zombie_arena(id,payload) VALUES(?,?)',(1,json.dumps(zombie_world.initial(time.time()))))
 def pet_bonuses(pet):
  if not pet.get('summoned',False): return (0,0,0)
  lv=max(1,min(99,int(pet.get('level',1))))
@@ -190,11 +196,14 @@ class Handler(BaseHTTPRequestHandler):
      map_id=str(d.get('map_id','valoria'))
      if map_id not in ('valoria','bosses'): raise ValueError('Invalid map')
      position_limit = 1250 if map_id == 'bosses' else 150
-     if not isinstance(pos,list) or len(pos)!=3 or not all(type(v) in (int,float) and math.isfinite(v) and abs(v)<=position_limit for v in pos) or type(angle) not in (int,float) or not math.isfinite(angle) or state not in ('Idle','Walking','Running','Jumping','Attack1','Attack2','CrouchIdle','CrouchWalk'): raise ValueError('Invalid movement')
+     if not isinstance(pos,list) or len(pos)!=3 or not all(type(v) in (int,float) and math.isfinite(v) and abs(v)<=position_limit for v in pos) or type(angle) not in (int,float) or not math.isfinite(angle) or state not in ('Idle','Walking','Running','Jumping','Attack1','Attack2','Sword1','Sword2','Sword3','Sword4','CrouchIdle','CrouchWalk'): raise ValueError('Invalid movement')
      # Shared presence is stored in the account database so clients served by
      # different web workers still see the same online world.
      now=time.time()
      with world_lock:
+      # Serialize the shared arena tick across server workers before reading presence.
+      arena_row=db.execute('SELECT payload FROM zombie_arena WHERE id=1'+(' FOR UPDATE' if DATABASE_URL else '')).fetchone()
+      arena=zombie_world.migrate(json.loads(arena_row[0]))
       db.execute('DELETE FROM world_presence WHERE seen<?',(now-15,))
       players.clear()
       for presence_user,payload,seen_at in db.execute('SELECT username,payload,seen FROM world_presence WHERE seen>?',(now-15,)).fetchall():
@@ -204,7 +213,18 @@ class Handler(BaseHTTPRequestHandler):
         players[presence_user]=presence
        except (ValueError,TypeError):
         continue
+      arena_was_occupied=any(p.get('map_id')=='bosses' and now-p.get('seen',0)<15 for p in players.values())
       db.execute('INSERT OR IGNORE INTO progress(username,slot) VALUES(?,?)',(row[0],slot))
+      inv=db.execute('SELECT owned,ammo_total FROM inventory_v2 WHERE username=? AND slot=?',(row[0],slot)).fetchone()
+      if inv is None:
+       # Replace the old trial items once per character. Keep money, level and pet.
+       db.execute('INSERT OR IGNORE INTO inventory_v2(username,slot,owned,ammo_total) VALUES(?,?,?,?)',(row[0],slot,'{}',0))
+       db.execute('UPDATE progress SET potions=0,weapon=0,armor=0 WHERE username=? AND slot=?',(row[0],slot))
+       db.execute('DELETE FROM gear WHERE username=? AND slot=?',(row[0],slot))
+       db.execute('DELETE FROM upgrades WHERE username=? AND slot=?',(row[0],slot))
+       inv=db.execute('SELECT owned,ammo_total FROM inventory_v2 WHERE username=? AND slot=?',(row[0],slot)).fetchone()
+      owned=json.loads(inv[0])
+      ammo_total=int(inv[1])
       saved=db.execute('SELECT level,xp,coins,potions,weapon,armor FROM progress WHERE username=? AND slot=?',(row[0],slot)).fetchone()
       if row[0] in players and players[row[0]].get('slot')!=slot: del players[row[0]]
       if row[0] not in players:
@@ -218,7 +238,7 @@ class Handler(BaseHTTPRequestHandler):
        players[row[0]]=fresh
       me=players[row[0]]
       me.update(slot=slot,level=saved[0],xp=saved[1],coins=saved[2],potions=saved[3],weapon=saved[4],armor=saved[5])
-      kinds=('helmet','boots','gloves','necklace','ring','bracelet','shield')
+      kinds=('helmet','boots','gloves','necklace','ring','bracelet','shield','sword')
       gear={k:0 for k in kinds}
       gear.update(dict(db.execute('SELECT kind,equipped FROM gear WHERE username=? AND slot=?',(row[0],slot))))
       db.execute('INSERT OR IGNORE INTO pets(username,slot) VALUES(?,?)',(row[0],slot))
@@ -237,17 +257,31 @@ class Handler(BaseHTTPRequestHandler):
        if cmd=='buy_potion' and me['coins']>=10: me['coins']-=10; me['potions']+=1
        elif cmd=='sell_potion' and me['potions']>0: me['coins']+=5; me['potions']-=1
        elif cmd=='pet_toggle': pet[3]=1-pet[3]
-       elif cmd=='weapon': me['weapon']=1-me['weapon']
-       elif cmd=='armor': me['armor']=1-me['armor']
+       elif cmd=='buy_m4' and not owned.get('weapon') and map_id=='valoria' and math.dist(pos,[-14,0.03,-5])<=6:
+        owned['weapon']=1
+       elif cmd=='buy_sword' and not owned.get('sword') and map_id=='valoria' and math.dist(pos,[-14,0.03,-5])<=6:
+        owned['sword']=1
+       elif cmd=='buy_ammo' and map_id=='valoria' and math.dist(pos,[-14,0.03,-5])<=6:
+        ammo_total+=30
+       elif cmd=='weapon' and owned.get('weapon'):
+        me['weapon']=1-me['weapon']
+        if me['weapon']:
+         gear['sword']=0
+         db.execute('INSERT OR REPLACE INTO gear VALUES(?,?,?,?)',(row[0],slot,'sword',0))
+       elif cmd=='sword' and owned.get('sword'):
+        gear['sword']=1-gear['sword']
+        if gear['sword']: me['weapon']=0
+        db.execute('INSERT OR REPLACE INTO gear VALUES(?,?,?,?)',(row[0],slot,'sword',gear['sword']))
+       elif cmd=='armor' and owned.get('armor'): me['armor']=1-me['armor']
        elif isinstance(cmd,str) and cmd.startswith('upgrade:'):
         kind=cmd.split(':',1)[1]
         rank=max(1,ranks.get(kind,1))
         cost=25*(rank+1)
-        if kind in (*kinds,'weapon','armor') and rank<9 and me['coins']>=cost:
+        if kind in (*kinds,'weapon','armor') and owned.get(kind) and rank<9 and me['coins']>=cost:
          me['coins']-=cost
          ranks[kind]=rank+1
          db.execute('INSERT OR REPLACE INTO upgrades VALUES(?,?,?,?)',(row[0],slot,kind,rank+1))
-       elif cmd in kinds:
+       elif cmd in kinds and owned.get(cmd):
         gear[cmd]=1-gear[cmd]
         db.execute('INSERT OR REPLACE INTO gear VALUES(?,?,?,?)',(row[0],slot,cmd,gear[cmd]))
       if me['hp']==0:
@@ -325,6 +359,14 @@ class Handler(BaseHTTPRequestHandler):
        me['potion_seq']=potion
        if d.get('generation',0)==me['generation'] and 0<me['hp']<me.get('max_hp',100) and me['potions']>0:
         me['potions']-=1; me['hp']=min(me.get('max_hp',100),me['hp']+20)
+      if map_id=='bosses' and not arena_was_occupied and arena.get('phase')=='complete':
+       arena=zombie_world.initial(now)
+       me['zombie_seen']=[]
+       me['zombie_last_hit']=-100
+      elif map_id=='bosses': zombie_world.apply_hits(arena,me,d.get('zombie_hits',[]),now,d.get('generation',0))
+      if any(p.get('map_id')=='bosses' for p in players.values()):
+       zombie_world.step(arena,players,now)
+       db.execute('UPDATE zombie_arena SET payload=? WHERE id=1',(json.dumps(arena,separators=(',',':')),))
       for online_player in players.values():
        online_player.setdefault('chat_text','')
        online_player.setdefault('chat_seq','')
@@ -349,6 +391,8 @@ class Handler(BaseHTTPRequestHandler):
       own['pet']=me['pet']
       own['gear']=gear
       own['ranks']=ranks
+      db.execute('UPDATE inventory_v2 SET owned=?,ammo_total=? WHERE username=? AND slot=?',(json.dumps(owned),ammo_total,row[0],slot))
+      own.update(inventory_version=2,owned=owned,ammo_total=ammo_total)
       own['item_seq']=me.get('item_seq','')
       db.execute('INSERT OR REPLACE INTO character_positions VALUES(?,?,?,?,?,?)',(row[0],slot,*pos,angle))
       # Publish every currently visible player to the shared database. This
@@ -360,7 +404,7 @@ class Handler(BaseHTTPRequestHandler):
         (presence_user,int(presence.get('slot',0)),json.dumps(presence,separators=(',',':')),float(presence.get('seen',now))))
       db.execute('DELETE FROM world_presence WHERE seen<?',(now-15,))
       db.commit()
-     return self.reply({'ok':True,'players':others,'self':own})
+     return self.reply({'ok':True,'players':others,'self':own,'zombies':zombie_world.snapshot(arena,now) if map_id=='bosses' else []})
     elif self.path=='/delete_character':
      row=db.execute('SELECT username FROM sessions WHERE token=? AND expires>?',(str(d.get('token','')),int(time.time()))).fetchone()
      if not row: raise ValueError('Sessão inválida. Entre novamente.')
@@ -370,7 +414,7 @@ class Handler(BaseHTTPRequestHandler):
      if type(slot) is not int or not 0<=slot<4: raise ValueError('Personagem inválido.')
      char=db.execute('SELECT name FROM characters WHERE username=? AND slot=?',(uid,slot)).fetchone()
      if not char: raise ValueError('Não existe personagem nesse espaço.')
-     for table in ('characters','progress','character_positions','character_vitals','gear','upgrades','class_profiles','avatar_profiles','pets'):
+     for table in ('characters','progress','character_positions','character_vitals','gear','upgrades','class_profiles','avatar_profiles','pets','inventory_v2'):
       db.execute('DELETE FROM '+table+' WHERE username=? AND slot=?',(uid,slot))
      db.execute('DELETE FROM session_slots WHERE token=?',(str(d.get('token','')),))
      remaining=db.execute("SELECT name FROM characters WHERE username=? ORDER BY slot LIMIT 1",(uid,)).fetchone()

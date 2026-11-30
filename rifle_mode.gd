@@ -2,7 +2,46 @@ extends RefCounted
 # Separate animation library; the original unarmed clips are never replaced.
 const DIRECTIONS = ["forward","forward right","right","backward right","backward","backward left","left","forward left"]
 const PACK = "res://assets/animations/rifle/"
+const M4_PROP = "res://assets/weapons/M4ThirdPerson.glb"
 var clip_cache: Dictionary = {}
+const MAG_CAPACITY := 30
+const RELOAD_MS := 1800
+var ammo := 0
+var reserve := 0
+var reload_until := 0
+var shot_until := 0
+
+func reloading() -> bool:
+	return reload_until > 0
+
+func start_reload() -> bool:
+	if reloading() or ammo >= MAG_CAPACITY or reserve <= 0: return false
+	reload_until = Time.get_ticks_msec()+RELOAD_MS
+	return true
+
+func cancel_reload(bot: Node3D) -> void:
+	reload_until = 0
+	if is_instance_valid(bot):
+		bot.set_meta("m4_reload_until",0)
+		var prop := bot.get_node_or_null("RiflePreview/M4Model")
+		if prop != null:
+			for node in prop.find_children("*","AnimationPlayer",true,false):
+				var ap := node as AnimationPlayer
+				if ap.has_animation("RESET"): ap.play("RESET")
+				else: ap.stop()
+
+func finish_reload() -> void:
+	if not reloading(): return
+	var amount := mini(MAG_CAPACITY-ammo,reserve)
+	ammo += amount
+	reserve -= amount
+	reload_until = 0
+
+func consume_round() -> bool:
+	if reloading() or ammo <= 0: return false
+	ammo -= 1
+	return true
+
 
 func find_bot(node: Node3D) -> Node3D:
 	if not is_instance_valid(node): return null
@@ -28,20 +67,41 @@ func equip(world: Node3D, bot: Node3D, enabled: bool) -> void:
 			visual = Node3D.new()
 			visual.name = "RiflePreview"
 			bot.add_child(visual)
-			# Stylized in-game placeholder; the uploaded FBX contains no rifle mesh.
-			world.add_gear_detail(visual,Vector3(0,0.035,0.12),Vector3(0.09,0.11,0.42),Color("303b46"))
-			world.add_gear_detail(visual,Vector3(0,0.035,0.41),Vector3(0.045,0.045,0.24),Color("202831"))
-			world.add_gear_detail(visual,Vector3(0,-0.055,0.08),Vector3(0.075,0.16,0.10),Color("303b46"))
-			world.add_gear_detail(visual,Vector3(0,0.03,-0.20),Vector3(0.075,0.09,0.24),Color("444d55"))
+			var prop = load(M4_PROP) if ResourceLoader.exists(M4_PROP) else null
+			if prop is PackedScene:
+				var rifle := prop.instantiate() as Node3D
+				rifle.name = "M4Model"
+				visual.add_child(rifle)
+			else:
+				push_warning("Modelo M4 não preparado; execute tools/extract_rifle_pack.py antes de importar.")
 			ap.mixer_applied.connect(update_visual.bind(bot,sk,visual))
 		visual.show()
 	else:
 		if is_instance_valid(visual): visual.hide()
-	ap.stop()
-	if enabled:
-		play(world,bot,"Idle",1.0)
-	else:
-		world.play_actor_base_animation(bot,"Idle")
+	# Switch straight to a valid pose, rather than blending from the FBX rest pose.
+	var next_clip := "bot_external/BotIdle"
+	if enabled and ensure_clip(world,ap,sk,"idle"):
+		next_clip = "rifle/idle"
+	if ap.has_animation(next_clip):
+		ap.play(next_clip,0.0)
+		ap.seek(0.0,true)
+		ap.advance(0.0)
+		sk.force_update_all_bone_transforms()
+		if enabled and is_instance_valid(visual): update_visual(bot,sk,visual)
+
+func play_prop_animation(bot: Node3D, clip_name: String, duration: float) -> bool:
+	if not is_instance_valid(bot): return false
+	var prop := bot.get_node_or_null("RiflePreview/M4Model")
+	if prop == null: return false
+	for node in prop.find_children("*","AnimationPlayer",true,false):
+		var ap := node as AnimationPlayer
+		for clip in ap.get_animation_list():
+			if String(clip).to_lower().get_file() != clip_name.to_lower(): continue
+			var anim := ap.get_animation(clip)
+			ap.play(clip,0.0,anim.length/maxf(duration,0.05))
+			ap.seek(0.0,true)
+			return true
+	return false
 
 func request_aim(bot: Node3D) -> void:
 	if is_equipped(bot): bot.set_meta("rifle_aim_until",Time.get_ticks_msec()+700)
@@ -81,6 +141,19 @@ func play(world: Node3D, bot: Node3D, state: String, rate: float) -> bool:
 	var sk: Skeleton3D = sks[0]
 	var name := clip_name(bot,state)
 	var path := "rifle/"+name
+	if not ensure_clip(world,ap,sk,name): return false
+	if bool(bot.get_meta("bot_aim_held",false)):
+		var upper_name := "idle crouching aiming" if state in ["CrouchIdle","CrouchWalk"] else "idle aiming"
+		if ensure_clip(world,ap,sk,upper_name): bot.set_meta("rifle_upper_aim_clip","rifle/"+upper_name)
+	ap.speed_scale = clampf(rate,0.55,1.10) if state in ["Running","Walking","CrouchWalk"] else 1.0
+	if ap.assigned_animation != path:
+		ap.play(path,0.12)
+	elif not ap.is_playing() and ap.get_animation(path).loop_mode != Animation.LOOP_NONE:
+		ap.play(path,0.12)
+	return true
+
+func ensure_clip(world: Node3D, ap: AnimationPlayer, sk: Skeleton3D, name: String) -> bool:
+	var path := "rifle/"+name
 	if not ap.has_animation_library("rifle"): ap.add_animation_library("rifle",AnimationLibrary.new())
 	var lib := ap.get_animation_library("rifle")
 	if not lib.has_animation(name):
@@ -98,11 +171,6 @@ func play(world: Node3D, bot: Node3D, state: String, rate: float) -> bool:
 			clip_cache[name] = anim
 		else:
 			lib.add_animation(name,anim)
-	ap.speed_scale = clampf(rate,0.55,1.10) if state in ["Running","Walking","CrouchWalk"] else 1.0
-	if ap.assigned_animation != path:
-		ap.play(path,0.12)
-	elif not ap.is_playing() and ap.get_animation(path).loop_mode != Animation.LOOP_NONE:
-		ap.play(path,0.12)
 	return true
 
 func update_visual(bot: Node3D, sk: Skeleton3D, visual: Node3D) -> void:
@@ -112,10 +180,41 @@ func update_visual(bot: Node3D, sk: Skeleton3D, visual: Node3D) -> void:
 	if r<0 or l<0: return
 	var grip := sk.to_global(sk.get_bone_global_pose(r).origin)
 	var support := sk.to_global(sk.get_bone_global_pose(l).origin)
+	# Use palm centers when the Mixamo finger bones exist, rather than wrist origins.
+	var rm := sk.find_bone("mixamorig_RightHandMiddle1")
+	var lm := sk.find_bone("mixamorig_LeftHandMiddle1")
+	if rm >= 0: grip = grip.lerp(sk.to_global(sk.get_bone_global_pose(rm).origin),0.65)
+	if lm >= 0: support = support.lerp(sk.to_global(sk.get_bone_global_pose(lm).origin),0.65)
+	var palm_distance := grip.distance_to(support)
 	var forward := support-grip
 	if forward.length_squared()<0.00001: return
 	forward = forward.normalized()
 	var side := Vector3.UP.cross(forward).normalized()
 	if side.length_squared()<0.00001: return
 	var up := forward.cross(side).normalized()
-	visual.global_transform = Transform3D(Basis(side,up,forward),grip)
+	# Source model reference palms differ slightly in height. Align their axis.
+	var source_forward := Vector3(-0.002,0.060,0.295).normalized()
+	var source_side := Vector3.UP.cross(source_forward).normalized()
+	var source_up := source_forward.cross(source_side).normalized()
+	# Keep one stable visual scale rather than stretching the weapon on every gait frame.
+	var fit := 0.9
+	var basis := (Basis(side,up,forward)*Basis(source_side,source_up,source_forward).inverse()).scaled(Vector3.ONE*fit)
+	var now := Time.get_ticks_msec()
+	var recoil := clampf(float(int(bot.get_meta("m4_shot_until",0))-now)/120.0,0.0,1.0)
+	var end := int(bot.get_meta("m4_reload_until",0))
+	var phase := clampf(1.0-float(end-now)/float(RELOAD_MS),0.0,1.0) if end > now else 0.0
+	var reload_blend := sin(phase*PI)
+	basis = Basis(side,-0.18*reload_blend)*basis
+	visual.global_transform = Transform3D(basis,grip+side*0.014+up*0.012-forward*0.012*recoil)
+	var model := visual.get_node_or_null("M4Model")
+	if model == null: return
+	# If the original weapon-part animation exists, it owns the magazine and bolt transforms.
+	if not model.find_children("*","AnimationPlayer",true,false).is_empty(): return
+	var mags := model.find_children("*Mag1*","MeshInstance3D",true,false)
+	if not mags.is_empty():
+		var mag := mags[0] as Node3D
+		if not mag.has_meta("m4_rest"): mag.set_meta("m4_rest",mag.position)
+		var rest: Vector3 = mag.get_meta("m4_rest")
+		mag.position = rest + Vector3(0,-0.16*reload_blend,0)
+		mag.visible = not (phase>0.38 and phase<0.62)
+

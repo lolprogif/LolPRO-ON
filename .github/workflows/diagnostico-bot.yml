@@ -10,15 +10,36 @@ on:
       - 'assets/animations/agent/*.fbx'
       - 'assets/animations/agent/*.zip'
       - 'tools/extract_rifle_pack.py'
+      - 'tools/extract_sword_pack.py'
+      - 'Pro Sword and Shield Pack.zip'
+      - 'tools/prepare_m4.py'
+      - 'tools/prepare_portal.py'
+      - 'assets/m4_-_fps_weapon_animations_pack_v.1.glb'
+      - 'assets/portal.glb'
       - 'rifle_mode.gd'
+      - 'hud.gd'
+      - 'network.gd'
+      - 'account_server.py'
+      - 'zombie_world.py'
+      - 'test_zombie_world.py'
+      - 'zombie_arena.gd'
+      - 'zombie_mob.gd'
+      - 'tools/prepare_zombies.py'
+      - 'assets/animations/Not So Scary Zombie Pack.zip'
+      - 'assets/animations/Zombie Death.fbx'
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
   inspect:
     runs-on: ubuntu-latest
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
+      - name: Validar sintaxe do servidor
+        run: |
+          python3 -m py_compile account_server.py zombie_world.py tools/prepare_zombies.py
+          python3 -m unittest test_zombie_world
       - name: Instalar Godot 4.7.2
         run: |
           V=4.7.2
@@ -152,24 +173,40 @@ jobs:
                   quit(1)
                   return
               var combo: Animation = ap.get_animation(combo_path)
+              if combo.length>0.85 or combo.length<0.80:
+                  print("PUNCH RECOVERY FAIL: clip duration ",combo.length)
+                  failed = true
               var dummy = ComboTarget.new()
               world.add_child(dummy)
               dummy.global_position = world.player.global_position + Vector3(0,0,1)
               dummy.add_to_group("attackable")
               world.combat_target = dummy
               world.attack(false)
-              if ap.current_animation != combo_path or combo.loop_mode != Animation.LOOP_NONE:
+              if ap.current_animation != combo_path or combo.loop_mode != Animation.LOOP_NONE or not is_equal_approx(ap.speed_scale,1.25):
                   print("COMBO FAIL: wrong clip or looping")
                   failed = true
-              await create_timer(0.48).timeout
+              await create_timer(0.40).timeout
               if dummy.hits != 1:
                   print("COMBO FAIL: first impact hits=",dummy.hits)
                   failed = true
-              await create_timer(0.30).timeout
+              await create_timer(0.24).timeout
               if dummy.hits != 2 or dummy.health != 60:
                   print("COMBO FAIL: second impact hits=",dummy.hits," HP=",dummy.health)
                   failed = true
-              await create_timer(maxf(combo.length-0.78,0.0)+0.2).timeout
+              # The diagnostic freezes physics for the impact measurements.
+              # Re-enable it to exercise the real return-to-locomotion path.
+              world.auto_attack = false
+              world.click_moving = false
+              world.set_physics_process(true)
+              var return_deadline: int = world.attack_anim_until+150
+              while Time.get_ticks_msec()<return_deadline:
+                  await process_frame
+              await physics_frame
+              await process_frame
+              world.set_physics_process(false)
+              var recovered: bool = ap.assigned_animation=="bot_external/BotIdle"
+              print("PUNCH QUICK RETURN RESULT ",recovered," current=",ap.assigned_animation," recovery deadline checked")
+              if not recovered: failed = true
               if dummy.hits != 2:
                   print("COMBO FAIL: repeated damage")
                   failed = true
@@ -216,6 +253,12 @@ jobs:
                   ap.seek(0.67,true)
                   var cross_vector = sk.get_bone_global_pose(right_hand).origin-sk.get_bone_global_pose(right).origin
                   var cross_dot = world.bot_attack_flat(cross_vector,up).normalized().dot(world.bot_attack_flat(forward,up).normalized())
+                  var right_elbow: int = sk.find_bone("mixamorig_RightForeArm")
+                  var arm_a: float = sk.get_bone_global_pose(right).origin.distance_to(sk.get_bone_global_pose(right_elbow).origin)
+                  var arm_b: float = sk.get_bone_global_pose(right_elbow).origin.distance_to(sk.get_bone_global_pose(right_hand).origin)
+                  var reach_ratio: float = cross_vector.length()/maxf(arm_a+arm_b,0.00001)
+                  print("PUNCH EXTENSION RESULT ",state," ratio=",reach_ratio)
+                  if reach_ratio<0.92: failed = true
                   print("GAIT FORWARD RESULT ",state," leg_changes=",leg_changes," jab_dot=",jab_dot," cross_dot=",cross_dot)
                   if not leg_changes or jab_dot<0.85 or cross_dot<0.85: failed = true
               world.show_gear(world.player,{"weapon":1})
@@ -285,7 +328,7 @@ jobs:
               camera_touch._input(attack_start)
               var aim_ok: bool = world.touch_attack_active and world.bot_combo_serial == serial_before+1
               var swipe_position: Vector2 = attack_start.position
-              for vector in [Vector2(600,0),Vector2(600,0),Vector2(600,0),Vector2(600,0),Vector2(0,60),Vector2(0,-60),Vector2(-60,0)]:
+              for vector in [Vector2(600,0),Vector2(600,0),Vector2(600,0),Vector2(600,0),Vector2(120,-400),Vector2(-120,600),Vector2(0,-120),Vector2(-60,0)]:
                   var previous_yaw: float = world.yaw
                   var previous_pitch: float = world.pitch
                   swipe_position += vector
@@ -298,10 +341,26 @@ jobs:
                   var expected = Vector3.BACK.rotated(Vector3.UP,world.yaw+PI)
                   if world.player.global_basis.z.normalized().dot(expected) < 0.99:
                       aim_ok = false
-                  if absf(world.yaw-(previous_yaw-vector.x*0.003)) > 0.001 or absf(world.pitch-clampf(previous_pitch-vector.y*0.003,-1.2,0.15)) > 0.001:
+                  if absf(world.yaw-(previous_yaw-vector.x*0.003)) > 0.001 or absf(world.pitch-clampf(previous_pitch-vector.y*0.003,-1.2,1.2)) > 0.001:
                       aim_ok = false
                   if absf(wrapf(world.pivot.rotation.y-world.yaw,-PI,PI)) > 0.001 or absf(world.pivot.rotation.x-world.pitch) > 0.001:
                       aim_ok = false
+              var aim_bones_ok: bool = true
+              world.set_physics_process(false)
+              for elevation in [-0.8,0.0,0.8]:
+                  world.pitch = elevation
+                  world.update_attack_aim(actor,true,0.0)
+                  world.play_bot_punch("BotJabCross")
+                  for impact in [["leftarm","lefthand",0.40],["rightarm","righthand",0.67]]:
+                      ap.seek(float(impact[2]),true)
+                      var upper_bone: int = world.find_compatible_bone(sk,str(impact[0]))
+                      var fist_bone: int = world.find_compatible_bone(sk,str(impact[1]))
+                      var fist_direction: Vector3 = (sk.global_basis*(sk.get_bone_global_pose(fist_bone).origin-sk.get_bone_global_pose(upper_bone).origin)).normalized()
+                      var agreement: float = fist_direction.dot(world.camera_aim_direction())
+                      print("3D FIST RESULT pitch=",elevation," arm=",impact[0]," dot=",agreement)
+                      if agreement<0.90: aim_bones_ok = false
+              world.set_physics_process(true)
+              if not aim_bones_ok: failed = true
               var held_yaw: float = world.yaw
               await physics_frame
               await physics_frame
@@ -334,7 +393,344 @@ jobs:
               var released: bool = not world.touch_attack_active and world.bot_combo_serial == released_serial
               print("ATTACK CAMERA RESULT aim=",aim_ok," independent=",independent," repeats=",repeats," released=",released," crouch=",crouch_attack_ok)
               if not aim_ok or not independent or not repeats or not released or not crouch_attack_ok: failed = true
+              # Armed idle must not follow the camera, before or after a deliberate attack.
+              world.touch_dir = Vector2.ZERO
+              world.player.rotation.y = 0.73
+              world.yaw = -0.95
+              var original_angle: float = world.player.rotation.y
+              world.show_gear(world.player,{"weapon":1})
+              await create_timer(0.3).timeout
+              var equip_keeps_facing: bool = world.rifle_mode.is_equipped(actor) and absf(wrapf(world.player.rotation.y-original_angle,-PI,PI))<0.001
+              world.rotate_camera_drag(Vector2(180,20))
+              await create_timer(0.3).timeout
+              var camera_keeps_facing: bool = absf(wrapf(world.player.rotation.y-original_angle,-PI,PI))<0.001
+              world.touch_dir = Vector2.RIGHT
+              await create_timer(0.6).timeout
+              var move_expected: Vector3 = Vector3.RIGHT.rotated(Vector3.UP,world.yaw)
+              var armed_move_ok: bool = world.player.global_basis.z.normalized().dot(move_expected)>0.98
+              world.touch_dir = Vector2.ZERO
+              attack_start.pressed = true
+              camera_touch._input(attack_start)
+              await physics_frame
+              await physics_frame
+              var armed_aim_ok: bool = world.touch_attack_active and absf(wrapf(world.player.rotation.y-world.yaw-PI,-PI,PI))<0.001
+              world.aim_touch_attack(Vector2(-150,-180))
+              await physics_frame
+              await physics_frame
+              armed_aim_ok = armed_aim_ok and absf(wrapf(world.player.rotation.y-world.yaw-PI,-PI,PI))<0.001
+              var rifle_bones_ok: bool = true
+              world.set_physics_process(false)
+              for elevation in [-0.65,0.65]:
+                  world.pitch = elevation
+                  world.update_attack_aim(actor,true,0.0)
+                  world.animate("Idle")
+                  ap.advance(0.2)
+                  var right_grip: int = world.find_compatible_bone(sk,"righthand")
+                  var left_grip: int = world.find_compatible_bone(sk,"lefthand")
+                  var rifle_forward: Vector3 = (sk.global_basis*(sk.get_bone_global_pose(left_grip).origin-sk.get_bone_global_pose(right_grip).origin)).normalized()
+                  var agreement: float = rifle_forward.dot(world.camera_aim_direction())
+                  print("3D RIFLE RESULT pitch=",elevation," dot=",agreement)
+                  if agreement<0.85: rifle_bones_ok = false
+              world.set_physics_process(true)
+              if not rifle_bones_ok: failed = true
+              attack_start.pressed = false
+              camera_touch._input(attack_start)
+              var final_angle: float = world.player.rotation.y
+              world.rotate_camera_drag(Vector2(150,0))
+              await create_timer(0.3).timeout
+              var release_keeps_facing: bool = not world.touch_attack_active and absf(wrapf(world.player.rotation.y-final_angle,-PI,PI))<0.001
+              world.show_gear(world.player,{"weapon":0})
+              await create_timer(0.3).timeout
+              var unequip_keeps_facing: bool = not world.rifle_mode.is_equipped(actor) and absf(wrapf(world.player.rotation.y-final_angle,-PI,PI))<0.001
+              print("RIFLE FACING RESULT equip=",equip_keeps_facing," camera=",camera_keeps_facing," move=",armed_move_ok," aim=",armed_aim_ok," release=",release_keeps_facing," unequip=",unequip_keeps_facing)
+              if not equip_keeps_facing or not camera_keeps_facing or not armed_move_ok or not armed_aim_ok or not release_keeps_facing or not unequip_keeps_facing: failed = true
               camera_touch.queue_free()
+              var shortcut_hud = world.get_children().filter(func(node): return node is CanvasLayer)[0]
+              shortcut_hud.shortcut_profile = "diagnostic"
+              shortcut_hud.shortcut_ids.fill("")
+              var shortcut_ok: bool = shortcut_hud.quick_buttons.size()==8 and shortcut_hud.skill_sources.size()==6
+              shortcut_hud.place_shortcut("weapon",-1,7)
+              shortcut_hud.place_shortcut("skill:2",-1,0)
+              shortcut_hud.place_shortcut("weapon",7,0)
+              shortcut_ok = shortcut_ok and shortcut_hud.shortcut_ids[0]=="weapon" and shortcut_hud.shortcut_ids[7]=="skill:2"
+              shortcut_hud.load_shortcuts()
+              shortcut_ok = shortcut_ok and shortcut_hud.shortcut_ids[0]=="weapon" and shortcut_hud.shortcut_ids[7]=="skill:2"
+              shortcut_hud.clear_shortcut(7)
+              shortcut_ok = shortcut_ok and shortcut_hud.shortcut_ids[7]==""
+              shortcut_hud.weapon = 0
+              shortcut_hud.owned_items["weapon"] = 1
+              shortcut_hud.equipped_items["weapon"] = 0
+              shortcut_hud.activate_shortcut("weapon")
+              shortcut_ok = shortcut_ok and shortcut_hud.weapon==1 and world.rifle_mode.is_equipped(actor)
+              shortcut_hud.activate_shortcut("weapon")
+              shortcut_ok = shortcut_ok and shortcut_hud.weapon==0 and not world.rifle_mode.is_equipped(actor)
+              var m4_ok: bool = is_instance_valid(shortcut_hud.m4_icon) and ResourceLoader.exists("res://assets/weapons/M4ThirdPerson.glb")
+              shortcut_hud.activate_shortcut("weapon")
+              var m4_prop := actor.get_node_or_null("RiflePreview/M4Model")
+              m4_ok = m4_ok and is_instance_valid(m4_prop) and m4_prop.find_children("*Mag2*","Node",true,false).is_empty() and m4_prop.find_children("*Hand*","Node",true,false).is_empty()
+              m4_ok = m4_ok and shortcut_hud.quick_buttons[0].icon == shortcut_hud.m4_icon
+              shortcut_hud.activate_shortcut("weapon")
+              var ammo_mode = world.rifle_mode
+              ammo_mode.ammo = 30
+              ammo_mode.reserve = 120
+              var ammo_ok: bool = ammo_mode.consume_round() and ammo_mode.ammo==29
+              ammo_ok = ammo_ok and ammo_mode.start_reload() and not ammo_mode.consume_round()
+              ammo_mode.finish_reload()
+              ammo_ok = ammo_ok and ammo_mode.ammo==30 and ammo_mode.reserve==119 and not ammo_mode.reloading()
+              ammo_mode.ammo = 0
+              ammo_ok = ammo_ok and not ammo_mode.consume_round() and ammo_mode.start_reload()
+              ammo_mode.finish_reload()
+              ammo_ok = ammo_ok and ammo_mode.ammo==30 and ammo_mode.reserve==89
+              var shop_npc: Node3D = world.get_node_or_null("AmmoShopNPC")
+              var shop_ok: bool = is_instance_valid(shop_npc)
+              if shop_ok:
+                  var saved_pos: Vector3 = world.player.position
+                  var saved_map: String = world.current_map
+                  world.current_map = "valoria"
+                  world.player.position = shop_npc.position+Vector3(1,0,0)
+                  ammo_mode.reserve = 0
+                  shortcut_hud.coins = 100
+                  shortcut_hud.buy_inventory_item("ammo")
+                  shop_ok = ammo_mode.reserve==30 and shortcut_hud.coins==100
+                  shortcut_hud.buy_inventory_item("sword")
+                  shop_ok = shop_ok and shortcut_hud.owns_item("sword") and shortcut_hud.coins==100
+                  shortcut_hud.item_action("sword")
+                  shop_ok = shop_ok and world.sword_equipped(actor) and not world.rifle_mode.is_equipped(actor) and ap.has_animation("bot_external/BotSwordIdle") and ap.has_animation("bot_external/BotSwordStrike1")
+                  var carry_grip := sk.get_node_or_null("OneHandSword/SwordGrip") as Node3D
+                  var carry_ok: bool = is_instance_valid(carry_grip)
+                  for carry_state in ["Idle","Walking","Running","Jumping","CrouchIdle","CrouchWalk"]:
+                      world.play_actor_base_animation(actor,carry_state,1.0)
+                      var expected: String = str({"Idle":"BotSwordIdle","Walking":"BotSwordWalk","Running":"BotSwordRun","Jumping":"BotSwordJump","CrouchIdle":"BotSwordCrouchIdle","CrouchWalk":"BotSwordCrouchWalk"}[carry_state])
+                      carry_ok = carry_ok and ap.assigned_animation=="bot_external/"+expected
+                  carry_ok = carry_ok and ap.get_animation("bot_external/BotSwordCrouchWalk").loop_mode==Animation.LOOP_LINEAR
+                  carry_ok = carry_ok and is_equal_approx(ap.get_animation("bot_external/BotSwordCrouchWalk").length,ap.get_animation("bot_external/BotCrouchWalk").length)
+                  carry_ok = carry_ok and world.sword_locomotion_rate("Walking",2.8)>1.5
+                  print("SWORD PACK LOCOMOTION RESULT ",carry_ok)
+                  shop_ok = shop_ok and carry_ok
+                  # Verify both retained strikes retain native XBot bone proportions and moving legs.
+                  world.play_actor_base_animation(actor,"Idle",1.0)
+                  ap.seek(0.1,true)
+                  var native_positions: Array[Vector3] = []
+                  var native_scales: Array[Vector3] = []
+                  for bone in range(sk.get_bone_count()):
+                      native_positions.append(sk.get_bone_pose_position(bone))
+                      native_scales.append(sk.get_bone_pose_scale(bone))
+                  var proportions_ok: bool = true
+                  var sword_leg: int = world.find_compatible_bone(sk,"leftupleg")
+                  for strike in [1,3]:
+                      world.play_bot_punch_on_actor(actor,"BotSwordStrike"+str(strike))
+                      world.update_bot_gait(actor,"Running",1.0,0.2)
+                      actor.set_meta("bot_gait_phase",0.1)
+                      ap.seek(0.3,true)
+                      var first_leg_pose: Quaternion = sk.get_bone_pose_rotation(sword_leg)
+                      actor.set_meta("bot_gait_phase",0.6)
+                      ap.seek(0.3,true)
+                      proportions_ok = proportions_ok and absf(first_leg_pose.dot(sk.get_bone_pose_rotation(sword_leg)))<0.9999
+                      for bone in range(sk.get_bone_count()):
+                          var label: String = world.normalize_bone_label(sk.get_bone_name(bone))
+                          if label in ["rightarm","rightforearm","righthand","lefthand"]:
+                              proportions_ok = proportions_ok and sk.get_bone_pose_position(bone).is_equal_approx(native_positions[bone]) and sk.get_bone_pose_scale(bone).is_equal_approx(native_scales[bone])
+                  print("SWORD LIMB AND GAIT RESULT ",proportions_ok)
+                  shop_ok = shop_ok and proportions_ok
+                  # A click produces exactly one slash and one hit, not the full 4.3s combo.
+                  var slash_dummy := ComboTarget.new()
+                  slash_dummy.health = 240
+                  slash_dummy.max_health = 240
+                  world.add_child(slash_dummy)
+                  slash_dummy.global_position = world.player.global_position+Vector3(0,0,1)
+                  slash_dummy.add_to_group("attackable")
+                  world.player.rotation.y=0.0
+                  var area_dummy := ComboTarget.new()
+                  area_dummy.health=240
+                  area_dummy.max_health=240
+                  world.add_child(area_dummy)
+                  area_dummy.global_position=world.player.global_position+Vector3(0.8,0,1.0)
+                  area_dummy.add_to_group("attackable")
+                  var behind_dummy := ComboTarget.new()
+                  world.add_child(behind_dummy)
+                  behind_dummy.global_position=world.player.global_position+Vector3(0,0,-1)
+                  behind_dummy.add_to_group("attackable")
+                  world.combat_target=slash_dummy
+                  world.attack_cooldown=0.0
+                  world.sword_next_strike=0
+                  world.sword_last_strike_ms=-10000
+                  world.attack(false)
+                  var slash_ok: bool = ap.assigned_animation=="bot_external/BotSwordStrike1" and not world.auto_attack and is_equal_approx(ap.speed_scale,2.208)
+                  var first_serial: int = world.bot_combo_serial
+                  world.attack_cooldown=0.0
+                  world.attack(false)
+                  slash_ok = slash_ok and world.bot_combo_serial==first_serial and world.sword_next_strike==1
+                  world.attack_cooldown=ap.get_animation(ap.assigned_animation).length/2.208 + world.SWORD_STRIKE_GAP
+                  await create_timer(ap.get_animation(ap.assigned_animation).length / 2.208 + 0.12).timeout
+                  slash_ok = slash_ok and slash_dummy.hits==1 and slash_dummy.health==190 and world.bot_combo_serial==first_serial
+                  # A released attack must never start the next slash on its own.
+                  await create_timer(0.20).timeout
+                  slash_ok = slash_ok and slash_dummy.hits==1 and world.bot_combo_serial==first_serial
+                  world.attack_cooldown=0.0
+                  world.attack(false)
+                  slash_ok = slash_ok and ap.assigned_animation=="bot_external/BotSwordStrike3" and not ap.has_animation("bot_external/BotSwordStrike2")
+                  await create_timer(ap.get_animation(ap.assigned_animation).length / 2.208 + 0.12).timeout
+                  slash_ok = slash_ok and slash_dummy.hits==2 and slash_dummy.health==140
+                  world.attack_cooldown=0.0
+                  world.attack(false)
+                  slash_ok = slash_ok and ap.assigned_animation=="bot_external/BotSwordStrike1"
+                  await create_timer(ap.get_animation(ap.assigned_animation).length / 2.208 + 0.12).timeout
+                  slash_ok = slash_ok and slash_dummy.hits==3 and slash_dummy.health==90 and world.sword_next_strike==1 and not ap.has_animation("bot_external/BotSwordStrike4")
+                  world.attack_cooldown=0.0
+                  world.attack(false)
+                  slash_ok = slash_ok and ap.assigned_animation=="bot_external/BotSwordStrike3"
+                  await create_timer(ap.get_animation(ap.assigned_animation).length / 2.208 + 0.12).timeout
+                  slash_ok = slash_ok and slash_dummy.hits==4 and slash_dummy.health==40
+                  slash_ok = slash_ok and area_dummy.hits==4 and area_dummy.health==40 and behind_dummy.hits==0
+                  area_dummy.remove_from_group("attackable")
+                  area_dummy.queue_free()
+                  behind_dummy.remove_from_group("attackable")
+                  behind_dummy.queue_free()
+                  print("SWORD AREA AND SINGLE STRIKE RESULT ",slash_ok)
+                  slash_dummy.remove_from_group("attackable")
+                  slash_dummy.queue_free()
+                  world.combat_target=null
+                  if not slash_ok: failed = true
+                  shortcut_hud.item_action("sword")
+                  shop_ok = shop_ok and not world.sword_equipped(actor)
+                  world.player.position = saved_pos
+                  world.current_map = saved_map
+              var prop_players := m4_prop.find_children("*","AnimationPlayer",true,false)
+              var original_clips_ok: bool = not prop_players.is_empty()
+              if original_clips_ok:
+                  var prop_ap := prop_players[0] as AnimationPlayer
+                  original_clips_ok = prop_ap.has_animation("Fire") and prop_ap.has_animation("Reload") and prop_ap.has_animation("Reload_Empty")
+              print("M4 SHOP AND ORIGINAL CLIPS RESULT ",shop_ok," ",original_clips_ok)
+              if not shop_ok or not original_clips_ok: failed = true
+              print("M4 AMMO AND RELOAD RESULT ",ammo_ok)
+              if not ammo_ok: failed = true
+              print("M4 MODEL AND ICON RESULT ",m4_ok)
+              if not m4_ok: failed = true
+              print("CUSTOM SHORTCUT RESULT ",shortcut_ok)
+              if not shortcut_ok: failed = true
+              shortcut_hud.owned_items.clear()
+              shortcut_hud.equipped_items.clear()
+              shortcut_hud.potions = 0
+              ammo_mode.reserve = 0
+              shortcut_hud.bag_page = 0
+              shortcut_hud.refresh_inventory_grid()
+              var inventory_ok: bool = shortcut_hud.bag_buttons.size()==32 and shortcut_hud.bag_buttons[0].get_meta("item_kind")=="pet" and shortcut_hud.bag_buttons[1].get_meta("item_kind")=="" and not shortcut_hud.owns_item("weapon")
+              print("NEW INVENTORY RESULT ",inventory_ok)
+              if not inventory_ok: failed = true
+              var focus_ok: bool = true
+              for control in shortcut_hud.root.find_children("*","TextureButton",true,false):
+                  if control.focus_mode != Control.FOCUS_NONE: focus_ok = false
+              var inv_panel: Control = shortcut_hud.windows["Inventário"]
+              inv_panel.hide()
+              var space = InputEventKey.new()
+              space.keycode = KEY_SPACE
+              space.physical_keycode = KEY_SPACE
+              space.pressed = true
+              shortcut_hud._input(space)
+              focus_ok = focus_ok and not inv_panel.visible
+              var skill_history_ok: bool = not world.net.accept_skill_event("diagnostic_remote","old_cast",false)
+              skill_history_ok = skill_history_ok and not world.net.accept_skill_event("diagnostic_remote","old_cast",false)
+              skill_history_ok = skill_history_ok and world.net.accept_skill_event("diagnostic_remote","new_cast",false)
+              skill_history_ok = skill_history_ok and not world.net.accept_skill_event("diagnostic_remote","new_cast",false)
+              skill_history_ok = skill_history_ok and not world.net.accept_skill_event("diagnostic_remote","dead_cast",true)
+              print("INPUT AND SKILL HISTORY RESULT focus=",focus_ok," events=",skill_history_ok)
+              if not focus_ok or not skill_history_ok: failed = true
+              var test_monster := world.get_node_or_null("TemporaryTestMonster") as Node3D
+              var monster_grounded: bool = is_instance_valid(test_monster) and is_equal_approx(test_monster.position.x,14.0) and is_equal_approx(test_monster.position.z,-5.0) and absf(test_monster.position.y-0.03)<0.5
+              print("TEST MONSTER LOCATION RESULT ",monster_grounded)
+              if not monster_grounded: failed = true
+              var new_portal := world.get_node_or_null("BossAnimatedPortal/PortalModel") as Node3D
+              var portal_ok: bool = is_instance_valid(new_portal) and is_instance_valid(world.boss_return_guard)
+              if portal_ok:
+                  var portal_players := new_portal.find_children("*","AnimationPlayer",true,false)
+                  var portal_holder := new_portal.get_parent() as Node3D
+                  portal_ok = not portal_players.is_empty() and portal_holder.scale.is_equal_approx(Vector3.ONE*0.70) and is_equal_approx(new_portal.global_position.y,1.679*0.70) and ResourceLoader.exists("res://assets/portal_fixed.glb")
+                  if portal_ok:
+                      var portal_ap := portal_players[0] as AnimationPlayer
+                      portal_ok = portal_ap.is_playing() and portal_ap.get_animation(portal_ap.assigned_animation).loop_mode==Animation.LOOP_LINEAR
+              print("BOSS PORTAL RESULT ",portal_ok)
+              if not portal_ok: failed = true
+              var zombies_ok: bool = is_instance_valid(world.zombie_arena)
+              if zombies_ok:
+                  world.current_map = "bosses"
+                  world.zombie_arena.sync([[0,1010.0,1005.0,0.0,100,"idle",0,0.0],[1,1012.0,1005.0,0.0,100,"walk",0,0.0]])
+                  await process_frame
+                  await process_frame
+                  zombies_ok = world.zombie_arena.mobs.size()==2 and world.zombie_arena.library.has_animation("Idle") and world.zombie_arena.library.has_animation("Walk") and world.zombie_arena.library.has_animation("Death") and world.zombie_arena.library.get_animation("Death").loop_mode==Animation.LOOP_NONE and world.zombie_arena.library.get_animation("Death").get_track_count()>0
+                  if zombies_ok:
+                      world.zombie_arena.sync([[0,1010.0,1005.0,0.0,95,"hit",0,0.18]])
+                      zombies_ok = world.zombie_arena.mobs[0].health==95 and world.zombie_arena.mobs[0].max_health==100
+                      world.zombie_arena.sync([[0,1010.0,1005.0,0.0,0,"dead",0,8.0]])
+                      world.zombie_arena.mobs[0].animate_step(0.25,Vector3(1010,0,1005))
+                      zombies_ok = zombies_ok and world.zombie_arena.mobs[0].health==0 and not world.zombie_arena.mobs[0].is_in_group("attackable") and world.zombie_arena.mobs[0].ap.assigned_animation=="zombie/Death"
+                  world.zombie_arena.sync([[103,1012.0,1000.0,0.0,0,"dead",0,8.0,1,"boss2",111]])
+                  var victory_ok: bool = not is_instance_valid(world.zombie_arena.victory_dialog)
+                  world.zombie_arena.sync([[103,1012.0,1000.0,0.0,0,"dead",0,8.0,1,"complete",111]])
+                  world.zombie_arena.victory_ready_at=Time.get_ticks_msec()-1
+                  world.zombie_arena.sync([[103,1012.0,1000.0,0.0,0,"dead",0,8.0,1,"complete",111]])
+                  var victory: AcceptDialog = world.zombie_arena.victory_dialog
+                  victory_ok = victory_ok and is_instance_valid(victory)
+                  if is_instance_valid(victory):
+                      victory_ok = victory_ok and victory.dialog_text=="Parabéns, você chegou ao fim!" and victory.ok_button_text=="Voltar para a cidade"
+                      victory.confirmed.emit()
+                      victory_ok = victory_ok and world.current_map=="valoria" and not victory.visible
+                  print("FINAL BOSS VICTORY AND CITY RETURN RESULT ",victory_ok)
+                  zombies_ok = zombies_ok and victory_ok
+                  world.zombie_arena.clear()
+                  world.current_map = "valoria"
+              var reticle_aim_ok: bool = is_equal_approx(world.rifle_ray_sphere(Vector3.ZERO,Vector3.FORWARD,Vector3(0,0,-5),0.4),4.6) and world.rifle_ray_sphere(Vector3.ZERO,Vector3.FORWARD,Vector3(2,0,-5),0.4)<0.0 and world.rifle_ray_sphere(Vector3.ZERO,Vector3.FORWARD,Vector3(0,0,5),0.4)<0.0
+              var reticle = shortcut_hud.rifle_crosshair
+              reticle_aim_ok = reticle_aim_ok and is_instance_valid(reticle) and reticle.mouse_filter==Control.MOUSE_FILTER_IGNORE and reticle.size.x<=20 and reticle.size.y<=20
+              # Real scene integration, not just ray math: fire without selecting a target.
+              world.current_map = "bosses"
+              world.player.position = Vector3(1000,0.75,1005)
+              world.camera.global_position = Vector3(996,1.6,1005)
+              world.camera.look_at(Vector3(1060,1.05,1005),Vector3.UP)
+              var shot_dummy := ComboTarget.new()
+              root.add_child(shot_dummy)
+              shot_dummy.global_position = Vector3(1060,0,1005)
+              shot_dummy.add_to_group("attackable")
+              world.combat_target = null
+              world.show_gear(world.player,{"weapon":1})
+              world.rifle_mode.ammo = 3
+              world.attack_cooldown = 0.0
+              var direct_hit: Dictionary = world.rifle_aim_hit()
+              reticle_aim_ok = reticle_aim_ok and direct_hit.get("target")==shot_dummy
+              world.fire_rifle(true,true)
+              reticle_aim_ok = reticle_aim_ok and shot_dummy.hits==1 and world.rifle_mode.ammo==2 and world.combat_target==null
+              world.camera.look_at(Vector3(1060,1.05,1030),Vector3.UP)
+              world.fire_rifle(true,true)
+              reticle_aim_ok = reticle_aim_ok and shot_dummy.hits==1 and world.rifle_mode.ammo==1
+              # Selection at 50m is a ranged hit, not a command to move closer.
+              shot_dummy.global_position = Vector3(1050,0,1005)
+              world.combat_target = shot_dummy
+              world.auto_attack = true
+              world.click_moving = false
+              world.attack_cooldown = 0.0
+              world.fire_rifle(false,false)
+              reticle_aim_ok = reticle_aim_ok and shot_dummy.hits==2 and world.rifle_mode.ammo==0 and not world.click_moving
+              world.auto_attack = false
+              world.combat_target = null
+              shot_dummy.remove_from_group("attackable")
+              shot_dummy.queue_free()
+              world.show_gear(world.player,{"weapon":0})
+              world.current_map = "valoria"
+              print("RIFLE CENTER AIM AND SMALL CROSSHAIR RESULT ",reticle_aim_ok)
+              if not reticle_aim_ok: failed = true
+              print("ZOMBIE MODEL RESULT ",zombies_ok)
+              if not zombies_ok: failed = true
               quit(1 if failed else 0)
           EOF
-          /tmp/godot/Godot_v4.7.2-stable_linux.x86_64 --headless --path . --script res://world_check.gd
+          timeout 180s /tmp/godot/Godot_v4.7.2-stable_linux.x86_64 --headless --path . --script res://world_check.gd
+
+      - name: Renderizar prévia real da espada no Godot
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb xauth libgl1-mesa-dri
+          LIBGL_ALWAYS_SOFTWARE=1 timeout 120s xvfb-run -a -s "-screen 0 1280x720x24" /tmp/godot/Godot_v4.7.2-stable_linux.x86_64 --path . --rendering-method gl_compatibility --script res://tools/preview_sword.gd
+      - name: Disponibilizar imagens da prévia
+        uses: actions/upload-artifact@v4
+        with:
+          name: Previa-espada-Godot
+          path: preview/*.png
+          if-no-files-found: error
