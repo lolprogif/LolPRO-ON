@@ -23,11 +23,9 @@ class ArenaTest(unittest.TestCase):
         for other in a['mobs']: other['hp']=0
         z.step(a,{},m['until']+0.1)
         z.step(a,{},m['until']+5.2)
-        self.assertEqual(m['state'],'rise')
-        self.assertEqual(m['hp'],z.HP)
-        self.assertEqual(m['life'],1)
-        z.step(a,{},m['until']+0.2)
-        self.assertNotEqual(m['state'],'rise')
+        self.assertEqual(a['phase'],'boss')
+        self.assertEqual(a['mobs'][-1]['hp'],10000)
+        self.assertEqual(m['hp'],0)
     def test_dedup(self):
         a=z.initial(10); m=a['mobs'][0]
         p={'map_id':'bosses','pos':[m['x'],0,m['z']],'hp':100,'generation':0,'weapon':1}
@@ -48,8 +46,8 @@ class ArenaTest(unittest.TestCase):
         for other in a['mobs']: other['hp']=0
         z.step(a,{},m['until']+0.2)
         z.step(a,{},m['until']+5.3)
-        self.assertEqual(m['hp'],100)
-        self.assertEqual(m['state'],'rise')
+        self.assertEqual(m['hp'],0)
+        self.assertEqual(a['phase'],'boss')
     def test_rifle_distance_bands_and_limit(self):
         for dist,damage in [(0,8),(10,8),(20,7),(30,6),(40,5),(50,4),(60,3),(60.01,0)]:
             self.assertEqual(z.rifle_damage(dist),damage)

@@ -40,10 +40,10 @@ def initial(now):
             if safe((x,z)): x += 5.0 if x>=1000 else -5.0
             m={'id':len(mobs),'x':round(x,3),'z':round(z,3),'sx':round(x,3),'sz':round(z,3),'hp':HP,'angle':round(a,4),'state':'idle','until':0.0,'attack_at':now+1.0+(i%5)*0.12,'life':0}
             mobs.append(m)
-    return {'at':now,'mobs':mobs,'hp_version':2,'wave':1,'phase':'waves','next_wave':0,'test_count':COUNT}
+    return {'at':now,'mobs':mobs,'hp_version':2,'wave':1,'phase':'waves','next_wave':0,'test_count':COUNT,'test_waves':1}
 
 def migrate(arena):
-    if arena.get('test_count')!=COUNT:
+    if arena.get('test_count')!=COUNT or arena.get('test_waves')!=1:
         arena.clear()
         arena.update(initial(0))
     # Existing persisted arenas must also use the new HP, not just fresh spawns.
@@ -193,7 +193,7 @@ def advance_wave(arena,now):
         if not arena['next_wave']: arena['next_wave']=now+5
         if now<arena['next_wave']: return
         arena['next_wave']=0
-        if arena['wave']<3:
+        if arena['wave']<1:
             arena['wave']+=1
             for m in arena['mobs']:
                 m.update(x=m['sx'],z=m['sz'],hp=HP,state='rise',until=now+RISE_TIME,attack_at=now+3,life=m['life']+1)
