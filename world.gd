@@ -1221,7 +1221,7 @@ func _physics_process(delta):
 					player.rotation.y = atan2(attack_offset.x,attack_offset.z)
 					if attack_cooldown<=0.0: attack(false)
 				else: auto_attack = false
-			elif attack_offset.length() > (4.0 if combat_target.get_meta("boss_target",false) else 1.85):
+			elif attack_offset.length() > (2.0 if combat_target.get_meta("boss_target",false) else 1.85):
 				direction = attack_offset.normalized()
 				click_moving = true
 			else:

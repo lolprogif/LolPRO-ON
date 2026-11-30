@@ -64,7 +64,7 @@ class ArenaTest(unittest.TestCase):
         p={'map_id':'bosses','pos':[m['x']+1,0,m['z']],'hp':100,'generation':0,'weapon':0,'gear':{'sword':1}}
         for i in range(1):
             z.apply_hits(a,p,[{'seq':'slash'+str(i),'id':0,'life':0}],11+i,0)
-            self.assertEqual(m['hp'],100-(i+1)*z.SWORD_DAMAGE)
+            self.assertEqual(m['hp'],max(0,100-(i+1)*z.SWORD_DAMAGE))
         self.assertEqual(m['state'],'dead')
         a=z.initial(10); m=a['mobs'][0]
         p['pos']=[m['x']+10,0,m['z']]

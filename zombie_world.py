@@ -6,7 +6,7 @@ HP = 100
 HIT_DAMAGE = 5
 RIFLE_RANGE = 60.0
 DAMAGE = 5
-SWORD_DAMAGE = 100
+SWORD_DAMAGE = 150
 KILL_HEAL = 10
 SWORD_AREA_RANGE = 5.0
 DETECT = 16.0
@@ -40,10 +40,10 @@ def initial(now):
             if safe((x,z)): x += 5.0 if x>=1000 else -5.0
             m={'id':len(mobs),'x':round(x,3),'z':round(z,3),'sx':round(x,3),'sz':round(z,3),'hp':HP,'angle':round(a,4),'state':'idle','until':0.0,'attack_at':now+1.0+(i%5)*0.12,'life':0}
             mobs.append(m)
-    return {'at':now,'mobs':mobs,'hp_version':2,'wave':1,'phase':'waves','next_wave':0,'test_count':COUNT,'test_waves':1,'helpers_disabled':True}
+    return {'at':now,'mobs':mobs,'hp_version':2,'wave':1,'phase':'waves','next_wave':0,'test_count':COUNT,'test_waves':1,'helpers_disabled':False}
 
 def migrate(arena):
-    if arena.get('test_count')!=COUNT or arena.get('test_waves')!=1 or not arena.get('helpers_disabled'):
+    if arena.get('test_count')!=COUNT or arena.get('test_waves')!=1 or arena.get('helpers_disabled') is not False:
         arena.clear()
         arena.update(initial(0))
     # Existing persisted arenas must also use the new HP, not just fresh spawns.
@@ -78,7 +78,7 @@ def step(arena,players,now):
         p0=(m['x'],m['z'])
         nearby=[(distance(p0,pos2(p)),key,p) for key,p in living if p.get('hp',0)>0]
         target=min(nearby,key=lambda v:v[0]) if nearby else None
-        if target and target[0]<=DETECT and distance((m['sx'],m['sz']),pos2(target[2]))<=LEASH:
+        if target and (m.get('kind')=='helper' or (target[0]<=DETECT and distance((m['sx'],m['sz']),pos2(target[2]))<=LEASH)):
             dist,key,p=target
             tx,tz=pos2(p)
             dx,dz=tx-m['x'],tz-m['z']
@@ -87,7 +87,7 @@ def step(arena,players,now):
                 if attackers.get(key,0)<MAX_ATTACKERS:
                     attackers[key]=attackers.get(key,0)+1
                     if now>=m['attack_at']:
-                        p['hp']=max(0,p['hp']-(20 if m.get('kind')=='helper' else DAMAGE))
+                        p['hp']=max(0,p['hp']-(3 if m.get('kind')=='helper' else DAMAGE))
                         if p['hp']==0: p['respawn_at']=now+3
                         m.update(state='attack',until=now+0.65,attack_at=now+ATTACK_INTERVAL)
                     elif m['state']!='attack' or now>=m['until']: m['state']='idle'
@@ -104,7 +104,7 @@ def step(arena,players,now):
         if dist<0.15:
             m['state']='idle'
             continue
-        pace=SPEED if target and target[0]<=DETECT else 0.75
+        pace=6.0 if target and m.get('kind')=='helper' else (SPEED if target and target[0]<=DETECT else 0.75)
         stride=min(dist,pace*dt)
         nx,nz=m['x']+dx/dist*stride,m['z']+dz/dist*stride
         # Slight local separation keeps many mobs from occupying the same spot.
@@ -121,7 +121,7 @@ def step(arena,players,now):
             continue
         m['x'],m['z']=round(nx,3),round(nz,3)
         m['angle']=round(math.atan2(dx,dz),4)
-        m['state']='run' if pace==SPEED else 'walk'
+        m['state']='run' if pace>=SPEED else 'walk'
     return True
 
 def rifle_damage(dist):
@@ -147,7 +147,7 @@ def sword_area_targets(arena,me):
         if m['hp']<=0 or m['state']=='rise': continue
         dx,dz=m['x']-px,m['z']-pz
         dist=math.hypot(dx,dz)
-        if dist>SWORD_AREA_RANGE+(7 if m.get('kind')=='boss' else 0): continue
+        if dist>SWORD_AREA_RANGE+(1 if m.get('kind')=='boss' else 0): continue
         yield m
 
 def apply_hits(arena,me,hits,now,generation):
@@ -178,7 +178,7 @@ def apply_hits(arena,me,hits,now,generation):
         armed=bool(me.get('weapon',0))
         dist=distance(pos2(me),(m['x'],m['z']))
         max_range=RIFLE_RANGE if armed else 3.2
-        if dist>max_range+(7 if m.get('kind')=='boss' else 0): continue
+        if dist>max_range+(1 if m.get('kind')=='boss' else 0): continue
         # Server determines damage and rate; the client does not send damage.
         if now-me.get('zombie_last_hit',-100)<0.16: continue
         me['zombie_last_hit']=now
@@ -208,7 +208,10 @@ def advance_wave(arena,now):
 def boss_step(arena,m,living,now,dt):
     if m['state']=='rise' and now<m['until']: return
     targets=[p for _,p in living if p['hp']>0]
-    if not targets: return
+    if not targets:
+        m['state']='idle'
+        m['cast_at']=0
+        return
     target=min(targets,key=lambda p:distance((m['x'],m['z']),pos2(p)))
     tx,tz=pos2(target)
     dx,dz=tx-m['x'],tz-m['z']
@@ -218,18 +221,18 @@ def boss_step(arena,m,living,now,dt):
         if now<m['cast_at']: return
         m['cast_at']=0
         for p in targets:
-            if distance((m['x'],m['z']),pos2(p))<=14:
-                p['hp']=max(0,p['hp']-5)
+            if distance((m['x'],m['z']),pos2(p))<=2.5:
+                p['hp']=max(0,p['hp']-3)
                 if not p['hp']: p['respawn_at']=now+3
         m.update(state='attack',until=now+1,attack_at=now+4)
         return
-    if False and m['hp']<=7000 and len(arena['mobs'])==COUNT+1:
+    if m['hp']<=7000 and len(arena['mobs'])==COUNT+1:
         for i,offset in enumerate((-5,5),101):
             arena['mobs'].append(special_mob(i,m['x']+offset,m['z'],500,'helper',now))
-    if dist<=12 and now>=m['attack_at']:
+    if dist<=2.5 and now>=m['attack_at']:
         m.update(state='cast',until=now+1.5,cast_at=now+1.5)
-    elif dist>8:
-        stride=min(dist-8,dt*(5 if m['hp']<=2000 else 3))
+    elif dist>2.0:
+        stride=min(dist-2.0,dt*8.0)
         m['x']+=dx/dist*stride
         m['z']+=dz/dist*stride
         m['state']='run'
