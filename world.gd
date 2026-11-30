@@ -213,8 +213,9 @@ func _ready():
 	target_marker.position.y = 0.045
 	var marker_material := StandardMaterial3D.new()
 	marker_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	marker_material.albedo_color = Color(1.0,0.08,0.08,0.95)
-	marker_material.emission_enabled = true
+	marker_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	marker_material.albedo_color = Color(1.0,0.08,0.08,0.5)
+	marker_material.emission_enabled = false
 	marker_material.emission = Color(1.0,0.02,0.02)
 	target_marker.material_override = marker_material
 	# Moving bright arcs make rotation visible even on a circular ring.
@@ -236,7 +237,8 @@ func _ready():
 	var sweep_mat := StandardMaterial3D.new()
 	sweep_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	sweep_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-	sweep_mat.albedo_color = Color(1.0,0.55,0.35)
+	sweep_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	sweep_mat.albedo_color = Color(1.0,0.55,0.35,0.5)
 	sweep_node.material_override = sweep_mat
 	target_marker.add_child(sweep_node)
 	target_marker.visible = false
@@ -1221,7 +1223,7 @@ func _physics_process(delta):
 					player.rotation.y = atan2(attack_offset.x,attack_offset.z)
 					if attack_cooldown<=0.0: attack(false)
 				else: auto_attack = false
-			elif attack_offset.length() > (2.0 if combat_target.get_meta("boss_target",false) else 1.85):
+			elif attack_offset.length() > (3.0 if combat_target.get_meta("boss_target",false) else 1.85):
 				direction = attack_offset.normalized()
 				click_moving = true
 			else:
@@ -1429,7 +1431,7 @@ func attack(manual: bool = true, directional: bool = false):
 	if players.is_empty(): return
 	var ap: AnimationPlayer = players[0]
 	var using_sword := sword_equipped(actor)
-	if using_sword and current_map == "bosses" and not manual and not (is_instance_valid(target) and target.get_meta("boss_target",false)):
+	if current_map == "bosses" and not manual and not (is_instance_valid(target) and target.get_meta("boss_target",false)):
 		auto_attack = false
 		click_moving = false
 		return
@@ -1467,7 +1469,10 @@ func attack(manual: bool = true, directional: bool = false):
 		get_tree().create_timer(float(hit_time)/attack_rate, false).timeout.connect(func():
 			if serial != bot_combo_serial or current_map != hit_map or not is_instance_valid(player): return
 			if is_instance_valid(net) and net.cloud_active and (net.health <= 0 or net.generation != hit_generation): return
-			if using_sword: apply_sword_monster_area()
+			if using_sword:
+				if not manual and is_instance_valid(target) and target.get_meta("boss_target",false):
+					if target_is_alive(target) and target.has_method("take_damage"): target.take_damage(150)
+				elif manual: apply_sword_monster_area()
 			var impact_direction: Vector3 = player.global_basis.z.normalized() if using_sword else last_attack_direction
 			var impact_target: Node3D = acquire_nearby_target(2.4 if using_sword else 2.15,true,impact_direction) if directional else target
 			if not is_instance_valid(impact_target) or not target_is_alive(impact_target): return
