@@ -18,7 +18,7 @@ func sync(rows: Array) -> void:
 	for row in rows:
 		if not row is Array or row.size()<8: continue
 		var id := int(row[0])
-		if id<0 or id>=103: continue
+		if id<0 or id>=104: continue
 		if mobs.has(id): mobs[id].update_snapshot(row)
 		else: pending[id]=row
 
@@ -70,7 +70,16 @@ func build_mob(id: int, row: Array) -> void:
 	if actor==null: mob.queue_free(); return
 	mob.add_child(actor)
 	mob.model = actor
-	if id>=101: actor.scale *= 1.7
+	if id==103:
+		mob.set_meta("boss_target",true)
+		mob.set_meta("boss_name","X-Bot")
+		var height := 0.0
+		for part in actor.find_children("*","MeshInstance3D",true,false):
+			var mesh := part as MeshInstance3D
+			height=maxf(height,mesh.get_aabb().size.y*mesh.global_basis.y.length())
+		actor.scale *= 5.0/maxf(height,0.1)
+		actor.scale *= Vector3(1.4,1.0,1.3)
+	elif id>=101: actor.scale *= 1.7
 	var players := actor.find_children("*","AnimationPlayer",true,false)
 	var sks := actor.find_children("*","Skeleton3D",true,false)
 	if players.is_empty() or sks.is_empty(): mob.queue_free(); return
@@ -121,6 +130,7 @@ func build_boss(row: Array) -> void:
 	var mob := MOB.new()
 	mob.mob_id=100
 	mob.set_meta("boss_target",true)
+	mob.set_meta("boss_name","Blind Stalker")
 	mob.arena=self
 	mob.set_meta("zombie_mob",true)
 	add_child(mob)

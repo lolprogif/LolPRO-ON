@@ -171,7 +171,7 @@ def apply_hits(arena,me,hits,now,generation):
             continue
         i=hit.get('id')
         # Godot JSON may encode integral IDs as floating-point numbers.
-        if type(i) not in (int,float) or not math.isfinite(i) or not 0<=i<=102 or int(i)!=i: continue
+        if type(i) not in (int,float) or not math.isfinite(i) or not 0<=i<=103 or int(i)!=i: continue
         m=next((mob for mob in arena['mobs'] if mob['id']==int(i)),None)
         if m is None: continue
         if m['hp']<=0 or m['state']=='rise' or hit.get('life')!=m['life']: continue
@@ -200,10 +200,14 @@ def advance_wave(arena,now):
         else:
             arena['phase']='boss'
             arena['mobs'].append(special_mob(100,1012,1000,10000,'boss',now))
-    elif arena['phase']=='boss' and arena['mobs'][COUNT]['hp']<=0:
+    elif arena['phase']=='boss' and not any(m['hp']>0 for m in arena['mobs']):
+        if not arena['next_wave']: arena['next_wave']=now+5
+        if now>=arena['next_wave']:
+            arena['next_wave']=0
+            arena['phase']='boss2'
+            arena['mobs'].append(special_mob(103,1012,1000,10000,'boss',now))
+    elif arena['phase']=='boss2' and not any(m['hp']>0 for m in arena['mobs']):
         arena['phase']='complete'
-        for m in arena['mobs'][COUNT+1:]:
-            m.update(hp=0,state='dead',until=now+8)
 
 def boss_step(arena,m,living,now,dt):
     if m['state']=='rise' and now<m['until']: return
@@ -226,7 +230,7 @@ def boss_step(arena,m,living,now,dt):
                 if not p['hp']: p['respawn_at']=now+3
         m.update(state='attack',until=now+1,attack_at=now+4)
         return
-    if m['hp']<=7000 and len(arena['mobs'])==COUNT+1:
+    if m['id']==100 and m['hp']<=7000 and len(arena['mobs'])==COUNT+1:
         for i,offset in enumerate((-5,5),101):
             arena['mobs'].append(special_mob(i,m['x']+offset,m['z'],500,'helper',now))
     if dist<=2.5 and now>=m['attack_at']:

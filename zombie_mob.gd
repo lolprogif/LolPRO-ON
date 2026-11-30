@@ -41,13 +41,13 @@ func update_snapshot(row: Array) -> void:
 	life = next_life
 	target_position = next_pos
 	target_angle = float(row[3])
-	max_health = 10000 if mob_id==100 else (500 if mob_id>=101 else 100)
-	if mob_id==100: hp_label.position.y=5.5
+	max_health = 10000 if mob_id in [100,103] else (500 if mob_id>=101 else 100)
+	if mob_id in [100,103]: hp_label.position.y=5.5
 	elif mob_id>=101: hp_label.position.y=3.5
 	var next_hp := clampi(int(row[4]),0,max_health)
 	if initialized and next_hp<health: damage_display_until=Time.get_ticks_msec()+3500
 	health = next_hp
-	if is_instance_valid(hp_label): hp_label.text = "%s • %d/%d HP" % ["Blind Stalker" if mob_id==100 else ("Mini-Boss" if mob_id>=101 else "Zumbi"),health,max_health]
+	if is_instance_valid(hp_label): hp_label.text = "%s • %d/%d HP" % ["Blind Stalker" if mob_id==100 else ("X-Bot" if mob_id==103 else ("Mini-Boss" if mob_id>=101 else "Zumbi")),health,max_health]
 	state_deadline = Time.get_ticks_msec()+roundi(float(row[7])*1000.0)
 	if next_state!=state:
 		state = next_state
@@ -102,7 +102,7 @@ func animate_step(delta: float, player_pos: Vector3) -> void:
 	var step_time := minf(animation_accum,0.25)
 	animation_accum = 0.0
 	if not is_instance_valid(ap): return
-	var clip := "zombie/"+str({"idle":"Idle","walk":"Walk","run":"Run","attack":"Attack","dead":"Death","rise":"Rise","hit":"Hit"}.get(state,"Idle"))
+	var clip := "zombie/"+str({"idle":"Idle","walk":"Walk","run":"Run","attack":"Attack","cast":"Attack","dead":"Death","rise":"Rise","hit":"Hit"}.get(state,"Idle"))
 	if not ap.has_animation(clip): clip = "zombie/Idle"
 	if ap.has_animation(clip) and clip!=last_clip:
 		ap.play(clip,0.08)

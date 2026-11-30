@@ -813,7 +813,7 @@ func update_monster_target() -> void:
 		stack.add_child(monster_target_hp)
 	var hp: int = int(target.get("health"))
 	var maximum: int = maxi(1,int(target.get("max_health")))
-	monster_target_name.text = "%s • %d / %d HP" % ["Blind Stalker" if target.get_meta("boss_target",false) else "Monstro",hp,maximum]
+	monster_target_name.text = "%s • %d / %d HP" % [str(target.get_meta("boss_name","Blind Stalker")) if target.get_meta("boss_target",false) else "Monstro",hp,maximum]
 	monster_target_hp.max_value = maximum
 	monster_target_hp.value = hp
 	monster_target_panel.show()
