@@ -539,18 +539,29 @@ jobs:
                   world.add_child(slash_dummy)
                   slash_dummy.global_position = world.player.global_position+Vector3(0,0,1)
                   slash_dummy.add_to_group("attackable")
+                  world.player.rotation.y=0.0
+                  var area_dummy := ComboTarget.new()
+                  area_dummy.health=240
+                  area_dummy.max_health=240
+                  world.add_child(area_dummy)
+                  area_dummy.global_position=world.player.global_position+Vector3(0.8,0,1.0)
+                  area_dummy.add_to_group("attackable")
+                  var behind_dummy := ComboTarget.new()
+                  world.add_child(behind_dummy)
+                  behind_dummy.global_position=world.player.global_position+Vector3(0,0,-1)
+                  behind_dummy.add_to_group("attackable")
                   world.combat_target=slash_dummy
                   world.attack_cooldown=0.0
                   world.sword_next_strike=0
                   world.sword_last_strike_ms=-10000
                   world.attack(false)
-                  var slash_ok: bool = ap.assigned_animation=="bot_external/BotSwordStrike1" and not world.auto_attack and is_equal_approx(ap.speed_scale,1.84)
+                  var slash_ok: bool = ap.assigned_animation=="bot_external/BotSwordStrike1" and not world.auto_attack and is_equal_approx(ap.speed_scale,2.208)
                   var first_serial: int = world.bot_combo_serial
                   world.attack_cooldown=0.0
                   world.attack(false)
                   slash_ok = slash_ok and world.bot_combo_serial==first_serial and world.sword_next_strike==1
-                  world.attack_cooldown=ap.get_animation(ap.assigned_animation).length/1.84 + world.SWORD_STRIKE_GAP
-                  await create_timer(ap.get_animation(ap.assigned_animation).length / 1.84 + 0.12).timeout
+                  world.attack_cooldown=ap.get_animation(ap.assigned_animation).length/2.208 + world.SWORD_STRIKE_GAP
+                  await create_timer(ap.get_animation(ap.assigned_animation).length / 2.208 + 0.12).timeout
                   slash_ok = slash_ok and slash_dummy.hits==1 and slash_dummy.health==190 and world.bot_combo_serial==first_serial
                   # A released attack must never start the next slash on its own.
                   await create_timer(0.20).timeout
@@ -558,19 +569,24 @@ jobs:
                   world.attack_cooldown=0.0
                   world.attack(false)
                   slash_ok = slash_ok and ap.assigned_animation=="bot_external/BotSwordStrike3" and not ap.has_animation("bot_external/BotSwordStrike2")
-                  await create_timer(ap.get_animation(ap.assigned_animation).length / 1.84 + 0.12).timeout
+                  await create_timer(ap.get_animation(ap.assigned_animation).length / 2.208 + 0.12).timeout
                   slash_ok = slash_ok and slash_dummy.hits==2 and slash_dummy.health==140
                   world.attack_cooldown=0.0
                   world.attack(false)
                   slash_ok = slash_ok and ap.assigned_animation=="bot_external/BotSwordStrike1"
-                  await create_timer(ap.get_animation(ap.assigned_animation).length / 1.84 + 0.12).timeout
+                  await create_timer(ap.get_animation(ap.assigned_animation).length / 2.208 + 0.12).timeout
                   slash_ok = slash_ok and slash_dummy.hits==3 and slash_dummy.health==90 and world.sword_next_strike==1 and not ap.has_animation("bot_external/BotSwordStrike4")
                   world.attack_cooldown=0.0
                   world.attack(false)
                   slash_ok = slash_ok and ap.assigned_animation=="bot_external/BotSwordStrike3"
-                  await create_timer(ap.get_animation(ap.assigned_animation).length / 1.84 + 0.12).timeout
+                  await create_timer(ap.get_animation(ap.assigned_animation).length / 2.208 + 0.12).timeout
                   slash_ok = slash_ok and slash_dummy.hits==4 and slash_dummy.health==40
-                  print("SWORD SINGLE STRIKE RESULT ",slash_ok)
+                  slash_ok = slash_ok and area_dummy.hits==4 and area_dummy.health==40 and behind_dummy.hits==0
+                  area_dummy.remove_from_group("attackable")
+                  area_dummy.queue_free()
+                  behind_dummy.remove_from_group("attackable")
+                  behind_dummy.queue_free()
+                  print("SWORD AREA AND SINGLE STRIKE RESULT ",slash_ok)
                   slash_dummy.remove_from_group("attackable")
                   slash_dummy.queue_free()
                   world.combat_target=null

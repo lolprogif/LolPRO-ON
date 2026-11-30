@@ -7,6 +7,8 @@ HIT_DAMAGE = 5
 RIFLE_RANGE = 60.0
 DAMAGE = 5
 SWORD_DAMAGE = 50
+SWORD_AREA_RANGE = 2.4
+SWORD_AREA_DOT = 0.5
 DETECT = 16.0
 LEASH = 35.0
 SPEED = 2.8
@@ -120,6 +122,23 @@ def rifle_damage(dist):
         return 0
     return 9-max(1, math.ceil(max(0.0,dist)/10.0))
 
+def damage_mob(m,damage,now):
+    m['hp']=max(0,m['hp']-damage)
+    if m['hp']==0: m.update(state='dead',until=now+RESPAWN)
+    else: m.update(state='hit',until=now+0.18)
+
+def sword_area_targets(arena,me):
+    px,pz=pos2(me)
+    angle=me.get('angle',0.0)
+    fx,fz=math.sin(angle),math.cos(angle)
+    for m in arena['mobs']:
+        if m['hp']<=0 or m['state']=='rise': continue
+        dx,dz=m['x']-px,m['z']-pz
+        dist=math.hypot(dx,dz)
+        if dist>SWORD_AREA_RANGE: continue
+        if dist>0.000001 and (dx*fx+dz*fz)/dist<SWORD_AREA_DOT: continue
+        yield m
+
 def apply_hits(arena,me,hits,now,generation):
     if me.get('map_id')!='bosses' or me.get('hp',0)<=0 or generation!=me.get('generation'): return
     if not isinstance(hits,list): return
@@ -130,6 +149,15 @@ def apply_hits(arena,me,hits,now,generation):
         if not seq or seq in seen: continue
         seen.append(seq)
         del seen[:-96]
+        if hit.get('mode')=='sword_area':
+            # The server derives the complete area from its validated pose and
+            # equipped weapon. No client damage or target list is trusted.
+            if me.get('weapon',0) or not me.get('gear',{}).get('sword',0): continue
+            if now-me.get('zombie_last_hit',-100)<0.16: continue
+            me['zombie_last_hit']=now
+            for mob in sword_area_targets(arena,me):
+                damage_mob(mob,SWORD_DAMAGE,now)
+            continue
         i=hit.get('id')
         # Godot JSON may encode integral IDs as floating-point numbers.
         if type(i) not in (int,float) or not math.isfinite(i) or not 0<=i<len(arena['mobs']) or int(i)!=i: continue
@@ -143,9 +171,7 @@ def apply_hits(arena,me,hits,now,generation):
         if now-me.get('zombie_last_hit',-100)<0.16: continue
         me['zombie_last_hit']=now
         damage=rifle_damage(dist) if armed else (SWORD_DAMAGE if me.get('gear',{}).get('sword',0) else HIT_DAMAGE)
-        m['hp']=max(0,m['hp']-damage)
-        if m['hp']==0: m.update(state='dead',until=now+RESPAWN)
-        else: m.update(state='hit',until=now+0.18)
+        damage_mob(m,damage,now)
 
 def snapshot(arena,now):
     return [[m['id'],round(m['x'],3),round(m['z'],3),round(m['angle'],4),m['hp'],m['state'],m['life'],

@@ -67,4 +67,20 @@ class ArenaTest(unittest.TestCase):
         p['pos']=[m['x']+10,0,m['z']]
         z.apply_hits(a,p,[{'seq':'too-far','id':0,'life':0}],20,0)
         self.assertEqual(m['hp'],100)
+    def test_sword_area_hits_all_front_once_not_behind_or_outside(self):
+        a=z.initial(10)
+        px,pz=1050,1050
+        for i,(dx,dz) in enumerate([(0,1),(1,1),(-1,1),(0,-1),(0,3),(1,0)]):
+            a['mobs'][i].update(x=px+dx,z=pz+dz)
+        p={'map_id':'bosses','pos':[px,0,pz],'angle':0.0,'hp':100,'generation':0,'weapon':0,'gear':{'sword':1}}
+        hit={'seq':'area1','mode':'sword_area'}
+        z.apply_hits(a,p,[hit,hit],11,0)
+        self.assertEqual([m['hp'] for m in a['mobs'][:6]],[50,50,50,100,100,100])
+        z.apply_hits(a,p,[{'seq':'area2','mode':'sword_area'}],12,0)
+        self.assertEqual([m['hp'] for m in a['mobs'][:6]],[0,0,0,100,100,100])
+        self.assertTrue(all(m['state']=='dead' for m in a['mobs'][:3]))
+        p['gear']['sword']=0
+        p['angle']=3.141592653589793
+        z.apply_hits(a,p,[{'seq':'no-sword','mode':'sword_area'}],13,0)
+        self.assertEqual(a['mobs'][3]['hp'],100)
 if __name__=='__main__': unittest.main()

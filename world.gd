@@ -645,7 +645,9 @@ const SWORD_CUTS := [0.0,0.72,1.43,2.12]
 var sword_next_strike := 0
 var sword_last_strike_ms := -10000
 const PUNCH_SPEED := 1.25
-const SWORD_ATTACK_SPEED := 1.84
+const SWORD_ATTACK_SPEED := 2.208
+const SWORD_AREA_RANGE := 2.4
+const SWORD_AREA_DOT := 0.5 # 120 degree frontal arc
 const SWORD_MONSTER_DAMAGE := 50
 const SWORD_ACTIVE_STRIKES := [1,3]
 # Each slash is independently committed; leave a small neutral recovery window.
@@ -1384,6 +1386,23 @@ func target_is_alive(target: Node3D) -> bool:
 				return int(entry.get("hp",100)) > 0
 	return target.is_in_group("attackable")
 
+# One sword impact damages each living monster once in a frontal 120-degree arc.
+# Zombies are handled by a single authoritative server event, not per-target requests.
+func sword_area_contains(target: Node3D) -> bool:
+	var offset := target.global_position-player.global_position
+	offset.y = 0.0
+	if offset.length_squared()>SWORD_AREA_RANGE*SWORD_AREA_RANGE: return false
+	return offset.length_squared()<0.000001 or player.global_basis.z.normalized().dot(offset.normalized())>=SWORD_AREA_DOT
+
+func apply_sword_monster_area() -> void:
+	if current_map=="bosses" and is_instance_valid(zombie_arena):
+		zombie_arena.request_sword_area()
+	for candidate in get_tree().get_nodes_in_group("attackable"):
+		if not candidate is Node3D or candidate==player or not is_instance_valid(candidate): continue
+		if candidate.has_meta("zombie_mob") or not candidate.has_method("take_damage"): continue
+		if not target_is_alive(candidate) or not sword_area_contains(candidate): continue
+		candidate.take_damage(SWORD_MONSTER_DAMAGE)
+
 func attack(manual: bool = true, directional: bool = false):
 	if is_instance_valid(net) and net.cloud_active and net.health <= 0: return
 	if attack_cooldown > 0.0 or get_viewport().gui_get_focus_owner() is LineEdit: return
@@ -1442,6 +1461,7 @@ func attack(manual: bool = true, directional: bool = false):
 		get_tree().create_timer(float(hit_time)/attack_rate, false).timeout.connect(func():
 			if serial != bot_combo_serial or current_map != hit_map or not is_instance_valid(player): return
 			if is_instance_valid(net) and net.cloud_active and (net.health <= 0 or net.generation != hit_generation): return
+			if using_sword: apply_sword_monster_area()
 			var impact_direction: Vector3 = player.global_basis.z.normalized() if using_sword else last_attack_direction
 			var impact_target: Node3D = acquire_nearby_target(2.4 if using_sword else 2.15,true,impact_direction) if directional else target
 			if not is_instance_valid(impact_target) or not target_is_alive(impact_target): return
@@ -1449,7 +1469,7 @@ func attack(manual: bool = true, directional: bool = false):
 			if impact_target.has_meta("zombie_mob"): impact_offset.y=0.0
 			if impact_offset.length() > (2.4 if impact_target.has_meta("zombie_mob") else 2.15): return
 			if impact_target.has_method("take_damage"):
-				impact_target.take_damage(SWORD_MONSTER_DAMAGE if using_sword else 30)
+				if not using_sword: impact_target.take_damage(30)
 			elif free_combat and is_instance_valid(net) and net.cloud_active:
 				for id in net.remotes:
 					if net.remotes[id].get("node") == impact_target:

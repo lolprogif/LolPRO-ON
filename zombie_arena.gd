@@ -37,6 +37,11 @@ func request_hit(id: int, life: int) -> void:
 	if hits.size()>=24: return
 	hits.append({"seq":str(Time.get_ticks_usec())+"-"+str(randi()),"id":id,"life":life})
 
+func request_sword_area() -> void:
+	if world.current_map!="bosses" or not is_instance_valid(world.net) or not world.net.cloud_active or world.net.health<=0: return
+	if hits.size()>=24: return
+	hits.append({"seq":str(Time.get_ticks_usec())+"-"+str(randi()),"mode":"sword_area"})
+
 func outgoing_hits() -> Array:
 	# Send one queued impact per request. A multi-hit batch previously discarded
 	# all but the first hit when the server applied its cooldown.
