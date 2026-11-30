@@ -782,7 +782,9 @@ func activate_hud_skill(index: int) -> void:
 
 func update_monster_target() -> void:
 	var target: Node3D = world.combat_target
-	var alive: bool = is_instance_valid(target) and target.is_in_group("attackable") and world.target_is_alive(target)
+	if is_instance_valid(world.zombie_arena) and Time.get_ticks_msec()-world.zombie_arena.last_damage_ms < 3500 and is_instance_valid(world.zombie_arena.last_damaged):
+		target = world.zombie_arena.last_damaged
+	var alive: bool = is_instance_valid(target) and (target.is_in_group("attackable") and world.target_is_alive(target) or (is_instance_valid(world.zombie_arena) and target == world.zombie_arena.last_damaged and Time.get_ticks_msec()-world.zombie_arena.last_damage_ms < 3500))
 	if is_instance_valid(target_panel) and world.selected_remote_id.is_empty():
 		target_panel.hide()
 	if not alive:

@@ -9,6 +9,8 @@ var materials: Dictionary = {}
 var hits: Array[Dictionary] = []
 var batch: Array[Dictionary] = []
 var next_hit_send_ms: int = 0
+var last_damaged: Node3D
+var last_damage_ms: int = 0
 const MOB = preload("res://zombie_mob.gd")
 const PACK := "res://assets/animations/zombies/"
 const COLORS := [Color("728b62"),Color("8e9380"),Color("687d78"),Color("997d62"),Color("697b59")]
@@ -19,11 +21,18 @@ func sync(rows: Array) -> void:
 		if not row is Array or row.size()<8: continue
 		var id := int(row[0])
 		if id<0 or id>=104: continue
-		if mobs.has(id): mobs[id].update_snapshot(row)
+		if mobs.has(id):
+			var mob: Node3D = mobs[id]
+			if int(row[4]) < int(mob.health):
+				last_damaged = mob
+				last_damage_ms = Time.get_ticks_msec()
+			mob.update_snapshot(row)
 		else: pending[id]=row
 
 func clear() -> void:
 	pending.clear()
+	last_damaged = null
+	last_damage_ms = 0
 	hits.clear()
 	batch.clear()
 	for mob in mobs.values():

@@ -177,7 +177,7 @@ def apply_hits(arena,me,hits,now,generation):
         if m['hp']<=0 or m['state']=='rise' or hit.get('life')!=m['life']: continue
         armed=bool(me.get('weapon',0))
         dist=distance(pos2(me),(m['x'],m['z']))
-        max_range=RIFLE_RANGE if armed else 3.2
+        max_range=RIFLE_RANGE if armed else (SWORD_AREA_RANGE if me.get('gear',{}).get('sword',0) else 3.2)
         if dist>max_range+(1 if m.get('kind')=='boss' else 0): continue
         # Server determines damage and rate; the client does not send damage.
         if now-me.get('zombie_last_hit',-100)<0.16: continue
@@ -188,7 +188,16 @@ def apply_hits(arena,me,hits,now,generation):
 def special_mob(i,x,z,hp,kind,now):
     return dict(id=i,x=x,z=z,sx=x,sz=z,hp=hp,angle=0,state='rise',until=now+RISE_TIME,attack_at=now+3,life=0,kind=kind)
 
+def ensure_helpers(arena,now):
+    boss=next((m for m in arena['mobs'] if m['id']==100),None)
+    if boss is None or boss['hp']>7000: return
+    ids={m['id'] for m in arena['mobs']}
+    for i,offset in enumerate((-5,5),101):
+        if i not in ids:
+            arena['mobs'].append(special_mob(i,boss['x']+offset,boss['z'],500,'helper',now))
+
 def advance_wave(arena,now):
+    if arena['phase']=='boss': ensure_helpers(arena,now)
     if arena['phase']=='waves' and not any(m['hp']>0 for m in arena['mobs']):
         if not arena['next_wave']: arena['next_wave']=now+5
         if now<arena['next_wave']: return
@@ -230,9 +239,7 @@ def boss_step(arena,m,living,now,dt):
                 if not p['hp']: p['respawn_at']=now+3
         m.update(state='attack',until=now+1,attack_at=now+4)
         return
-    if m['id']==100 and m['hp']<=7000 and len(arena['mobs'])==COUNT+1:
-        for i,offset in enumerate((-5,5),101):
-            arena['mobs'].append(special_mob(i,m['x']+offset,m['z'],500,'helper',now))
+    if m['id']==100: ensure_helpers(arena,now)
     if dist<=2.5 and now>=m['attack_at']:
         m.update(state='cast',until=now+1.5,cast_at=now+1.5)
     elif dist>2.0:
