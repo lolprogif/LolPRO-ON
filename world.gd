@@ -647,6 +647,9 @@ var sword_next_strike := 0
 var sword_last_strike_ms := -10000
 const PUNCH_SPEED := 1.25
 const SWORD_ATTACK_SPEED := 1.60
+# Each slash is independently committed; leave a small neutral recovery window.
+const SWORD_STRIKE_GAP := 0.10
+const SWORD_CHAIN_RESET_MS := 1800
 const SWORD_WALK_NATIVE_SPEED := 1.62 # 1.7767m / 1.10s from the original FBX
 const SWORD_CROUCH_MOVE_SPEED := 1.25
 # The two impacts are at source times 0.40 and 0.67. The original
@@ -1392,7 +1395,11 @@ func attack(manual: bool = true, directional: bool = false):
 	var using_sword := sword_equipped(actor)
 	var strike_index := 0
 	if using_sword:
-		if Time.get_ticks_msec()-sword_last_strike_ms>1800: sword_next_strike=0
+		var since_last_strike := Time.get_ticks_msec()-sword_last_strike_ms
+		# No buffered/automatic next slash on release. A fresh press or a still-held
+		# attack is required after the previous strike and its recovery window.
+		if since_last_strike < ceili(SWORD_STRIKE_GAP*1000.0): return
+		if since_last_strike > SWORD_CHAIN_RESET_MS: sword_next_strike=0
 		strike_index=sword_next_strike
 	var attack_clip := "BotSwordStrike"+str(strike_index+1) if using_sword else "BotJabCross"
 	if not ap.has_animation("bot_external/"+attack_clip): return
@@ -1408,7 +1415,7 @@ func attack(manual: bool = true, directional: bool = false):
 	bot_combo_serial += 1
 	var serial := bot_combo_serial
 	current = "Sword"+str(strike_index+1) if using_sword else ("Attack1" if serial % 2 == 1 else "Attack2")
-	attack_cooldown = duration + 0.04
+	attack_cooldown = duration + (SWORD_STRIKE_GAP if using_sword else 0.04)
 	attack_anim_until = Time.get_ticks_msec() + ceili(duration * 1000.0)
 	var hit_map := current_map
 	var hit_generation: int = net.generation if is_instance_valid(net) and net.cloud_active else -1

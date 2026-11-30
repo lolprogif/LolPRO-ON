@@ -543,8 +543,16 @@ jobs:
                   world.sword_last_strike_ms=-10000
                   world.attack(false)
                   var slash_ok: bool = ap.assigned_animation=="bot_external/BotSwordStrike1" and not world.auto_attack and is_equal_approx(ap.speed_scale,1.60)
+                  var first_serial: int = world.bot_combo_serial
+                  world.attack_cooldown=0.0
+                  world.attack(false)
+                  slash_ok = slash_ok and world.bot_combo_serial==first_serial and world.sword_next_strike==1
+                  world.attack_cooldown=ap.get_animation(ap.assigned_animation).length/1.60 + world.SWORD_STRIKE_GAP
                   await create_timer(ap.get_animation(ap.assigned_animation).length / 1.60 + 0.12).timeout
-                  slash_ok = slash_ok and slash_dummy.hits==1 and slash_dummy.health==100
+                  slash_ok = slash_ok and slash_dummy.hits==1 and slash_dummy.health==100 and world.bot_combo_serial==first_serial
+                  # A released attack must never start the next slash on its own.
+                  await create_timer(0.20).timeout
+                  slash_ok = slash_ok and slash_dummy.hits==1 and world.bot_combo_serial==first_serial
                   world.attack_cooldown=0.0
                   world.attack(false)
                   slash_ok = slash_ok and ap.assigned_animation=="bot_external/BotSwordStrike2"
