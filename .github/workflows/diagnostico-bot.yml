@@ -478,6 +478,19 @@ jobs:
                   shop_ok = shop_ok and shortcut_hud.owns_item("sword") and shortcut_hud.coins==100
                   shortcut_hud.item_action("sword")
                   shop_ok = shop_ok and world.sword_equipped(actor) and not world.rifle_mode.is_equipped(actor) and ap.has_animation("bot_external/BotSwordCombo")
+                  var carry_grip := sk.get_node_or_null("OneHandSword/SwordGrip") as Node3D
+                  var carry_ok: bool = is_instance_valid(carry_grip)
+                  if carry_ok:
+                      for carry_state in ["Idle","Walking","Running"]:
+                          world.play_actor_base_animation(actor,carry_state,1.0)
+                          ap.seek(0.12,true)
+                          world.apply_sword_carry_pose(actor,ap,sk)
+                          var hand_index: int = world.find_compatible_bone(sk,"righthand")
+                          var carry_axis: Vector3 = (sk.global_transform*sk.get_bone_global_pose(hand_index)*carry_grip.transform).basis.z.normalized()
+                          var facing: Vector3 = (sk.global_basis*world.bot_attack_forward(actor,sk)).normalized()
+                          carry_ok = carry_ok and carry_axis.dot(Vector3.UP)>0.5 and carry_axis.dot(facing)>0.5
+                      print("SWORD CARRY ANGLE RESULT ",carry_ok)
+                  shop_ok = shop_ok and carry_ok
                   shortcut_hud.item_action("sword")
                   shop_ok = shop_ok and not world.sword_equipped(actor)
                   world.player.position = saved_pos
