@@ -120,6 +120,7 @@ func build_boss(row: Array) -> void:
 	if scene==null: return
 	var mob := MOB.new()
 	mob.mob_id=100
+	mob.set_meta("boss_target",true)
 	mob.arena=self
 	mob.set_meta("zombie_mob",true)
 	add_child(mob)

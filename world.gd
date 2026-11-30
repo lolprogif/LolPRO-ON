@@ -1157,8 +1157,9 @@ func _physics_process(delta):
 			rifle_mode.finish_reload()
 			armed_bot.set_meta("m4_reload_until",0)
 	if is_instance_valid(target_marker) and target_marker.visible:
-		if is_instance_valid(combat_target) and not selected_remote_id.is_empty() and target_is_alive(combat_target):
+		if is_instance_valid(combat_target) and (not selected_remote_id.is_empty() or combat_target.get_meta("boss_target",false)) and target_is_alive(combat_target):
 			target_marker.global_position = combat_target.global_position + Vector3(0,0.045,0)
+			target_marker.scale = Vector3(4,1,4) if combat_target.get_meta("boss_target",false) else Vector3.ONE
 			target_marker.rotate_y(float(delta) * 1.8)
 		else:
 			target_marker.visible = false
@@ -1220,7 +1221,7 @@ func _physics_process(delta):
 					player.rotation.y = atan2(attack_offset.x,attack_offset.z)
 					if attack_cooldown<=0.0: attack(false)
 				else: auto_attack = false
-			elif attack_offset.length() > 1.85:
+			elif attack_offset.length() > (4.0 if combat_target.get_meta("boss_target",false) else 1.85):
 				direction = attack_offset.normalized()
 				click_moving = true
 			else:
@@ -1428,7 +1429,7 @@ func attack(manual: bool = true, directional: bool = false):
 	if players.is_empty(): return
 	var ap: AnimationPlayer = players[0]
 	var using_sword := sword_equipped(actor)
-	if using_sword and current_map == "bosses" and not manual:
+	if using_sword and current_map == "bosses" and not manual and not (is_instance_valid(target) and target.get_meta("boss_target",false)):
 		auto_attack = false
 		click_moving = false
 		return
@@ -1451,7 +1452,8 @@ func attack(manual: bool = true, directional: bool = false):
 		sword_next_strike=(strike_index+1)%SWORD_ACTIVE_STRIKES.size()
 		sword_last_strike_ms=Time.get_ticks_msec()+ceili(duration*1000.0)
 		# Selecting a target approaches and performs ONE slash; only held attack repeats.
-		auto_attack=false
+		if not (not manual and is_instance_valid(target) and target.get_meta("boss_target",false)):
+			auto_attack=false
 		click_moving=false
 	bot_combo_serial += 1
 	var serial := bot_combo_serial
@@ -2642,8 +2644,14 @@ func click_world(screen_pos: Vector2, allow_ground: bool = true, mobile_interact
 	for candidate in candidates:
 		if not candidate is Node3D or candidate == player or not target_is_alive(candidate): continue
 		var point: Vector3 = candidate.global_position+Vector3.UP
+		if candidate.get_meta("boss_target",false): point.y += 3.0
 		if camera.is_position_behind(point): continue
 		var d := camera.unproject_position(point).distance_to(screen_pos)
+		if candidate.get_meta("boss_target",false):
+			var top := camera.unproject_position(candidate.global_position+Vector3.UP*8.0)
+			var bottom := camera.unproject_position(candidate.global_position)
+			var center := camera.unproject_position(point)
+			if absf(screen_pos.x-center.x)<maxf(45.0,top.distance_to(bottom)*0.35) and screen_pos.y>=minf(top.y,bottom.y) and screen_pos.y<=maxf(top.y,bottom.y): d=0.0
 		if d<nearest:
 			nearest = d
 			combat_target = candidate
@@ -2652,7 +2660,10 @@ func click_world(screen_pos: Vector2, allow_ground: bool = true, mobile_interact
 			if select_remote_at(screen_pos,true): return
 		click_destination = combat_target.global_position
 		click_moving = not rifle_mode.is_equipped(models.get("Avatar"))
-		auto_attack = not (current_map == "bosses" and combat_target.has_meta("zombie_mob") and sword_equipped(models.get("Avatar")))
+		auto_attack = combat_target.get_meta("boss_target",false) or not (current_map == "bosses" and combat_target.has_meta("zombie_mob") and sword_equipped(models.get("Avatar")))
+		if combat_target.get_meta("boss_target",false):
+			target_marker.visible=true
+			target_marker.global_position=combat_target.global_position+Vector3(0,0.045,0)
 	elif allow_ground and not hit.is_empty():
 		auto_attack = false
 		click_destination = hit.position

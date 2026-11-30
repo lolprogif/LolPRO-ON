@@ -219,7 +219,7 @@ def boss_step(arena,m,living,now,dt):
         m['cast_at']=0
         for p in targets:
             if distance((m['x'],m['z']),pos2(p))<=14:
-                p['hp']=max(0,p['hp']-(80 if m['hp']<=2000 else 50))
+                p['hp']=max(0,p['hp']-5)
                 if not p['hp']: p['respawn_at']=now+3
         m.update(state='attack',until=now+1,attack_at=now+4)
         return
