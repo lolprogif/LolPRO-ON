@@ -42,7 +42,7 @@ func update_snapshot(row: Array) -> void:
 	target_position = next_pos
 	target_angle = float(row[3])
 	max_health = 10000 if mob_id==100 else (500 if mob_id>=101 else 100)
-	if mob_id==100: hp_label.position.y=8.5
+	if mob_id==100: hp_label.position.y=5.5
 	elif mob_id>=101: hp_label.position.y=3.5
 	var next_hp := clampi(int(row[4]),0,max_health)
 	if initialized and next_hp<health: damage_display_until=Time.get_ticks_msec()+3500

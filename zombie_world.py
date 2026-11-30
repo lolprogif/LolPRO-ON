@@ -40,10 +40,10 @@ def initial(now):
             if safe((x,z)): x += 5.0 if x>=1000 else -5.0
             m={'id':len(mobs),'x':round(x,3),'z':round(z,3),'sx':round(x,3),'sz':round(z,3),'hp':HP,'angle':round(a,4),'state':'idle','until':0.0,'attack_at':now+1.0+(i%5)*0.12,'life':0}
             mobs.append(m)
-    return {'at':now,'mobs':mobs,'hp_version':2,'wave':1,'phase':'waves','next_wave':0,'test_count':COUNT,'test_waves':1}
+    return {'at':now,'mobs':mobs,'hp_version':2,'wave':1,'phase':'waves','next_wave':0,'test_count':COUNT,'test_waves':1,'helpers_disabled':True}
 
 def migrate(arena):
-    if arena.get('test_count')!=COUNT or arena.get('test_waves')!=1:
+    if arena.get('test_count')!=COUNT or arena.get('test_waves')!=1 or not arena.get('helpers_disabled'):
         arena.clear()
         arena.update(initial(0))
     # Existing persisted arenas must also use the new HP, not just fresh spawns.
@@ -223,7 +223,7 @@ def boss_step(arena,m,living,now,dt):
                 if not p['hp']: p['respawn_at']=now+3
         m.update(state='attack',until=now+1,attack_at=now+4)
         return
-    if m['hp']<=7000 and len(arena['mobs'])==COUNT+1:
+    if False and m['hp']<=7000 and len(arena['mobs'])==COUNT+1:
         for i,offset in enumerate((-5,5),101):
             arena['mobs'].append(special_mob(i,m['x']+offset,m['z'],500,'helper',now))
     if dist<=12 and now>=m['attack_at']:

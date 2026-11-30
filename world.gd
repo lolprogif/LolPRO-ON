@@ -1159,7 +1159,7 @@ func _physics_process(delta):
 	if is_instance_valid(target_marker) and target_marker.visible:
 		if is_instance_valid(combat_target) and (not selected_remote_id.is_empty() or combat_target.get_meta("boss_target",false)) and target_is_alive(combat_target):
 			target_marker.global_position = combat_target.global_position + Vector3(0,0.045,0)
-			target_marker.scale = Vector3(4,1,4) if combat_target.get_meta("boss_target",false) else Vector3.ONE
+			target_marker.scale = Vector3(2.5,1,2.5) if combat_target.get_meta("boss_target",false) else Vector3.ONE
 			target_marker.rotate_y(float(delta) * 1.8)
 		else:
 			target_marker.visible = false
@@ -2644,11 +2644,11 @@ func click_world(screen_pos: Vector2, allow_ground: bool = true, mobile_interact
 	for candidate in candidates:
 		if not candidate is Node3D or candidate == player or not target_is_alive(candidate): continue
 		var point: Vector3 = candidate.global_position+Vector3.UP
-		if candidate.get_meta("boss_target",false): point.y += 3.0
+		if candidate.get_meta("boss_target",false): point.y += 1.5
 		if camera.is_position_behind(point): continue
 		var d := camera.unproject_position(point).distance_to(screen_pos)
 		if candidate.get_meta("boss_target",false):
-			var top := camera.unproject_position(candidate.global_position+Vector3.UP*8.0)
+			var top := camera.unproject_position(candidate.global_position+Vector3.UP*5.0)
 			var bottom := camera.unproject_position(candidate.global_position)
 			var center := camera.unproject_position(point)
 			if absf(screen_pos.x-center.x)<maxf(45.0,top.distance_to(bottom)*0.35) and screen_pos.y>=minf(top.y,bottom.y) and screen_pos.y<=maxf(top.y,bottom.y): d=0.0
