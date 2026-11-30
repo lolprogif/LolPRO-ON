@@ -418,7 +418,16 @@ func setup_bot_external_animations(actor_override: Node3D = null):
 	if target_root == null: target_root = actor
 	var library := AnimationLibrary.new()
 	var imported := 0
-	var sources := {"BotSwordCombo":"res://assets/Sword_-_heavy_combo.glb","BotIdle":"res://assets/animations/agent/Idle.fbx", "BotWalk":"res://assets/animations/agent/Walking.fbx", "BotRun":"res://assets/animations/agent/Running.fbx", "BotJabCross":"res://assets/animations/agent/Jab Cross.fbx", "BotJump":"res://assets/animations/agent/Jump.fbx.fbx", "BotCrouchIdle":"res://assets/animations/agent/Crouch Idle.fbx", "BotCrouchWalk":"res://assets/animations/agent/Crouched Walking.fbx"}
+	var sources := {"BotIdle":"res://assets/animations/agent/Idle.fbx", "BotWalk":"res://assets/animations/agent/Walking.fbx", "BotRun":"res://assets/animations/agent/Running.fbx", "BotJabCross":"res://assets/animations/agent/Jab Cross.fbx", "BotJump":"res://assets/animations/agent/Jump.fbx.fbx", "BotCrouchIdle":"res://assets/animations/agent/Crouch Idle.fbx", "BotCrouchWalk":"res://assets/animations/agent/Crouched Walking.fbx"}
+	sources["BotSwordIdle"] = "res://assets/animations/sword_pack/sword and shield idle.fbx"
+	sources["BotSwordWalk"] = "res://assets/animations/sword_pack/sword and shield walk.fbx"
+	sources["BotSwordRun"] = "res://assets/animations/sword_pack/sword and shield run.fbx"
+	sources["BotSwordJump"] = "res://assets/animations/sword_pack/sword and shield jump.fbx"
+	sources["BotSwordCrouchIdle"] = "res://assets/animations/sword_pack/sword and shield crouch idle.fbx"
+	sources["BotSwordCrouchWalk"] = "res://assets/animations/sword_pack/sword and shield crouching.fbx"
+	sources["BotSwordStrike1"] = "res://assets/animations/sword_pack/sword and shield slash.fbx"
+	sources["BotSwordStrike2"] = "res://assets/animations/sword_pack/sword and shield slash (2).fbx"
+	sources["BotSwordStrike3"] = "res://assets/animations/sword_pack/sword and shield slash (3).fbx"
 	for clip_name in sources:
 		var transferred: Animation = import_bot_clip(str(sources[clip_name]),str(clip_name),target_skeleton,target_root)
 		if clip_name == "BotJump" and transferred == null:
@@ -428,8 +437,6 @@ func setup_bot_external_animations(actor_override: Node3D = null):
 			if clip_name=="BotJabCross": trim_punch_recovery(transferred)
 			library.add_animation(clip_name,transferred)
 			imported += 1
-	if library.has_animation("BotSwordCombo") and library.has_animation("BotIdle"):
-		split_sword_strikes(library,library.get_animation("BotSwordCombo"))
 	if imported > 0:
 		if target_ap.has_animation_library("bot_external"): target_ap.remove_animation_library("bot_external")
 		target_ap.add_animation_library("bot_external", library)
@@ -438,6 +445,8 @@ func setup_bot_external_animations(actor_override: Node3D = null):
 		for locomotion_clip in ["BotIdle", "BotWalk", "BotRun", "BotJabCross", "BotCrouchIdle", "BotCrouchWalk", "BotSwordCombo"]:
 			remove_horizontal_motion(target_ap, "bot_external/" + locomotion_clip, false)
 		remove_horizontal_motion(target_ap, "bot_external/BotJump", true)
+		for sword_clip in ["BotSwordIdle","BotSwordWalk","BotSwordRun","BotSwordJump","BotSwordCrouchIdle","BotSwordCrouchWalk","BotSwordStrike1","BotSwordStrike2","BotSwordStrike3"]:
+			remove_horizontal_motion(target_ap, "bot_external/" + sword_clip, sword_clip == "BotSwordJump")
 		actor.set_meta("bot_actor",true)
 		setup_bot_gait_layer(actor, target_ap, target_skeleton)
 		print("Animações X Bot carregadas: ", imported, "/", sources.size(), "; ", library.get_animation_list())
@@ -506,7 +515,8 @@ func import_bot_clip(source_path: String, clip_name: String, target_skeleton: Sk
 	print("X Bot: selecionado clip ", clip_name, " -> ", source_clip.resource_name, " (", source_clip.length, "s)")
 	var transferred := Animation.new()
 	transferred.length = source_clip.length
-	transferred.loop_mode = Animation.LOOP_LINEAR if clip_name in ["BotIdle","BotWalk","BotRun","BotCrouchIdle","BotCrouchWalk"] else Animation.LOOP_NONE
+	var sword_pack_clip := source_path.begins_with("res://assets/animations/sword_pack/")
+	transferred.loop_mode = Animation.LOOP_LINEAR if clip_name in ["BotIdle","BotWalk","BotRun","BotCrouchIdle","BotCrouchWalk","BotSwordIdle","BotSwordWalk","BotSwordRun","BotSwordCrouchIdle","BotSwordCrouchWalk"] else Animation.LOOP_NONE
 	for track in range(source_clip.get_track_count()):
 		var track_type := source_clip.track_get_type(track)
 		if track_type not in [Animation.TYPE_ROTATION_3D, Animation.TYPE_POSITION_3D, Animation.TYPE_SCALE_3D]: continue
@@ -557,6 +567,11 @@ func import_bot_clip(source_path: String, clip_name: String, target_skeleton: Sk
 			elif track_type == Animation.TYPE_POSITION_3D:
 				var source_position: Vector3 = key_value
 				var delta_position := source_position - source_rest.origin
+				if sword_pack_clip:
+					if normalize_bone_label(target_bone_name) == "hips":
+						delta_position *= target_rest.origin.length()/maxf(source_rest.origin.length(),0.001)
+					else:
+						delta_position = Vector3.ZERO
 				transferred.track_insert_key(new_track,key_time,target_rest.origin + rotation_correction * delta_position)
 			elif track_type == Animation.TYPE_SCALE_3D:
 				var source_scale: Vector3 = key_value
@@ -567,7 +582,7 @@ func import_bot_clip(source_path: String, clip_name: String, target_skeleton: Sk
 					source_scale.y / maxf(absf(source_rest_scale.y),0.0001),
 					source_scale.z / maxf(absf(source_rest_scale.z),0.0001)
 				)
-				transferred.track_insert_key(new_track,key_time,target_rest_scale * ratio)
+				transferred.track_insert_key(new_track,key_time,target_rest_scale if sword_pack_clip else target_rest_scale * ratio)
 	source_root.free()
 	return transferred if transferred.get_track_count() > 0 else null
 
@@ -700,7 +715,7 @@ func play_death_animation(actor: Node3D):
 # samples the independent locomotion cycle for hips and legs only.
 func setup_bot_gait_layer(actor: Node3D, ap: AnimationPlayer, sk: Skeleton3D) -> void:
 	var clips := {}
-	for name in ["BotIdle", "BotWalk", "BotRun", "BotJump", "BotCrouchIdle", "BotCrouchWalk"]:
+	for name in ["BotIdle", "BotWalk", "BotRun", "BotJump", "BotCrouchIdle", "BotCrouchWalk", "BotSwordIdle", "BotSwordWalk", "BotSwordRun", "BotSwordJump", "BotSwordCrouchIdle", "BotSwordCrouchWalk"]:
 		var path: String = "bot_external/" + str(name)
 		if not ap.has_animation(path): continue
 		var clip := ap.get_animation(path)
@@ -725,6 +740,9 @@ func update_bot_gait(actor: Node3D, state: String, rate: float, delta: float) ->
 	if not is_instance_valid(actor) or not actor.has_meta("bot_gait_clips"): return
 	var clips: Dictionary = actor.get_meta("bot_gait_clips")
 	var name: String = str({"Walking":"BotWalk","CrouchWalk":"BotCrouchWalk","CrouchIdle":"BotCrouchIdle","Running":"BotRun","Jumping":"BotJump"}.get(state,"BotIdle" if sword_equipped(actor) else ""))
+	if sword_equipped(actor) and not name.is_empty():
+		var armed_name := name.replace("Bot","BotSword")
+		if clips.has(armed_name): name = armed_name
 	var weight: float = float(actor.get_meta("bot_gait_weight",0.0))
 	var previous: String = str(actor.get_meta("bot_gait_clip","BotRun"))
 	var phase: float = float(actor.get_meta("bot_gait_phase",0.0))
@@ -736,10 +754,10 @@ func update_bot_gait(actor: Node3D, state: String, rate: float, delta: float) ->
 			if ap.current_animation == "bot_external/" + name and ap.is_playing():
 				phase = ap.current_animation_position / maxf(clip.length,0.001)
 			else:
-				if previous != name and (name == "BotJump" or previous == "BotJump" or weight < 0.01):
+				if previous != name and (name.ends_with("Jump") or previous.ends_with("Jump") or weight < 0.01):
 					phase = 0.0
-				phase += delta / JUMP_DURATION if name == "BotJump" else delta * clampf(rate,0.55,1.10) / maxf(clip.length,0.001)
-		phase = clampf(phase,0.0,1.0) if name == "BotJump" else fposmod(phase,1.0)
+				phase += delta / JUMP_DURATION if name.ends_with("Jump") else delta * clampf(rate,0.55,1.10) / maxf(clip.length,0.001)
+		phase = clampf(phase,0.0,1.0) if name.ends_with("Jump") else fposmod(phase,1.0)
 		actor.set_meta("bot_gait_clip",name)
 		actor.set_meta("bot_gait_phase",phase)
 		weight = move_toward(weight,1.0,delta*12.0)
@@ -754,6 +772,8 @@ func apply_bot_gait_layer(actor: Node3D, ap: AnimationPlayer, sk: Skeleton3D) ->
 	var clips: Dictionary = actor.get_meta("bot_gait_clips",{})
 	var name: String = str(actor.get_meta("bot_gait_clip","BotRun"))
 	if not clips.has(name): return
+	# Preserve the complete original sword strike while stationary.
+	if String(ap.current_animation).begins_with("bot_external/BotSwordStrike") and name in ["BotIdle","BotSwordIdle"]: return
 	var entry: Dictionary = clips[name]
 	var clip: Animation = entry["animation"]
 	var sample: float = clampf(float(actor.get_meta("bot_gait_phase",0.0))*clip.length,0.0,clip.length)
@@ -916,6 +936,9 @@ func play_actor_base_animation(actor: Node3D, state: String, playback_rate: floa
 	if aps.is_empty(): return
 	var ap: AnimationPlayer = aps[0]
 	var clip: String = str({"Idle":"bot_external/BotIdle","Walking":"bot_external/BotWalk","Running":"bot_external/BotRun","Jumping":"bot_external/BotJump","CrouchIdle":"bot_external/BotCrouchIdle","CrouchWalk":"bot_external/BotCrouchWalk"}.get(state,"bot_external/BotIdle"))
+	if sword_equipped(actor):
+		var armed_clip := clip.replace("Bot","BotSword")
+		if ap.has_animation(armed_clip): clip = armed_clip
 	if state == "CrouchWalk" and not ap.has_animation(clip): clip = "bot_external/BotCrouchIdle"
 	if not ap.has_animation(clip): clip = "bot_external/BotIdle"
 	if not ap.has_animation(clip): return
@@ -1348,7 +1371,7 @@ func attack(manual: bool = true, directional: bool = false):
 	if not play_bot_punch(attack_clip): return
 	if using_sword:
 		sword_next_strike=(strike_index+1)%SWORD_HIT_TIMES.size()
-		sword_last_strike_ms=Time.get_ticks_msec()
+		sword_last_strike_ms=Time.get_ticks_msec()+ceili(duration*1000.0)
 		# Selecting a target approaches and performs ONE slash; only held attack repeats.
 		auto_attack=false
 		click_moving=false
@@ -1360,7 +1383,7 @@ func attack(manual: bool = true, directional: bool = false):
 	var hit_map := current_map
 	var hit_generation: int = net.generation if is_instance_valid(net) and net.cloud_active else -1
 	# Mixamo FBX: left elbow extension at 0.40s, right at 0.67s.
-	for hit_time in ([SWORD_HIT_TIMES[strike_index]] if using_sword else [0.40,0.67]):
+	for hit_time in ([duration*attack_rate*0.45] if using_sword else [0.40,0.67]):
 		get_tree().create_timer(float(hit_time)/attack_rate, false).timeout.connect(func():
 			if serial != bot_combo_serial or current_map != hit_map or not is_instance_valid(player): return
 			if is_instance_valid(net) and net.cloud_active and (net.health <= 0 or net.generation != hit_generation): return
@@ -1697,6 +1720,8 @@ func apply_sword_ready_stance(bot: Node3D, ap: AnimationPlayer, sk: Skeleton3D, 
 
 func apply_sword_carry_pose(bot: Node3D, ap: AnimationPlayer, sk: Skeleton3D) -> void:
 	if not sword_equipped(bot) or rifle_mode.is_equipped(bot): return
+	# The new FBX clips own the full sword pose; never overwrite their joints.
+	if String(ap.current_animation).begins_with("bot_external/BotSword"): return
 	var striking := String(ap.current_animation).begins_with("bot_external/BotSwordStrike")
 	if not striking and not ap.current_animation in ["bot_external/BotIdle","bot_external/BotWalk","bot_external/BotRun","bot_external/BotJump","bot_external/BotCrouchIdle","bot_external/BotCrouchWalk"]: return
 	var attachment := sk.get_node_or_null("OneHandSword") as BoneAttachment3D

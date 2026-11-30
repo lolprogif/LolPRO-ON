@@ -10,6 +10,8 @@ on:
       - 'assets/animations/agent/*.fbx'
       - 'assets/animations/agent/*.zip'
       - 'tools/extract_rifle_pack.py'
+      - 'tools/extract_sword_pack.py'
+      - 'Pro Sword and Shield Pack.zip'
       - 'tools/prepare_m4.py'
       - 'tools/prepare_portal.py'
       - 'assets/m4_-_fps_weapon_animations_pack_v.1.glb'
@@ -493,35 +495,15 @@ jobs:
                   shortcut_hud.buy_inventory_item("sword")
                   shop_ok = shop_ok and shortcut_hud.owns_item("sword") and shortcut_hud.coins==100
                   shortcut_hud.item_action("sword")
-                  shop_ok = shop_ok and world.sword_equipped(actor) and not world.rifle_mode.is_equipped(actor) and ap.has_animation("bot_external/BotSwordCombo")
+                  shop_ok = shop_ok and world.sword_equipped(actor) and not world.rifle_mode.is_equipped(actor) and ap.has_animation("bot_external/BotSwordIdle") and ap.has_animation("bot_external/BotSwordStrike1")
                   var carry_grip := sk.get_node_or_null("OneHandSword/SwordGrip") as Node3D
                   var carry_ok: bool = is_instance_valid(carry_grip)
-                  if carry_ok:
-                      for carry_state in ["Idle","Walking","Running"]:
-                          world.play_actor_base_animation(actor,carry_state,1.0)
-                          ap.seek(0.12,true)
-                          world.apply_sword_carry_pose(actor,ap,sk)
-                          var hand_index: int = world.find_compatible_bone(sk,"righthand")
-                          var carry_axis: Vector3 = (sk.global_transform*sk.get_bone_global_pose(hand_index)*carry_grip.transform).basis.z.normalized()
-                          var facing: Vector3 = (sk.global_basis*world.bot_attack_forward(actor,sk)).normalized()
-                          carry_ok = carry_ok and carry_axis.dot(Vector3.UP)>0.5 and carry_axis.dot(facing)>0.5
-                          var carry_edge: Vector3 = (sk.global_transform*sk.get_bone_global_pose(hand_index)*carry_grip.transform).basis.x.normalized()
-                          carry_ok = carry_ok and absf(carry_edge.dot(Vector3.UP))>0.5
-                      print("SWORD CARRY ANGLE RESULT ",carry_ok)
+                  for carry_state in ["Idle","Walking","Running","Jumping","CrouchIdle","CrouchWalk"]:
+                      world.play_actor_base_animation(actor,carry_state,1.0)
+                      var expected: String = str({"Idle":"BotSwordIdle","Walking":"BotSwordWalk","Running":"BotSwordRun","Jumping":"BotSwordJump","CrouchIdle":"BotSwordCrouchIdle","CrouchWalk":"BotSwordCrouchWalk"}[carry_state])
+                      carry_ok = carry_ok and ap.assigned_animation=="bot_external/"+expected
+                  print("SWORD PACK LOCOMOTION RESULT ",carry_ok)
                   shop_ok = shop_ok and carry_ok
-                  world.play_actor_base_animation(actor,"Idle",1.0)
-                  ap.seek(0.12,true)
-                  var ready_left: int = world.find_compatible_bone(sk,"leftfoot")
-                  var ready_right: int = world.find_compatible_bone(sk,"rightfoot")
-                  var ready_thigh: int = world.find_compatible_bone(sk,"leftupleg")
-                  var ready_shin: int = world.find_compatible_bone(sk,"leftleg")
-                  var ready_gap: float = sk.get_bone_global_pose(ready_left).origin.distance_to(sk.get_bone_global_pose(ready_right).origin)
-                  var ready_bend: float = (sk.get_bone_global_pose(ready_shin).origin-sk.get_bone_global_pose(ready_thigh).origin).normalized().dot((sk.get_bone_global_pose(ready_left).origin-sk.get_bone_global_pose(ready_shin).origin).normalized())
-                  world.apply_sword_carry_pose(actor,ap,sk)
-                  var repeat_gap: float = sk.get_bone_global_pose(ready_left).origin.distance_to(sk.get_bone_global_pose(ready_right).origin)
-                  var stance_ok: bool = ready_gap>0.0 and ready_bend<0.995 and absf(ready_gap-repeat_gap)<maxf(0.001,ready_gap*0.015)
-                  print("SWORD READY STANCE RESULT ",stance_ok," knee dot=",ready_bend," foot gap=",ready_gap)
-                  shop_ok = shop_ok and stance_ok
                   # Verify all three strikes retain native XBot bone proportions and moving legs.
                   world.play_actor_base_animation(actor,"Idle",1.0)
                   ap.seek(0.1,true)
@@ -558,22 +540,22 @@ jobs:
                   world.sword_last_strike_ms=-10000
                   world.attack(false)
                   var slash_ok: bool = ap.assigned_animation=="bot_external/BotSwordStrike1" and not world.auto_attack
-                  await create_timer(1.0).timeout
+                  await create_timer(ap.get_animation(ap.assigned_animation).length + 0.10).timeout
                   slash_ok = slash_ok and slash_dummy.hits==1 and slash_dummy.health==100
                   world.attack_cooldown=0.0
                   world.attack(false)
                   slash_ok = slash_ok and ap.assigned_animation=="bot_external/BotSwordStrike2"
-                  await create_timer(1.0).timeout
+                  await create_timer(ap.get_animation(ap.assigned_animation).length + 0.10).timeout
                   slash_ok = slash_ok and slash_dummy.hits==2 and slash_dummy.health==80
                   world.attack_cooldown=0.0
                   world.attack(false)
                   slash_ok = slash_ok and ap.assigned_animation=="bot_external/BotSwordStrike3"
-                  await create_timer(1.0).timeout
+                  await create_timer(ap.get_animation(ap.assigned_animation).length + 0.10).timeout
                   slash_ok = slash_ok and slash_dummy.hits==3 and slash_dummy.health==60 and world.sword_next_strike==0 and not ap.has_animation("bot_external/BotSwordStrike4")
                   world.attack_cooldown=0.0
                   world.attack(false)
                   slash_ok = slash_ok and ap.assigned_animation=="bot_external/BotSwordStrike1"
-                  await create_timer(1.0).timeout
+                  await create_timer(ap.get_animation(ap.assigned_animation).length + 0.10).timeout
                   slash_ok = slash_ok and slash_dummy.hits==4 and slash_dummy.health==40
                   print("SWORD SINGLE STRIKE RESULT ",slash_ok)
                   slash_dummy.remove_from_group("attackable")
