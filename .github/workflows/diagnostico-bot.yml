@@ -11,6 +11,8 @@ on:
       - 'assets/animations/agent/*.zip'
       - 'tools/extract_rifle_pack.py'
       - 'valoria_visual.gd'
+      - 'assets/valoria_sky.gdshader'
+      - 'japanese_shrine__temple.glb'
       - 'tools/prepare_valoria_materials.py'
       - 'tools/preview_valoria.gd'
       - '*.blend.zip'
@@ -37,7 +39,7 @@ permissions:
 jobs:
   inspect:
     runs-on: ubuntu-latest
-    timeout-minutes: 12
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - name: Validar sintaxe do servidor
