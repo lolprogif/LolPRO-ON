@@ -178,7 +178,7 @@ def apply_hits(arena,me,hits,now,generation):
         armed=bool(me.get('weapon',0))
         dist=distance(pos2(me),(m['x'],m['z']))
         max_range=RIFLE_RANGE if armed else (SWORD_AREA_RANGE if me.get('gear',{}).get('sword',0) else 3.2)
-        if dist>max_range+(1 if m.get('kind')=='boss' else 0): continue
+        if dist>max_range+(2 if m.get('kind')=='boss' else 0): continue
         # Server determines damage and rate; the client does not send damage.
         if now-me.get('zombie_last_hit',-100)<0.16: continue
         me['zombie_last_hit']=now

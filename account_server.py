@@ -359,7 +359,7 @@ class Handler(BaseHTTPRequestHandler):
        me['potion_seq']=potion
        if d.get('generation',0)==me['generation'] and 0<me['hp']<me.get('max_hp',100) and me['potions']>0:
         me['potions']-=1; me['hp']=min(me.get('max_hp',100),me['hp']+20)
-      if map_id=='bosses' and not arena_was_occupied:
+      if map_id=='bosses' and not arena_was_occupied and arena.get('phase')=='complete':
        arena=zombie_world.initial(now)
        me['zombie_seen']=[]
        me['zombie_last_hit']=-100

@@ -2,6 +2,7 @@ extends Node3D
 var health: int = 100
 var max_health: int = 100
 var hp_label: Label3D
+var damage_ring: MeshInstance3D
 var damage_display_until := 0
 var mob_id: int = -1
 var life: int = -1
@@ -25,6 +26,19 @@ func _ready() -> void:
 	hp_label.modulate = Color("f5e2ae")
 	hp_label.hide()
 	add_child(hp_label)
+	damage_ring = MeshInstance3D.new()
+	var ring := TorusMesh.new()
+	ring.inner_radius = 0.85
+	ring.outer_radius = 1.0
+	damage_ring.mesh = ring
+	var mat := StandardMaterial3D.new()
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.albedo_color = Color(1.0,0.05,0.05,0.5)
+	damage_ring.material_override = mat
+	damage_ring.position.y = 0.06
+	damage_ring.hide()
+	add_child(damage_ring)
 
 func take_damage(_amount: int) -> void:
 	if health<=0 or state=="rise" or not is_instance_valid(arena): return
@@ -45,7 +59,7 @@ func update_snapshot(row: Array) -> void:
 	if mob_id in [100,103]: hp_label.position.y=5.5
 	elif mob_id>=101: hp_label.position.y=3.5
 	var next_hp := clampi(int(row[4]),0,max_health)
-	if initialized and next_hp<health: damage_display_until=Time.get_ticks_msec()+3500
+	if life == next_life and next_hp<health: damage_display_until=Time.get_ticks_msec()+3500
 	health = next_hp
 	if is_instance_valid(hp_label): hp_label.text = "%s • %d/%d HP" % ["Blind Stalker" if mob_id==100 else ("X-Bot" if mob_id==103 else ("Mini-Boss" if mob_id>=101 else "Zumbi")),health,max_health]
 	state_deadline = Time.get_ticks_msec()+roundi(float(row[7])*1000.0)
@@ -60,6 +74,9 @@ func animate_step(delta: float, player_pos: Vector3) -> void:
 	if not initialized or not is_instance_valid(model): return
 	position = position.lerp(target_position,1.0-exp(-10.0*delta))
 	rotation.y = lerp_angle(rotation.y,target_angle,1.0-exp(-12.0*delta))
+	if is_instance_valid(damage_ring):
+		damage_ring.visible = health>0 and Time.get_ticks_msec()<damage_display_until
+		damage_ring.scale = Vector3(2.5,0.15,2.5) if mob_id in [100,103] else Vector3(1,0.15,1)
 	var remaining := maxf(0.0,float(state_deadline-Time.get_ticks_msec())/1000.0)
 	model.position.y = -1.65*clampf(remaining/1.4,0.0,1.0) if state=="rise" else 0.0
 	# Keep the corpse visible until the server respawns it.

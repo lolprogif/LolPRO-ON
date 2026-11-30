@@ -1471,7 +1471,7 @@ func attack(manual: bool = true, directional: bool = false):
 			if is_instance_valid(net) and net.cloud_active and (net.health <= 0 or net.generation != hit_generation): return
 			if using_sword:
 				if not manual and is_instance_valid(target) and target.get_meta("boss_target",false):
-					if target_is_alive(target) and target.has_method("take_damage"): target.take_damage(150)
+					if target_is_alive(target) and is_instance_valid(zombie_arena): zombie_arena.request_sword_area()
 				elif manual or current_map != "bosses": apply_sword_monster_area()
 			var impact_direction: Vector3 = player.global_basis.z.normalized() if using_sword else last_attack_direction
 			var impact_target: Node3D = acquire_nearby_target(2.4 if using_sword else 2.15,true,impact_direction) if directional else target
