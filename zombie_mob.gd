@@ -41,10 +41,13 @@ func update_snapshot(row: Array) -> void:
 	life = next_life
 	target_position = next_pos
 	target_angle = float(row[3])
+	max_health = 10000 if mob_id==100 else (500 if mob_id>=101 else 100)
+	if mob_id==100: hp_label.position.y=21.0
+	elif mob_id>=101: hp_label.position.y=3.5
 	var next_hp := clampi(int(row[4]),0,max_health)
 	if initialized and next_hp<health: damage_display_until=Time.get_ticks_msec()+3500
 	health = next_hp
-	if is_instance_valid(hp_label): hp_label.text = "Zumbi • %d/%d HP" % [health,max_health]
+	if is_instance_valid(hp_label): hp_label.text = "%s • %d/%d HP" % ["Blind Stalker" if mob_id==100 else ("Mini-Boss" if mob_id>=101 else "Zumbi"),health,max_health]
 	state_deadline = Time.get_ticks_msec()+roundi(float(row[7])*1000.0)
 	if next_state!=state:
 		state = next_state
@@ -63,6 +66,21 @@ func animate_step(delta: float, player_pos: Vector3) -> void:
 	visible = true
 	if not visible: return
 	# Emergency fallback only if the dedicated death animation fails to import.
+	if mob_id==100:
+		if is_instance_valid(hp_label): hp_label.visible=health>0
+		if is_instance_valid(ap):
+			var desired: String = str({"run":"walk","cast":"attack","dead":"death","hit":"hit"}.get(state,"idle"))
+			var chosen := ""
+			for name in ap.get_animation_list():
+				if str(name).to_lower().contains(desired):
+					chosen=str(name)
+					break
+			if not chosen.is_empty() and chosen!=last_clip:
+				ap.play(chosen,0.1)
+				last_clip=chosen
+			ap.advance(delta)
+		if state=="dead": model.rotation.x=lerpf(model.rotation.x,PI/2.0,delta*2.0)
+		return
 	var fallen := state=="dead" and not ap.has_animation("zombie/Death")
 	model.rotation.x = lerpf(model.rotation.x,PI/2.0 if fallen else 0.0,1.0-exp(-8.0*delta))
 	if fallen:

@@ -19,7 +19,10 @@ class ArenaTest(unittest.TestCase):
         self.assertEqual(m['state'],'dead')
         self.assertEqual(m['hp'],0)
         self.assertEqual(m['until'],32+8)
+        self.assertEqual(m['hp'],0)
+        for other in a['mobs']: other['hp']=0
         z.step(a,{},m['until']+0.1)
+        z.step(a,{},m['until']+5.2)
         self.assertEqual(m['state'],'rise')
         self.assertEqual(m['hp'],z.HP)
         self.assertEqual(m['life'],1)
@@ -42,7 +45,9 @@ class ArenaTest(unittest.TestCase):
             z.apply_hits(a,p,[{'seq':str(i),'id':0.0,'life':0}],11+i*0.25,0)
             self.assertEqual(m['hp'],100-(i+1)*5)
         self.assertEqual(m['state'],'dead')
+        for other in a['mobs']: other['hp']=0
         z.step(a,{},m['until']+0.2)
+        z.step(a,{},m['until']+5.3)
         self.assertEqual(m['hp'],100)
         self.assertEqual(m['state'],'rise')
     def test_rifle_distance_bands_and_limit(self):

@@ -18,7 +18,7 @@ func sync(rows: Array) -> void:
 	for row in rows:
 		if not row is Array or row.size()<8: continue
 		var id := int(row[0])
-		if id<0 or id>=100: continue
+		if id<0 or id>=103: continue
 		if mobs.has(id): mobs[id].update_snapshot(row)
 		else: pending[id]=row
 
@@ -55,6 +55,9 @@ func acknowledge() -> void:
 		batch.clear()
 
 func build_mob(id: int, row: Array) -> void:
+	if id==100:
+		build_boss(row)
+		return
 	if model_scene==null: model_scene = load("res://assets/X Bot.fbx") as PackedScene
 	if model_scene==null: return
 	var mob := MOB.new()
@@ -67,6 +70,7 @@ func build_mob(id: int, row: Array) -> void:
 	if actor==null: mob.queue_free(); return
 	mob.add_child(actor)
 	mob.model = actor
+	if id>=101: actor.scale *= 1.7
 	var players := actor.find_children("*","AnimationPlayer",true,false)
 	var sks := actor.find_children("*","Skeleton3D",true,false)
 	if players.is_empty() or sks.is_empty(): mob.queue_free(); return
@@ -110,6 +114,32 @@ func build_mob(id: int, row: Array) -> void:
 	mobs[id]=mob
 	mob.update_snapshot(row)
 	mob.animate_step(0.2,world.player.position)
+
+func build_boss(row: Array) -> void:
+	var scene := load("res://blind-stalker.glb") as PackedScene
+	if scene==null: return
+	var mob := MOB.new()
+	mob.mob_id=100
+	mob.arena=self
+	mob.set_meta("zombie_mob",true)
+	add_child(mob)
+	var actor := scene.instantiate() as Node3D
+	if actor==null:
+		mob.queue_free()
+		return
+	mob.add_child(actor)
+	mob.model=actor
+	var height := 0.0
+	for part in actor.find_children("*","MeshInstance3D",true,false):
+		var mesh := part as MeshInstance3D
+		height=maxf(height,mesh.get_aabb().size.y*mesh.global_basis.y.length())
+	actor.scale *= 20.0/maxf(height,0.1)
+	var players := actor.find_children("*","AnimationPlayer",true,false)
+	if not players.is_empty():
+		mob.ap=players[0] as AnimationPlayer
+		mob.ap.callback_mode_process=AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL
+	mobs[100]=mob
+	mob.update_snapshot(row)
 
 func _process(delta: float) -> void:
 	if not is_instance_valid(world): return
