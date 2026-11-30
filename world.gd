@@ -335,7 +335,11 @@ func find_compatible_bone(skeleton: Skeleton3D, source_name: String) -> int:
 
 # Each strike owns a separate non-looping animation and a single impact.
 # Keep the original source clip as an asset; omit the long final recovery.
+# Use the native XBot idle pose for all missing channels. The external
+# combo owns only upper body rotations, never bone length, scale or locomotion.
 func split_sword_strikes(library: AnimationLibrary, source: Animation) -> void:
+	var neutral := library.get_animation("BotIdle")
+	var upper_tracks := ["spine","spine1","spine2","neck","head","rightshoulder","rightarm","rightforearm","leftshoulder","leftarm","leftforearm"]
 	for index in range(4):
 		var begin: float = SWORD_CUTS[index]
 		var finish: float = minf(SWORD_CUTS[index+1],source.length)
@@ -345,6 +349,8 @@ func split_sword_strikes(library: AnimationLibrary, source: Animation) -> void:
 		clip.loop_mode = Animation.LOOP_NONE
 		for track in range(source.get_track_count()):
 			if source.track_get_type(track)!=Animation.TYPE_ROTATION_3D: continue
+			var label := normalize_bone_label(String(source.track_get_path(track).get_concatenated_subnames()))
+			if not label in upper_tracks: continue
 			var copied := clip.add_track(Animation.TYPE_ROTATION_3D)
 			clip.track_set_path(copied,source.track_get_path(track))
 			clip.track_insert_key(copied,0.0,source.rotation_track_interpolate(track,begin))
@@ -353,6 +359,19 @@ func split_sword_strikes(library: AnimationLibrary, source: Animation) -> void:
 				if time>begin and time<finish:
 					clip.track_insert_key(copied,time-begin,source.track_get_key_value(track,key))
 			clip.track_insert_key(copied,clip.length,source.rotation_track_interpolate(track,finish))
+		# Neutral position/scale tracks prevent partial-animation mixer from
+		# stretching vertices when blending between rigs with different proportions.
+		for track in range(neutral.get_track_count()):
+			var kind := neutral.track_get_type(track)
+			if kind not in [Animation.TYPE_POSITION_3D,Animation.TYPE_SCALE_3D,Animation.TYPE_ROTATION_3D]: continue
+			if neutral.track_get_key_count(track)==0: continue
+			var path := neutral.track_get_path(track)
+			if clip.find_track(path,kind)>=0: continue
+			var copied := clip.add_track(kind)
+			clip.track_set_path(copied,path)
+			var value: Variant = neutral.track_get_key_value(track,0)
+			clip.track_insert_key(copied,0.0,value)
+			clip.track_insert_key(copied,clip.length,value)
 		library.add_animation("BotSwordStrike"+str(index+1),clip)
 
 # Trim only the unarmed animation; retain the exact sampled boundary on
@@ -408,8 +427,9 @@ func setup_bot_external_animations(actor_override: Node3D = null):
 		if transferred != null:
 			if clip_name=="BotJabCross": trim_punch_recovery(transferred)
 			library.add_animation(clip_name,transferred)
-			if clip_name=="BotSwordCombo": split_sword_strikes(library,transferred)
 			imported += 1
+	if library.has_animation("BotSwordCombo") and library.has_animation("BotIdle"):
+		split_sword_strikes(library,library.get_animation("BotSwordCombo"))
 	if imported > 0:
 		if target_ap.has_animation_library("bot_external"): target_ap.remove_animation_library("bot_external")
 		target_ap.add_animation_library("bot_external", library)
@@ -680,7 +700,7 @@ func play_death_animation(actor: Node3D):
 # samples the independent locomotion cycle for hips and legs only.
 func setup_bot_gait_layer(actor: Node3D, ap: AnimationPlayer, sk: Skeleton3D) -> void:
 	var clips := {}
-	for name in ["BotWalk", "BotRun", "BotJump", "BotCrouchIdle", "BotCrouchWalk"]:
+	for name in ["BotIdle", "BotWalk", "BotRun", "BotJump", "BotCrouchIdle", "BotCrouchWalk"]:
 		var path: String = "bot_external/" + str(name)
 		if not ap.has_animation(path): continue
 		var clip := ap.get_animation(path)
@@ -704,7 +724,7 @@ func setup_bot_gait_layer(actor: Node3D, ap: AnimationPlayer, sk: Skeleton3D) ->
 func update_bot_gait(actor: Node3D, state: String, rate: float, delta: float) -> void:
 	if not is_instance_valid(actor) or not actor.has_meta("bot_gait_clips"): return
 	var clips: Dictionary = actor.get_meta("bot_gait_clips")
-	var name: String = str({"Walking":"BotWalk","CrouchWalk":"BotCrouchWalk","CrouchIdle":"BotCrouchIdle","Running":"BotRun","Jumping":"BotJump"}.get(state,""))
+	var name: String = str({"Walking":"BotWalk","CrouchWalk":"BotCrouchWalk","CrouchIdle":"BotCrouchIdle","Running":"BotRun","Jumping":"BotJump"}.get(state,"BotIdle" if sword_equipped(actor) else ""))
 	var weight: float = float(actor.get_meta("bot_gait_weight",0.0))
 	var previous: String = str(actor.get_meta("bot_gait_clip","BotRun"))
 	var phase: float = float(actor.get_meta("bot_gait_phase",0.0))
@@ -728,7 +748,7 @@ func update_bot_gait(actor: Node3D, state: String, rate: float, delta: float) ->
 	actor.set_meta("bot_gait_weight",weight)
 
 func apply_bot_gait_layer(actor: Node3D, ap: AnimationPlayer, sk: Skeleton3D) -> void:
-	if ap.current_animation != "bot_external/BotJabCross": return
+	if ap.current_animation != "bot_external/BotJabCross" and not String(ap.current_animation).begins_with("bot_external/BotSwordStrike"): return
 	var weight: float = float(actor.get_meta("bot_gait_weight",0.0))
 	if weight <= 0.001: return
 	var clips: Dictionary = actor.get_meta("bot_gait_clips",{})
@@ -1196,6 +1216,11 @@ func _physics_process(delta):
 	elif moving_now:
 		locomotion_state = "Running" if running else "Walking"
 		animation_rate = clampf(planar_speed / maxf(speed,0.01),0.55,1.10)
+		if sword_equipped(bot):
+			# At default speed the walk/run clips remain unchanged; at a different
+			# actual movement speed, advance the stride at the corresponding cadence.
+			var nominal := 5.555556 if running else 2.8
+			animation_rate = clampf(planar_speed/nominal,0.55,1.10)
 	if armed:
 		rifle_mode.set_motion(bot,player,real_velocity,sprinting,jumping,player.velocity.y)
 	if models.has("Avatar"):
@@ -1585,9 +1610,23 @@ func sword_equipped(actor: Node3D) -> bool:
 
 # Right-hand carry stance, independent of the imported blade's original axes.
 # Do not overwrite the sword combo: the grip follows the animated wrist.
+# Rotate only the local quaternion. Changing global bone transforms can
+# introduce shear/scale when the imported FBX has scaled parent bones.
+func rotate_sword_joint(sk: Skeleton3D, bone: int, from: Vector3, toward: Vector3, weight: float) -> void:
+	if bone<0 or from.length_squared()<0.000001 or toward.length_squared()<0.000001: return
+	var parent := sk.get_bone_parent(bone)
+	var parent_rotation := Quaternion.IDENTITY
+	if parent>=0: parent_rotation = sk.get_bone_global_pose(parent).basis.orthonormalized().get_rotation_quaternion()
+	var correction := Quaternion(from.normalized(),toward.normalized())
+	var local_correction := parent_rotation.inverse()*correction*parent_rotation
+	var pose_rotation := sk.get_bone_pose_rotation(bone)
+	sk.set_bone_pose_rotation(bone,(Quaternion.IDENTITY.slerp(local_correction,weight)*pose_rotation).normalized())
+	sk.force_update_all_bone_transforms()
+
 func apply_sword_carry_pose(bot: Node3D, ap: AnimationPlayer, sk: Skeleton3D) -> void:
 	if not sword_equipped(bot) or rifle_mode.is_equipped(bot): return
-	if not ap.current_animation in ["bot_external/BotIdle","bot_external/BotWalk","bot_external/BotRun","bot_external/BotJump","bot_external/BotCrouchIdle","bot_external/BotCrouchWalk"]: return
+	var striking := String(ap.current_animation).begins_with("bot_external/BotSwordStrike")
+	if not striking and not ap.current_animation in ["bot_external/BotIdle","bot_external/BotWalk","bot_external/BotRun","bot_external/BotJump","bot_external/BotCrouchIdle","bot_external/BotCrouchWalk"]: return
 	var attachment := sk.get_node_or_null("OneHandSword") as BoneAttachment3D
 	if not is_instance_valid(attachment): return
 	var grip := attachment.get_node_or_null("SwordGrip") as Node3D
@@ -1603,15 +1642,26 @@ func apply_sword_carry_pose(bot: Node3D, ap: AnimationPlayer, sk: Skeleton3D) ->
 	if side.length_squared()<0.01: side = up.cross(forward).normalized()
 	var upper_vector := sk.get_bone_global_pose(fore).origin-sk.get_bone_global_pose(upper).origin
 	var upper_goal := (-up*0.94+forward*0.25+side*0.18).normalized()
-	bot_rotate_pose_toward(sk,upper,upper_vector,upper_goal,0.95,PI)
+	if not striking: rotate_sword_joint(sk,upper,upper_vector,upper_goal,0.95)
 	var lower_vector := sk.get_bone_global_pose(hand).origin-sk.get_bone_global_pose(fore).origin
 	var lower_goal := (forward*0.91-up*0.30+side*0.12).normalized()
-	bot_rotate_pose_toward(sk,fore,lower_vector,lower_goal,0.97,PI)
+	if not striking:
+		rotate_sword_joint(sk,fore,lower_vector,lower_goal,0.97)
+	else:
+		# Keep the imported swing, but never force a wrist below the feet.
+		var foot := find_compatible_bone(sk,"rightfoot")
+		if foot>=0:
+			var palm_world := sk.to_global(sk.get_bone_global_pose(hand).origin)
+			var floor_y := sk.to_global(sk.get_bone_global_pose(foot).origin).y
+			if palm_world.y<floor_y+0.25:
+				rotate_sword_joint(sk,fore,lower_vector,(forward+up*0.45).normalized(),0.9)
+		lower_goal = (sk.get_bone_global_pose(hand).origin-sk.get_bone_global_pose(fore).origin).normalized()
 	# The hand stays naturally aligned with the forearm, with the palm at the handle.
 	var middle := find_compatible_bone(sk,"rightHandMiddle1")
 	if middle>=0:
 		var hand_vector := sk.get_bone_global_pose(middle).origin-sk.get_bone_global_pose(hand).origin
-		bot_rotate_pose_toward(sk,hand,hand_vector,lower_goal,0.85,PI)
+		rotate_sword_joint(sk,hand,hand_vector,lower_goal,0.85)
+	if striking: return
 	var hand_world := sk.global_transform*sk.get_bone_global_pose(hand)
 	var palm := hand_world.origin
 	if middle>=0: palm = palm.lerp(sk.to_global(sk.get_bone_global_pose(middle).origin),0.72)
@@ -1621,7 +1671,8 @@ func apply_sword_carry_pose(bot: Node3D, ap: AnimationPlayer, sk: Skeleton3D) ->
 	var blade_right := (world_side-blade_axis*world_side.dot(blade_axis)).normalized()
 	if blade_right.length_squared()<0.01: blade_right = Vector3.UP.cross(blade_axis).normalized()
 	var blade_up := blade_axis.cross(blade_right).normalized()
-	var desired := Transform3D(Basis(blade_right,blade_up,blade_axis).scaled(Vector3.ONE*0.62),palm)
+	# Rotate 90 degrees about the blade length, not end-for-end: edge upright.
+	var desired := Transform3D((Basis(blade_axis,PI*0.5)*Basis(blade_right,blade_up,blade_axis)).scaled(Vector3.ONE*0.62),palm)
 	# Local grip is preserved during the combo, so the sword rotates with the hand.
 	grip.transform = hand_world.affine_inverse()*desired
 
