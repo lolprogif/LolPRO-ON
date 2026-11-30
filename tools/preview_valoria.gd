@@ -13,6 +13,10 @@ func capture():
 		if child is CanvasLayer: child.hide()
 		if child==world.net: child.set_process(false)
 	world.apply_graphics(2)
+	if not is_instance_valid(world.get_node_or_null("ValoriaJapaneseShrine")):
+		push_error("Shrine failed to load")
+		quit(1)
+		return
 	world.player.position=Vector3(0,0.1,-8)
 	world.player.rotation.y=PI
 	var cam := Camera3D.new()

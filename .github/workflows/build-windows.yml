@@ -69,6 +69,13 @@ jobs:
       - name: Incluir servidor, atualizador e inicializadores
         shell: pwsh
         run: |
+          Copy-Item CREDITS-VALORIA.md build/CREDITS-VALORIA.md
+          @'
+          Set shell = CreateObject("WScript.Shell")
+          Set fso = CreateObject("Scripting.FileSystemObject")
+          shell.CurrentDirectory = fso.GetParentFolderName(WScript.ScriptFullName)
+          shell.Run "LolPRO-ON.exe --rendering-method forward_plus --rendering-driver vulkan", 1, False
+          '@ | Set-Content -Encoding ASCII build/Testar-Forward-Plus.vbs
           Copy-Item account_server.py build/account_server.py
           Copy-Item zombie_world.py build/zombie_world.py
           Copy-Item update_windows.ps1 build/update_windows.ps1

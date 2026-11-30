@@ -105,6 +105,8 @@ var zombie_arena: Node3D
 const BOSS_CENTER := Vector3(1000,0,1000)
 const BOSS_HALF := 250.0
 var valoria_visual = preload("res://valoria_visual.gd").new()
+var city_sky_material: ShaderMaterial
+var default_sky_material: ProceduralSkyMaterial
 var graphics_environment: Environment
 var graphics_sun: DirectionalLight3D
 var graphics_quality: int = 1
@@ -118,6 +120,9 @@ func _ready():
 	sky_mat.sky_top_color = Color(0.19,0.43,0.72)
 	sky_mat.sky_horizon_color = Color(0.77,0.85,0.91)
 	sky.sky_material = sky_mat
+	default_sky_material = sky_mat
+	city_sky_material = ShaderMaterial.new()
+	city_sky_material.shader = preload("res://assets/valoria_sky.gdshader")
 	env.environment.fog_enabled = true
 	env.environment.fog_light_color = Color(0.72,0.82,0.91)
 	env.environment.fog_density = 0.003
@@ -2170,10 +2175,11 @@ func create_valoria():
 	ramp_body.add_child(ramp_collision)
 	add_child(ramp_body)
 	# Main temple platform, columns and walls.
+	var imported_shrine: bool = valoria_visual.install_shrine(self)
 	map_box("TempleFoundation", Vector3(0,0.55,-34), Vector3(22,1.1,15), dark_stone)
-	map_box("TempleBackWall", Vector3(0,5.1,-40.5), Vector3(19,7.0,1.0), wood)
-	map_box("TempleLeftWall", Vector3(-9.5,4.0,-34), Vector3(1.0,5.5,13), wood)
-	map_box("TempleRightWall", Vector3(9.5,4.0,-34), Vector3(1.0,5.5,13), wood)
+	map_box("TempleBackWall", Vector3(0,5.1,-40.5), Vector3(19,7.0,1.0), wood).visible = not imported_shrine
+	map_box("TempleLeftWall", Vector3(-9.5,4.0,-34), Vector3(1.0,5.5,13), wood).visible = not imported_shrine
+	map_box("TempleRightWall", Vector3(9.5,4.0,-34), Vector3(1.0,5.5,13), wood).visible = not imported_shrine
 	for x in [-8.0,-4.0,4.0,8.0]:
 		map_box("TempleColumn", Vector3(x,4.0,-28.2), Vector3(0.9,6.2,0.9), red)
 		map_box("ColumnBase", Vector3(x,1.1,-28.2), Vector3(1.5,0.8,1.5), gold)
@@ -2189,7 +2195,7 @@ func create_valoria():
 	temple_light(Vector3(0,5,-34),Color("ffd08a"),2.0,15.0)
 	temple_light(Vector3(0,4,-37),Color("e6a45c"),0.85,9.0)
 	# Three-tier oriental roof with raised eaves and gold ridge.
-	for tier in range(3):
+	for tier in range(0 if imported_shrine else 3):
 		var y := 8.0+float(tier)*2.0
 		var width := 23.0-float(tier)*3.3
 		var depth := 16.0-float(tier)*2.4
@@ -2288,8 +2294,9 @@ func temple_lantern(pos: Vector3):
 	lamp.material_override = mat
 	add_child(lamp)
 	lamp.position = pos
+	valoria_visual.lantern_housing(self,pos)
 	if not OS.has_feature("mobile"):
-		temple_light(pos,Color("ffc16b"),0.65,5.0)
+		temple_light(pos,Color("ffc16b"),1.7,8.0)
 
 func castle_tower(pos: Vector3, h: float, radius: float):
 	var shaft := MeshInstance3D.new()
@@ -2718,21 +2725,26 @@ func apply_graphics(quality: int) -> void:
 func apply_map_atmosphere() -> void:
 	if not is_instance_valid(graphics_environment) or not is_instance_valid(graphics_sun): return
 	var city := current_map=="valoria"
-	var sky_mat := graphics_environment.sky.sky_material as ProceduralSkyMaterial
+	graphics_environment.sky.sky_material = city_sky_material if city else default_sky_material
+	var sky_mat := default_sky_material
 	if sky_mat != null:
 		sky_mat.sky_top_color = Color("343b49") if city else Color(0.19,0.43,0.72)
 		sky_mat.sky_horizon_color = Color("74777c") if city else Color(0.77,0.85,0.91)
 		sky_mat.ground_bottom_color = Color("292d33") if city else Color("4a5362")
 		sky_mat.ground_horizon_color = sky_mat.sky_horizon_color
 	graphics_sun.light_color = Color("e2c7a7") if city else Color(1.0,0.93,0.81)
-	graphics_sun.light_energy = 0.72 if city else 1.15
+	graphics_sun.light_energy = 0.82 if city else 1.15
 	graphics_sun.rotation_degrees = Vector3(-32,-40,0) if city else Vector3(-55,-35,0)
 	graphics_environment.ambient_light_color = Color("919bab") if city else Color(0.70,0.80,0.94)
-	graphics_environment.ambient_light_energy = 0.56 if city else 0.65
-	graphics_environment.fog_light_color = Color("777c86") if city else Color(0.72,0.82,0.91)
-	graphics_environment.fog_density = 0.006 if city else 0.002
+	graphics_environment.ambient_light_energy = 0.68 if city else 0.65
+	graphics_environment.fog_light_color = Color("353f53") if city else Color(0.72,0.82,0.91)
+	graphics_environment.fog_density = 0.0015 if city else 0.002
 	graphics_environment.adjustment_saturation = 0.90 if city else 1.10
 	graphics_environment.adjustment_contrast = 1.08
+	if RenderingServer.get_current_rendering_method()=="forward_plus":
+		graphics_environment.ssao_enabled = city and graphics_quality>=2
+		graphics_environment.ssil_enabled = city and graphics_quality>=3
+		graphics_environment.glow_enabled = city and graphics_quality>=2
 	if city and not OS.has_feature("mobile"):
 		graphics_sun.directional_shadow_max_distance = [25.0,70.0,110.0,160.0][graphics_quality]
 

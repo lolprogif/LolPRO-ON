@@ -7,7 +7,7 @@ import re
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "assets" / "valoria_materials"
-ASSETS = ("grass_ground", "medieval_wood", "rock_wall_09", "rock_wall_10", "stone_block_wall", "burned_ground_01", "volcanic_rock_tiles")
+ASSETS = ("grass_ground", "medieval_wood", "rock_wall_09", "rock_wall_10", "stone_block_wall", "burned_ground_01", "volcanic_rock_tiles", "grey_roof_01")
 MAPS = {"albedo": ("diff", "diffuse", "albedo", "basecolor", "base_color", "color"), "normal": ("nor_gl", "normal_gl", "normal"), "rough": ("rough", "roughness"), "arm": ("arm",)}
 
 def pick(names, tags):
