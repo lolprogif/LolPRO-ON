@@ -13,7 +13,7 @@ func capture():
 		if child is CanvasLayer: child.hide()
 		if child==world.net: child.set_process(false)
 	world.apply_graphics(2)
-	if not world.city_sky_material is PanoramaSkyMaterial:
+	if not world.city_sky_material is ShaderMaterial or not world.city_sky_material.get_shader_parameter("has_hdr"):
 		push_error("Valoria HDRI did not load")
 		quit(1)
 		return
@@ -35,6 +35,20 @@ func capture():
 			push_error("Removed object still present: "+removed)
 			quit(1)
 			return
+	# Confirm the new ground is actually collidable below the former map edge.
+	await physics_frame
+	var terrain: StaticBody3D = world.get_node_or_null("ValoriaTerrain")
+	if not is_instance_valid(terrain) or not is_instance_valid(terrain.get_node_or_null("RealValleyCollision")):
+		push_error("Real terrain collision missing")
+		quit(1)
+		return
+	var query := PhysicsRayQueryParameters3D.create(Vector3(125,10,115),Vector3(125,-9,115))
+	var hit := world.get_world_3d().direct_space_state.intersect_ray(query)
+	if hit.is_empty() or hit.get("collider") != terrain or hit["position"].y > -1.0 or hit["position"].y < -8.0:
+		push_error("Walkable valley raycast failed: "+str(hit))
+		quit(1)
+		return
+	print("VALORIA VALLEY COLLISION PASS ",hit["position"])
 	world.player.position=Vector3(0,0.1,-2)
 	world.player.rotation.y=PI
 	var cam := Camera3D.new()
@@ -43,7 +57,7 @@ func capture():
 	cam.fov=64.0
 	root.size=Vector2i(1280,720)
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path("res://preview-valoria"))
-	var shots := [[Vector3(0,3.0,6),Vector3(0,6.0,-34),"01-templo"],[Vector3(16,5,5),Vector3(0,6,-34),"02-praca"]]
+	var shots := [[Vector3(0,3.0,6),Vector3(0,6.0,-34),"01-templo"],[Vector3(16,5,5),Vector3(0,6,-34),"02-praca"],[Vector3(125,4,115),Vector3(0,2,0),"03-vale-jogavel"]]
 	for shot in shots:
 		cam.global_position=shot[0]
 		cam.look_at(shot[1])

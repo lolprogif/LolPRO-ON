@@ -362,3 +362,54 @@ func build_own_temple(parent: Node3D) -> void:
 		temple_box(temple,Vector3(x,4.35,5.65),Vector3(0.5,0.25,1.12),red)
 		temple_box(temple,Vector3(x,4.55,5.82),Vector3(0.70,0.13,1.2),gold)
 	print("VALORIA CUSTOM TEMPLE BUILT")
+
+# Real geometry and matching collision, using the same vertices for both.
+# Flat plaza, shops and portal coordinates stay unchanged. The outskirts slope
+# down gently into a valley instead of ending at the old square platform.
+func valley_height(x: float, z: float) -> float:
+	var outer := maxf(absf(x)-44.0,maxf(z-86.0,-z-190.0))
+	var fall := smoothstep(0.0,70.0,outer)
+	var detail := sin(x*0.055)*cos(z*0.048)*0.45
+	return -5.8*fall + detail*fall*(1.0-fall)
+
+func build_walkable_terrain(ground: StaticBody3D) -> void:
+	var step := 5.0
+	var count := 120
+	var extent := 300.0
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for iz in range(count):
+		for ix in range(count):
+			var x := -extent+float(ix)*step
+			var z := -extent+float(iz)*step
+			var a := Vector3(x,valley_height(x,z),z)
+			var b := Vector3(x+step,valley_height(x+step,z),z)
+			var c := Vector3(x,valley_height(x,z+step),z+step)
+			var d := Vector3(x+step,valley_height(x+step,z+step),z+step)
+			for point in [a,b,c,b,d,c]:
+				st.add_vertex(point)
+	st.index()
+	st.generate_normals()
+	var mesh := st.commit()
+	var terrain := MeshInstance3D.new()
+	terrain.name = "RealValleyMesh"
+	terrain.mesh = mesh
+	var grass := material("grass_ground",Color(0.73,0.79,0.66),0.22)
+	grass.normal_scale = 0.12
+	terrain.material_override = grass
+	ground.add_child(terrain)
+	var collision := CollisionShape3D.new()
+	collision.name = "RealValleyCollision"
+	collision.shape = mesh.create_trimesh_shape()
+	ground.add_child(collision)
+	# Distant ground is also rendered 3D geometry, not a photo; it only hides
+	# the far horizon outside the playable server bounds.
+	var apron := MeshInstance3D.new()
+	apron.name = "DistantTerrain"
+	var plane := PlaneMesh.new()
+	plane.size = Vector2(1800.0,1800.0)
+	apron.mesh = plane
+	apron.material_override = grass
+	apron.position.y = -5.86
+	ground.add_child(apron)
+	print("VALORIA WALKABLE TERRAIN: 278m playable, 600m terrain, matching slope collision")

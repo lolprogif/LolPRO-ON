@@ -128,10 +128,8 @@ func _ready():
 	if ResourceLoader.exists(hdr_path):
 		var hdr := load(hdr_path) as Texture2D
 		if hdr != null:
-			var panorama := PanoramaSkyMaterial.new()
-			panorama.panorama = hdr
-			panorama.energy_multiplier = 1.0
-			city_sky_material = panorama
+			fallback_sky.set_shader_parameter("sky_panorama",hdr)
+			fallback_sky.set_shader_parameter("has_hdr",true)
 			print("VALORIA HDRI LOADED: ",hdr_path)
 	env.environment.fog_enabled = true
 	env.environment.fog_light_color = Color(0.72,0.82,0.91)
@@ -149,36 +147,11 @@ func _ready():
 	graphics_config.load("user://graphics.cfg")
 	apply_graphics(int(graphics_config.get_value("graphics","quality",1 if OS.has_feature("mobile") else 2)))
 	var ground := StaticBody3D.new()
+	ground.name = "ValoriaTerrain"
 	add_child(ground)
 	create_valoria()
 	create_boss_map()
-	var mesh := MeshInstance3D.new()
-	var plane := PlaneMesh.new()
-	plane.size = Vector2(200,200)
-	mesh.mesh = plane
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = Color(0.38,0.49,0.27)
-	var noise := NoiseTexture2D.new()
-	noise.width = 512
-	noise.height = 512
-	noise.seamless = true
-	var grass_noise := FastNoiseLite.new()
-	grass_noise.frequency = 0.12
-	noise.noise = grass_noise
-	var grass_colors := Gradient.new()
-	grass_colors.colors = PackedColorArray([Color(0.35,0.43,0.22),Color(0.86,0.91,0.65)])
-	noise.color_ramp = grass_colors
-	mat.roughness = 0.95
-	mat.albedo_texture = noise
-	mat.uv1_scale = Vector3(90,90,90)
-	mesh.material_override = valoria_visual.material("grass_ground",Color(0.85,0.87,0.79),0.28) if valoria_visual.texture_for("grass_ground","albedo") != null else mat
-	ground.add_child(mesh)
-	var floor_shape := CollisionShape3D.new()
-	var box := BoxShape3D.new()
-	box.size = Vector3(200,1,200)
-	floor_shape.shape = box
-	floor_shape.position.y = -0.5
-	ground.add_child(floor_shape)
+	valoria_visual.build_walkable_terrain(ground)
 	add_child(player)
 	spell_system = preload("res://spell_system.gd").new()
 	spell_system.name = "SpellSystem"
@@ -1281,8 +1254,8 @@ func _physics_process(delta):
 		player.position.x = clampf(player.position.x, BOSS_CENTER.x - BOSS_HALF + 1.0, BOSS_CENTER.x + BOSS_HALF - 1.0)
 		player.position.z = clampf(player.position.z, BOSS_CENTER.z - BOSS_HALF + 1.0, BOSS_CENTER.z + BOSS_HALF - 1.0)
 	else:
-		player.position.x = clampf(player.position.x, -99.0, 99.0)
-		player.position.z = clampf(player.position.z, -99.0, 99.0)
+		player.position.x = clampf(player.position.x, -139.0, 139.0)
+		player.position.z = clampf(player.position.z, -139.0, 139.0)
 	if player.position.y < -10:
 		player.position = (BOSS_CENTER if current_map == "bosses" else Vector3.ZERO) + Vector3(0,0.65,0)
 		player.velocity = Vector3.ZERO

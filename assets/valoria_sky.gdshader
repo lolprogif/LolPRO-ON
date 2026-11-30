@@ -1,4 +1,6 @@
 shader_type sky;
+uniform sampler2D sky_panorama : source_color, filter_linear, repeat_enable;
+uniform bool has_hdr = false;
 float hash(vec2 p) {
 	return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);
 }
@@ -32,5 +34,13 @@ void sky() {
 	float rim=clamp((n-n2)*5.0+0.5,0.0,1.0);
 	vec3 cloud=mix(vec3(0.045,0.055,0.09),vec3(0.45,0.49,0.60),rim*0.80+halo*0.20);
 	COLOR=mix(base+vec3(0.54,0.65,0.91)*halo+vec3(0.88,0.91,1.0)*moon*1.8,cloud,cover*0.89);
+	// Only sample the upper sky band of the photographic HDRI. The horizon
+	// and lower hemisphere are synthesized, so its grass/ground never appears.
+	if(has_hdr && dir.y>=0.0){
+		float elevation = asin(clamp(dir.y,0.0,1.0))/1.57079632679;
+		vec2 sky_uv = vec2(SKY_COORDS.x,mix(0.30,0.015,elevation));
+		vec3 photo_sky = texture(sky_panorama,sky_uv).rgb;
+		COLOR = mix(vec3(0.10,0.14,0.21),photo_sky*0.55,smoothstep(0.0,0.20,dir.y));
+	}
 	if(dir.y<0.0){ COLOR=mix(vec3(0.18,0.22,0.30),vec3(0.06,0.08,0.11),clamp(-dir.y*2.0,0.0,1.0)); }
 }
