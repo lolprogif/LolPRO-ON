@@ -63,6 +63,13 @@ jobs:
           func _initialize():
               call_deferred("run_test")
           func run_test():
+              var catalog = preload("res://update_catalog.gd")
+              var release: Dictionary = catalog.release_manifest({"tag_name":"v0.9.1341","assets":[{"name":"LolPRO-ON-Windows.zip","browser_download_url":"https://github.com/lolprogif/LolPRO-ON/releases/download/v0.9.1341/LolPRO-ON-Windows.zip"},{"name":"LolPRO-ON.apk","browser_download_url":"https://github.com/lolprogif/LolPRO-ON/releases/download/v0.9.1341/LolPRO-ON.apk"}]})
+              var catalog_ok: bool = catalog.compare_versions("0.9.1341","0.9.1340")==1 and catalog.compare_versions("0.9.1340","0.9.1341")==-1 and catalog.compare_versions("0.9.1340","0.9.1340")==0 and catalog.valid_manifest(release) and release.has("windows_url") and release.has("android_url") and catalog.release_manifest({"draft":true}).is_empty()
+              print("UPDATE CATALOG RESULT ",catalog_ok)
+              if not catalog_ok:
+                  quit(1)
+                  return
               var packed = load("res://World.tscn")
               if not packed is PackedScene:
                   print("WORLD TEST FAIL: World.tscn did not load")

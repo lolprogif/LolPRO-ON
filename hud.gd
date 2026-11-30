@@ -121,6 +121,9 @@ var update_download_active := false
 var update_status: Label
 var update_progress: ProgressBar
 const UPDATE_MANIFEST := "https://raw.githubusercontent.com/lolprogif/LolPRO-ON/main/latest.json"
+const UpdateCatalog := preload("res://update_catalog.gd")
+var update_using_release_api := false
+var update_cached_manifest: Dictionary = {}
 func style(bg: Color, border: Color) -> StyleBoxFlat:
 	var s := StyleBoxFlat.new()
 	s.bg_color = bg
@@ -138,7 +141,7 @@ func _ready():
 	update_req.timeout = 20
 	update_req.request_completed.connect(update_manifest_done)
 	add_child(update_download_req)
-	update_download_req.timeout = 300
+	update_download_req.timeout = 900
 	update_download_req.request_completed.connect(update_download_done)
 	root = Control.new()
 	add_child(root)
@@ -487,43 +490,63 @@ func open_update_panel() -> void:
 	check_for_updates()
 
 func check_for_updates() -> void:
-	if update_req.get_http_client_status() != HTTPClient.STATUS_DISCONNECTED or update_download_active:
-		return
-	if is_instance_valid(update_status):
-		update_status.text = "Verificando atualizações..."
-	var err := update_req.request(UPDATE_MANIFEST, ["Cache-Control: no-cache"])
-	if err != OK and is_instance_valid(update_status):
-		update_status.text = "Não foi possível consultar as atualizações."
+	if update_req.get_http_client_status() != HTTPClient.STATUS_DISCONNECTED or update_download_active: return
+	if not is_instance_valid(update_status): return
+	update_status.text = "Verificando atualizações..."
+	update_using_release_api = false
+	update_cached_manifest = {}
+	var err := update_req.request(UpdateCatalog.uncached(UPDATE_MANIFEST),["Cache-Control: no-cache, no-store","Pragma: no-cache"])
+	if err != OK: query_release_fallback.call_deferred()
+
+func query_release_fallback() -> void:
+	update_using_release_api = true
+	var err := update_req.request(UpdateCatalog.uncached(UpdateCatalog.RELEASE_API),["Accept: application/vnd.github+json","User-Agent: LolPRO-ON-Updater","Cache-Control: no-cache"])
+	if err != OK:
+		finish_update_manifest(update_cached_manifest,err,0)
 
 func update_manifest_done(result: int, code: int, _headers: PackedStringArray, body: PackedByteArray) -> void:
-	if not is_instance_valid(update_status):
+	var manifest: Dictionary = {}
+	if result==HTTPRequest.RESULT_SUCCESS and code==200:
+		var data: Variant = JSON.parse_string(body.get_string_from_utf8())
+		if update_using_release_api and data is Dictionary:
+			manifest = UpdateCatalog.release_manifest(data)
+		elif UpdateCatalog.valid_manifest(data):
+			manifest = data
+	if not update_using_release_api:
+		update_cached_manifest = manifest
+		# Always check the second source when the first claims there is no
+		# update or has no asset for this platform.
+		var installed := str(ProjectSettings.get_setting("application/config/version", "0.9.0"))
+		var key := "windows_url" if OS.get_name()=="Windows" else "android_url"
+		if manifest.is_empty() or UpdateCatalog.compare_versions(str(manifest.get("version","")),installed)<=0 or str(manifest.get(key,"")).is_empty():
+			query_release_fallback.call_deferred()
+			return
+	elif UpdateCatalog.valid_manifest(update_cached_manifest):
+		if not UpdateCatalog.valid_manifest(manifest) or UpdateCatalog.compare_versions(str(update_cached_manifest.get("version","")),str(manifest.get("version","")))>0:
+			manifest = update_cached_manifest
+	finish_update_manifest(manifest,result,code)
+
+func finish_update_manifest(manifest: Dictionary, result: int, code: int) -> void:
+	if not is_instance_valid(update_status): return
+	if not UpdateCatalog.valid_manifest(manifest):
+		update_status.text = "Falha ao consultar as versões (HTTP %d / código %d). Baixe pelo site oficial." % [code,result]
 		return
-	if result != HTTPRequest.RESULT_SUCCESS or code != 200:
-		update_status.text = "Falha ao consultar a versão. Tente novamente."
+	var latest := str(manifest.get("version",""))
+	var installed := str(ProjectSettings.get_setting("application/config/version", "0.9.0"))
+	if UpdateCatalog.compare_versions(latest,installed)<=0:
+		update_status.text = "Seu jogo já está atualizado (v%s)." % installed
 		return
-	var manifest = JSON.parse_string(body.get_string_from_utf8())
-	if not manifest is Dictionary:
-		update_status.text = "Manifesto de atualização inválido."
+	var url := str(manifest.get("windows_url" if OS.get_name()=="Windows" else "android_url",""))
+	if url.is_empty():
+		update_status.text = "Versão %s encontrada, mas o pacote desta plataforma ainda não está disponível." % latest
 		return
-	var latest := str(manifest.get("version", ""))
-	if latest.is_empty() or str(manifest.get("status", "")) != "published":
-		update_status.text = "Nenhuma atualização publicada no momento."
-		return
-	var current_version := str(ProjectSettings.get_setting("application/config/version", "0.9.0"))
-	if latest == current_version:
-		update_status.text = "Seu jogo já está atualizado (v%s)." % current_version
-		return
-	var download_url := str(manifest.get("windows_url" if OS.get_name() == "Windows" else "android_url", ""))
-	if download_url.is_empty():
-		update_status.text = "A versão %s foi encontrada, mas o pacote ainda não foi publicado." % latest
-		return
-	if OS.get_name() == "Windows":
-		start_windows_update(download_url, latest)
+	if OS.get_name()=="Windows":
+		start_windows_update(url,latest)
 	elif OS.has_feature("android"):
-		update_status.text = "Versão %s encontrada. Abrindo o APK; confirme a instalação." % latest
-		OS.shell_open(download_url)
+		update_status.text = "Versão %s encontrada. Confirme a instalação do APK." % latest
+		var err := OS.shell_open(url)
+		if err!=OK: update_status.text = "Não foi possível abrir o APK (código %d)." % err
 	else:
-		update_status.text = "Versão %s encontrada. Abrindo a página de download." % latest
 		OS.shell_open("https://lolprogif.github.io/LolPRO-ON/")
 
 func start_windows_update(download_url: String, latest: String) -> void:
@@ -552,7 +575,7 @@ func update_download_done(result: int, code: int, _headers: PackedStringArray, _
 	update_download_req.download_file = ""
 	if result != HTTPRequest.RESULT_SUCCESS or code != 200 or not FileAccess.file_exists(update_download_path):
 		if is_instance_valid(update_status):
-			update_status.text = "Falha no download. O jogo continua aberto."
+			update_status.text = "Falha no download (HTTP %d / código %d). O jogo continua aberto." % [code,result]
 		return
 	var file := FileAccess.open(update_download_path, FileAccess.READ)
 	if file == null or file.get_length() < 1024:
