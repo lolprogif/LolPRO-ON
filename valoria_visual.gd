@@ -726,16 +726,7 @@ func build_hill_castle(parent: Node3D) -> void:
 	# Deep foundation follows the site without altering the terrain mesh.
 	castle_block(castle,Vector3(0,-15.0,-1),Vector3(52,30,30),stone)
 	castle_block(castle,Vector3(0,0.1,-1),Vector3(52,0.2,30),paving)
-	# Approach ramp overlaps the grassy slope and meets the open gate.
-	var front_z := -248.0
-	var rear_z := -263.0
-	var front_y := valley_height(0,front_z)+0.2
-	var rear_y := 68.75
-	var angle := atan2(rear_y-front_y,front_z-rear_z)
-	var ramp_length := Vector2(front_z-rear_z,rear_y-front_y).length()
-	var ramp_pos := Vector3(0,(front_y+rear_y)*0.5-68.5,(front_z+rear_z)*0.5+277.0)-Vector3(0,cos(angle),sin(angle))*0.3
-	var ramp := castle_block(castle,ramp_pos,Vector3(10,0.6,ramp_length+0.2),paving)
-	ramp.rotation.x = angle
+	# The existing grassy terrain provides the approach; no obstructing stone ramp.
 	# Front wall, open central arch, side walls and rear enclosure.
 	for side in [-1.0,1.0]:
 		var sign_x := float(side)
