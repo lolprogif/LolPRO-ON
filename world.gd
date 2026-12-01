@@ -57,13 +57,23 @@ func set_admin_noclip(enabled: bool) -> bool:
 		player.collision_mask = nc_saved_mask
 	return true
 
+func nc_key(key: Key) -> bool:
+	return Input.is_physical_key_pressed(key) or Input.is_key_pressed(key)
+
 func update_admin_noclip(delta: float) -> void:
 	var motion := Vector3.ZERO
-	if not admin_console_open and not get_viewport().gui_get_focus_owner() is LineEdit:
-		motion = Vector3(float(Input.is_physical_key_pressed(KEY_D))-float(Input.is_physical_key_pressed(KEY_A)),float(Input.is_physical_key_pressed(KEY_SPACE))-float(Input.is_physical_key_pressed(KEY_CTRL)),float(Input.is_physical_key_pressed(KEY_S))-float(Input.is_physical_key_pressed(KEY_W)))
-	motion = motion.normalized().rotated(Vector3.UP,yaw)
+	var focused := get_viewport().gui_get_focus_owner()
+	if not admin_console_open and not focused is LineEdit and not focused is TextEdit:
+		var right_axis := float(nc_key(KEY_D) or nc_key(KEY_RIGHT))-float(nc_key(KEY_A) or nc_key(KEY_LEFT))
+		var forward_axis := float(nc_key(KEY_W) or nc_key(KEY_UP))-float(nc_key(KEY_S) or nc_key(KEY_DOWN))
+		var vertical_axis := float(nc_key(KEY_SPACE) or nc_key(KEY_E))-float(nc_key(KEY_CTRL) or nc_key(KEY_Q))
+		# Fly towards the camera aim, including its pitch. Strafe along the
+		# camera's horizontal right axis; dedicated ascent/descent is world-up.
+		var view_forward := camera_aim_direction()
+		var view_right := Vector3.RIGHT.rotated(Vector3.UP,yaw)
+		motion = (view_forward*forward_axis+view_right*right_axis+Vector3.UP*vertical_axis).limit_length(1.0)
 	var speed := clampf(8.0 * admin_run_percent / 100.0,0.0,150.0)
-	if Input.is_physical_key_pressed(KEY_SHIFT): speed = minf(speed * 3.0,200.0)
+	if nc_key(KEY_SHIFT): speed = minf(speed * 3.0,200.0)
 	player.global_position += motion * speed * delta
 	# Match the online server's existing accepted coordinate limits.
 	if current_map == "bosses":
@@ -75,7 +85,7 @@ func update_admin_noclip(delta: float) -> void:
 	player.position.y = clampf(player.position.y,-5.0,149.0)
 	if Vector2(motion.x,motion.z).length() > 0.01:
 		player.rotation.y = atan2(motion.x,motion.z)
-	animate("Running" if Vector2(motion.x,motion.z).length() > 0.01 else "Idle")
+	animate("Running" if motion.length_squared() > 0.0001 else "Idle")
 	pivot.position = pivot.position.lerp(player.position+Vector3(0,1.5,0),1.0-exp(-12.0*delta))
 	pivot.rotation = Vector3(pitch,yaw,0)
 	camera.position.z = lerpf(camera.position.z,distance,1.0-exp(-12.0*delta))
@@ -1110,6 +1120,10 @@ func rotate_camera_drag(relative: Vector2, sensitivity: float = 1.0) -> void:
 
 func _input(event):
 	if admin_console_open: return
+	if admin_noclip:
+		camera_mouse_pending = false
+		camera_mouse_dragging = false
+		return
 	if not camera_mouse_pending: return
 	if Input.mouse_mode != Input.MOUSE_MODE_VISIBLE or (is_instance_valid(net) and net.cloud_active and net.health <= 0):
 		camera_mouse_pending = false
@@ -1136,7 +1150,10 @@ func _input(event):
 func _unhandled_input(event):
 	if admin_console_open: return
 	if admin_noclip:
-		if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED: rotate_camera_drag(event.relative)
+		if event is InputEventMouseMotion:
+			if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED or Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
+				rotate_camera_drag(event.relative)
+				get_viewport().set_input_as_handled()
 		if event is InputEventMouseButton and event.pressed:
 			if event.button_index == MOUSE_BUTTON_RIGHT or event.button_index == MOUSE_BUTTON_MIDDLE:
 				Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED else Input.MOUSE_MODE_CAPTURED

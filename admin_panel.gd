@@ -25,7 +25,7 @@ var command_buttons: Array[Button] = []
 var pending_command := ""
 var saved_mouse_mode: int = Input.MOUSE_MODE_VISIBLE
 const COMMAND_HELP := {
-	"nc":"[on/off] — voo sem colisão (WASD, Espaço, Ctrl, Shift)",
+	"nc":"[on/off] — voo livre (WASD/setas, Espaço/E, Ctrl/Q, Shift)",
 	"velocidade":"<percentual> — alterar velocidade ADM",
 	"ajuda":"— listar comandos disponíveis",
 	"curar":"— restaurar vida e mana",
@@ -366,7 +366,7 @@ func execute_command(value: String) -> void:
 			return
 		var enabled: bool = not net.world.admin_noclip if action.is_empty() else action in ["on","1"]
 		if net.world.set_admin_noclip(enabled):
-			report("NC ON — WASD: mover | Espaço: subir | Ctrl: descer | Shift: acelerar" if enabled else "NC OFF — colisão normal restaurada")
+			report("NC ON — WASD/setas: voar | Espaço/E: subir | Ctrl/Q: descer | Shift: acelerar | Mouse: direção" if enabled else "NC OFF — colisão normal restaurada")
 		else:
 			report("NC indisponível: requer conta ADM principal online e personagem vivo.")
 	elif op == "velocidade":
