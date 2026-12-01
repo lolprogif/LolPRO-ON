@@ -32,6 +32,8 @@ func material(asset: String, tint: Color, tiling: float) -> StandardMaterial3D:
 	return mat
 
 func for_box(label: String, color: Color) -> StandardMaterial3D:
+	if label == "BossMapFloor":
+		return material("burned_ground_01",Color(0.85,0.80,0.76),0.24)
 	if label in ["Courtyard","TempleRoad","RoadTile"]:
 		var floor_asset := "stone_tiles" if texture_for("stone_tiles","albedo") != null else "volcanic_rock_tiles"
 		var paving := material(floor_asset,Color(0.84,0.86,0.89),0.16)
