@@ -190,7 +190,7 @@ func place_model(parent: Node3D, file: String, label: String, pos: Vector3, dime
 	return holder
 
 func landscape_props(parent: Node3D) -> void:
-	build_hill_castle(parent)
+	# Castle temporarily disabled while the grassy approach is shaped.
 	# Trees live outside the central walkable road, in the same locations on PC and mobile.
 	for side in [-1.0,1.0]:
 		for i in range(2):
@@ -476,7 +476,7 @@ func valley_height(x: float, z: float) -> float:
 	var outer := maxf(absf(x)-44.0,maxf(z-86.0,-z-190.0))
 	var fall := smoothstep(0.0,70.0,outer)
 	var detail := sin(x*0.055)*cos(z*0.048)*0.45
-	var hill := 18.0 * smoothstep(0.0,1.0,clampf((-z-45.0)/40.0,0.0,1.0)) * (1.0-smoothstep(19.0,42.0,absf(x))) * (1.0-smoothstep(100.0,125.0,-z))
+	var hill := 18.0 * smoothstep(0.0,1.0,clampf((-z-45.0)/40.0,0.0,1.0)) * (1.0-smoothstep(19.0,42.0+18.0*smoothstep(85.0,125.0,-z),absf(x))) * (1.0-smoothstep(155.0,185.0,-z))
 	return -5.8*fall + detail*fall*(1.0-fall) + hill
 
 func build_walkable_terrain(ground: StaticBody3D) -> void:
