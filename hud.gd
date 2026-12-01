@@ -121,6 +121,7 @@ var update_latest := ""
 var update_download_active := false
 const WindowsDownload = preload("res://windows_download.gd")
 var windows_download = WindowsDownload.new()
+var window_root: Control
 var windows_choice: Dictionary = {}
 var windows_using_curl := false
 var update_status: Label
@@ -165,6 +166,15 @@ func _ready():
 	Input.set_custom_mouse_cursor(null,Input.CURSOR_POINTING_HAND)
 	# Merlis2 artwork by werednnbs, used with permission reported by project owner.
 	root.theme = theme_rpg
+	# Floating windows must render and receive input above network, voice and touch HUDs.
+	var windows_layer := CanvasLayer.new()
+	windows_layer.layer = 20
+	add_child(windows_layer)
+	window_root = Control.new()
+	windows_layer.add_child(window_root)
+	window_root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	window_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	window_root.theme = theme_rpg
 	m4_ammo_label = Label.new()
 	m4_ammo_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(m4_ammo_label)
@@ -689,6 +699,11 @@ func shortcut_hit(control: Control, point: Vector2) -> bool:
 	return true
 
 func top_window_at(point: Vector2) -> Control:
+	if is_instance_valid(window_root):
+		var panels := window_root.get_children()
+		for i in range(panels.size()-1,-1,-1):
+			var panel := panels[i]
+			if panel is PanelContainer and shortcut_hit(panel,point): return panel
 	var children := root.get_children()
 	for i in range(children.size()-1,-1,-1):
 		var child := children[i]
@@ -907,7 +922,10 @@ func bar(parent: Node, value: int, color: Color) -> ProgressBar:
 	parent.add_child(b)
 	return b
 func window(n: String, sz: Vector2, right := false) -> VBoxContainer:
-	var p := panel_at(Vector2(12,80),sz)
+	var p := PanelContainer.new()
+	window_root.add_child(p)
+	p.position = Vector2(12,80)
+	p.size = sz
 	if right:
 		p.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
 		p.offset_left = -sz.x - 12
