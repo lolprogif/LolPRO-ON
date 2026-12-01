@@ -54,6 +54,18 @@ func capture():
 			quit(1)
 			return
 		print("VALORIA WATERFALL REACHES GROUND ",side," ",bottom)
+		var stream: MeshInstance3D = world.get_node_or_null("ValoriaWaterRunoff"+str(side))
+		if stream == null or stream.mesh == null or not stream.has_meta("flow_end"):
+			push_error("Missing lateral mountain stream "+str(side))
+			quit(1)
+			return
+		var stream_bounds: AABB = stream.mesh.get_aabb()
+		var stream_end: Vector3 = stream.get_meta("flow_end")
+		if stream_bounds.size.x < 70.0 or stream_bounds.size.z > 12.0 or float(side)*(stream_end.x-bottom.x) < 70.0:
+			push_error("Runoff must follow the mountain outward, not the central field: "+str(stream_bounds))
+			quit(1)
+			return
+		print("VALORIA LATERAL STREAM PASS ",side," ",stream_bounds)
 	# Confirm the new ground is actually collidable below the former map edge.
 	await physics_frame
 	var terrain: StaticBody3D = world.get_node_or_null("ValoriaTerrain")

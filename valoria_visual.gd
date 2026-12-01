@@ -375,10 +375,14 @@ func waterfall_ground_surface(x: float, z: float) -> float:
 	return d+(c-d)*(1.0-u)+(b-d)*(1.0-t)
 
 func build_waterfall_runoff(parent: Node3D, base: Vector3, side: int) -> void:
-	# Shallow runoff, separate from the grassy central road and collision.
+	# Turn each cascade outward along the front foot of its own mountain.
+	# The former forward-running strip is deliberately not generated.
 	var mobile := OS.has_feature("mobile")
-	var rows := 20 if mobile else 48
-	var columns := 6 if mobile else 14
+	var rows := 44 if mobile else 100
+	var columns := 4 if mobile else 8
+	var outward := float(side)
+	var start_x := base.x-outward*2.6
+	var end_x := outward*147.0
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	for row in range(rows):
@@ -386,9 +390,12 @@ func build_waterfall_runoff(parent: Node3D, base: Vector3, side: int) -> void:
 			for offset in [Vector2i(0,0),Vector2i(1,0),Vector2i(0,1),Vector2i(1,0),Vector2i(1,1),Vector2i(0,1)]:
 				var t := float(row+offset.y)/rows
 				var u := float(col+offset.x)/columns
-				var width := lerpf(7.0,4.5,t)+sin(t*PI)*2.0
-				var x := base.x+float(side)*(t*8.0+sin(t*PI)*2.0)+(u-0.5)*width
-				var z := base.z-0.8+t*33.0
+				var x := lerpf(start_x,end_x,t)
+				# Rounded bend at the impact; the rest hugs the mountain's
+				# front rim (z about -102), never projecting into the plaza.
+				var center_z := base.z+0.7-1.1*smoothstep(0.04,0.28,t)+0.55*sin(t*PI*2.0)-0.8*smoothstep(0.82,1.0,t)
+				var width := lerpf(5.6,3.8,t)*(1.0-0.24*smoothstep(0.91,1.0,t))
+				var z := center_z+(u-0.5)*width
 				var y := waterfall_ground_surface(x,z)+0.18
 				st.set_uv(Vector2(u,t))
 				st.add_vertex(Vector3(x,y,z))
@@ -404,7 +411,10 @@ func build_waterfall_runoff(parent: Node3D, base: Vector3, side: int) -> void:
 	mat.set_shader_parameter("river_surface",true)
 	runoff.material_override = mat
 	runoff.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	runoff.set_meta("flow_start",Vector3(start_x,waterfall_ground_surface(start_x,base.z),base.z))
+	runoff.set_meta("flow_end",Vector3(end_x,waterfall_ground_surface(end_x,base.z),base.z))
 	parent.add_child(runoff)
+
 
 func add_waterfall_mist(parent: Node3D, base: Vector3) -> void:
 	var mist := CPUParticles3D.new()
