@@ -1254,8 +1254,8 @@ func _physics_process(delta):
 		player.position.x = clampf(player.position.x, BOSS_CENTER.x - BOSS_HALF + 1.0, BOSS_CENTER.x + BOSS_HALF - 1.0)
 		player.position.z = clampf(player.position.z, BOSS_CENTER.z - BOSS_HALF + 1.0, BOSS_CENTER.z + BOSS_HALF - 1.0)
 	else:
-		player.position.x = clampf(player.position.x, -139.0, 139.0)
-		player.position.z = clampf(player.position.z, -139.0, 139.0)
+		player.position.x = clampf(player.position.x, -299.0, 299.0)
+		player.position.z = clampf(player.position.z, -299.0, 299.0)
 	if player.position.y < -10:
 		player.position = (BOSS_CENTER if current_map == "bosses" else Vector3.ZERO) + Vector3(0,0.65,0)
 		player.velocity = Vector3.ZERO
@@ -2097,9 +2097,6 @@ func create_valoria():
 	add_child(ramp_body)
 	# Original Valoria temple, assembled from modular geometry and the supplied PBR materials.
 	map_box("TempleFoundation", Vector3(0,0.55,-34), Vector3(22,1.1,15), dark_stone)
-	map_box("TempleBackWall", Vector3(0,3.6,-40.2), Vector3(19,5.0,0.65), wood).visible = false
-	map_box("TempleLeftWall", Vector3(-9.5,3.6,-35), Vector3(0.65,5.0,10), wood).visible = false
-	map_box("TempleRightWall", Vector3(9.5,3.6,-35), Vector3(0.65,5.0,10), wood).visible = false
 	valoria_visual.build_own_temple(self)
 	create_portal_guard()
 	create_test_monster()
