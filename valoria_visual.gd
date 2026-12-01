@@ -1,5 +1,5 @@
 extends RefCounted
-# Pure visual changes: no collision shapes, NPC placement or map coordinates.
+# Valoria scenery, terrain collision and castle architecture.
 var materials: Dictionary = {}
 var imported_models: Dictionary = {}
 
@@ -195,7 +195,7 @@ func place_model(parent: Node3D, file: String, label: String, pos: Vector3, dime
 	return holder
 
 func landscape_props(parent: Node3D) -> void:
-	# Castle temporarily disabled while the grassy approach is shaped.
+	build_hill_castle(parent)
 	# Trees live outside the central walkable road, in the same locations on PC and mobile.
 	for side in [-1.0,1.0]:
 		for i in range(2):
@@ -531,7 +531,8 @@ func build_walkable_terrain(ground: StaticBody3D) -> void:
 	ground.add_child(apron)
 	print("VALORIA WALKABLE TERRAIN: 598m playable, 600m terrain, matching slope collision")
 
-func castle_block(parent: Node3D, pos: Vector3, size: Vector3, mat: Material) -> void:
+# Simple collision for major architectural pieces; decorative details are visual only.
+func castle_block(parent: Node3D, pos: Vector3, size: Vector3, mat: Material, solid: bool = true) -> MeshInstance3D:
 	var node := MeshInstance3D.new()
 	var mesh := BoxMesh.new()
 	mesh.size = size
@@ -539,40 +540,119 @@ func castle_block(parent: Node3D, pos: Vector3, size: Vector3, mat: Material) ->
 	node.material_override = mat
 	parent.add_child(node)
 	node.position = pos
-	node.create_trimesh_collision()
+	if solid:
+		var body := StaticBody3D.new()
+		var shape := CollisionShape3D.new()
+		var box := BoxShape3D.new()
+		box.size = size
+		shape.shape = box
+		node.add_child(body)
+		body.add_child(shape)
+	return node
+
+func castle_spire(parent: Node3D, pos: Vector3, radius: float, height: float, mat: Material) -> void:
+	var mesh := CylinderMesh.new()
+	mesh.top_radius = 0.12
+	mesh.bottom_radius = radius
+	mesh.height = height
+	mesh.radial_segments = 8
+	mesh.rings = 1
+	var node := MeshInstance3D.new()
+	node.mesh = mesh
+	node.material_override = mat
+	parent.add_child(node)
+	node.position = pos
+
+func castle_tower(parent: Node3D, x: float, z: float, width: float, height: float, stone: Material, gold: Material, roof: Material, glow: Material) -> void:
+	castle_block(parent,Vector3(x,height*0.5,z),Vector3(width,height,width),stone)
+	castle_block(parent,Vector3(x,height-0.35,z),Vector3(width+0.65,0.55,width+0.65),gold,false)
+	castle_block(parent,Vector3(x,height+0.35,z),Vector3(width+1.0,0.5,width+1.0),stone,false)
+	castle_spire(parent,Vector3(x,height+width*0.60,z),width*0.84,width*1.12,roof)
+	castle_spire(parent,Vector3(x,height+width*1.25,z),0.32,width*0.32,gold)
+	for level in range(2):
+		var y := height*(0.48+0.29*float(level))
+		castle_block(parent,Vector3(x,y,z+width*0.5+0.03),Vector3(0.85,2.25,0.15),gold,false)
+		castle_block(parent,Vector3(x,y,z+width*0.5+0.13),Vector3(0.58,1.85,0.08),glow,false)
 
 func build_hill_castle(parent: Node3D) -> void:
 	var castle := Node3D.new()
 	castle.name = "HillCastle"
 	parent.add_child(castle)
-	castle.position = Vector3(0,18,-92)
-	var stone := material("stone_block_wall",Color(0.76,0.77,0.79),0.38)
+	# Beyond the mountain range, on the high end of the existing grassy road.
+	castle.position = Vector3(0,68.5,-277)
+	var stone := material("stone_block_wall",Color(0.93,0.93,0.96),0.38)
+	var gold := solid_material(Color(0.78,0.51,0.17),0.42,0.35)
+	var roof := material("grey_roof_01",Color(0.20,0.27,0.42),0.45)
+	var blue := solid_material(Color(0.035,0.12,0.38))
+	var glow := solid_material(Color(1.0,0.66,0.24))
+	glow.emission_enabled = true
+	glow.emission = Color(1.0,0.55,0.12)
+	glow.emission_energy_multiplier = 1.5
+	var crystal := solid_material(Color(0.12,0.66,1.0),0.25)
+	crystal.emission_enabled = true
+	crystal.emission = Color(0.10,0.52,1.0)
+	crystal.emission_energy_multiplier = 1.6
+	var paving := material("stone_tiles",Color(0.87,0.87,0.89),0.24)
+	if OS.has_feature("mobile"):
+		stone.normal_enabled = false
+		roof.normal_enabled = false
+		paving.normal_enabled = false
+	# Deep foundation follows the site without altering the terrain mesh.
+	castle_block(castle,Vector3(0,-15.0,-1),Vector3(52,30,30),stone)
+	castle_block(castle,Vector3(0,0.1,-1),Vector3(52,0.2,30),paving)
+	# Approach ramp overlaps the grassy slope and meets the open gate.
+	var front_z := -248.0
+	var rear_z := -263.0
+	var front_y := valley_height(0,front_z)+0.2
+	var rear_y := 68.75
+	var angle := atan2(rear_y-front_y,front_z-rear_z)
+	var ramp_length := Vector2(front_z-rear_z,rear_y-front_y).length()
+	var ramp_pos := Vector3(0,(front_y+rear_y)*0.5-68.5,(front_z+rear_z)*0.5+277.0)-Vector3(0,cos(angle),sin(angle))*0.3
+	var ramp := castle_block(castle,ramp_pos,Vector3(10,0.6,ramp_length+0.2),paving)
+	ramp.rotation.x = angle
+	# Front wall, open central arch, side walls and rear enclosure.
 	for side in [-1.0,1.0]:
-		var x: float = float(side)*15.0
-		castle_block(castle,Vector3(x,4,0),Vector3(2,8,12),stone)
-		castle_block(castle,Vector3(float(side)*9.0,4,6),Vector3(12,8,2),stone)
-		for depth in [-6.0,6.0]:
-			var z: float = float(depth)
-			var tower := MeshInstance3D.new()
-			var cylinder := CylinderMesh.new()
-			cylinder.top_radius = 3.0
-			cylinder.bottom_radius = 3.4
-			cylinder.height = 15.0
-			cylinder.radial_segments = 20
-			tower.mesh = cylinder
-			tower.material_override = stone
-			castle.add_child(tower)
-			tower.position = Vector3(x,7.5,z)
-			tower.create_trimesh_collision()
-			for i in range(8):
-				var angle := TAU*float(i)/8.0
-				castle_block(castle,Vector3(x+cos(angle)*2.5,15.6,z+sin(angle)*2.5),Vector3(1.3,1.2,1.3),stone)
-		for i in range(5):
-			castle_block(castle,Vector3(float(side)*(4.0+float(i)*2.2),8.6,6),Vector3(1.1,1.2,2),stone)
-	castle_block(castle,Vector3(0,4,-6),Vector3(30,8,2),stone)
-	castle_block(castle,Vector3(0,7,6),Vector3(6,2,2),stone)
-	for i in range(13):
-		castle_block(castle,Vector3(-13.2+float(i)*2.2,8.6,-6),Vector3(1.1,1.2,2),stone)
+		var sign_x := float(side)
+		castle_block(castle,Vector3(sign_x*14,5.5,12),Vector3(20,10.6,2.0),stone)
+		castle_block(castle,Vector3(sign_x*14,11.0,12),Vector3(20,0.4,2.25),gold,false)
+		castle_block(castle,Vector3(sign_x*24,5.5,-1),Vector3(2,10.6,26),stone)
+		castle_block(castle,Vector3(sign_x*24,11.0,-1),Vector3(2.25,0.4,26),gold,false)
+		for depth in [-12.0,12.0]:
+			castle_tower(castle,sign_x*23,float(depth),5.0,18.0 if float(depth)>0.0 else 15.0,stone,gold,roof,glow)
+		for i in range(4):
+			castle_block(castle,Vector3(sign_x*(6.5+float(i)*4.1),11.8,12),Vector3(1.7,1.4,2.0),stone,false)
+		# Royal banners and warm entrance panels.
+		castle_block(castle,Vector3(sign_x*10,6.5,13.06),Vector3(2.8,5.5,0.16),blue,false)
+		castle_block(castle,Vector3(sign_x*10,6.8,13.17),Vector3(0.45,2.5,0.1),gold,false)
+		castle_block(castle,Vector3(sign_x*10,7.4,13.18),Vector3(1.4,0.4,0.1),gold,false)
+		castle_block(castle,Vector3(sign_x*4.2,4.4,12),Vector3(1.4,8.4,2.5),stone)
+		castle_block(castle,Vector3(sign_x*4.2,4.4,13.35),Vector3(0.4,8.2,0.25),gold,false)
+		castle_block(castle,Vector3(sign_x*6,2.8,13.2),Vector3(0.7,1.6,0.32),glow,false)
+		if not OS.has_feature("mobile"):
+			var light := OmniLight3D.new()
+			light.light_color = Color(1.0,0.68,0.30)
+			light.light_energy = 2.0
+			light.omni_range = 9.0
+			light.shadow_enabled = false
+			castle.add_child(light)
+			light.position = Vector3(sign_x*6,3.2,14)
+	# Segmented arch frame with a clear opening for players.
+	for i in range(9):
+		var theta := PI*float(i)/8.0
+		var arch := castle_block(castle,Vector3(cos(theta)*4.2,8.35+sin(theta)*3.2,12),Vector3(1.65,1.45,2.5),stone,false)
+		arch.rotation.z = theta-PI*0.5
+		var trim := castle_block(castle,Vector3(cos(theta)*4.2,8.35+sin(theta)*3.2,13.35),Vector3(1.65,0.33,0.25),gold,false)
+		trim.rotation.z = theta-PI*0.5
+	castle_block(castle,Vector3(0,12.2,12),Vector3(9,1.0,2),stone)
+	castle_block(castle,Vector3(0,5.5,-14),Vector3(46,10.6,2),stone)
+	# Central fantasy palace rises behind the open courtyard.
+	for side in [-1.0,1.0]:
+		castle_tower(castle,float(side)*7.5,-9.5,5.5,23.0,stone,gold,roof,glow)
+	castle_block(castle,Vector3(0,9.0,-9.5),Vector3(10,17.6,7.0),stone)
+	castle_tower(castle,0,-10,7.5,31.0,stone,gold,roof,glow)
+	castle_block(castle,Vector3(0,24.0,-6.17),Vector3(2.7,8.0,0.25),gold,false)
+	castle_block(castle,Vector3(0,24.0,-5.99),Vector3(1.8,7.0,0.20),crystal,false)
+	print("VALORIA: hill fantasy castle built at ",castle.position)
 
 # Open-ended rock tunnel, following the existing grassy terrain.
 func build_mountain_tunnel(parent: Node3D, rock: Material) -> void:
