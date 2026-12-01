@@ -67,13 +67,14 @@ func mountain_height(x: float, z: float, noise: FastNoiseLite) -> float:
 	# Fade the outer rim into the actual valley elevation instead of floating above it.
 	var edge := minf(150.0-absf(x),minf(z+188.0,-102.0-z))
 	var join := smoothstep(0.0,9.0,edge)
-	return valley_height(x,z)-0.12+maxf(0.0,h*(0.86+0.18*detail+0.11*ridge))*join
+	var corridor_edge := smoothstep(12.0,24.0,absf(x))
+	return valley_height(x,z)-0.12+maxf(0.0,h*(0.86+0.18*detail+0.11*ridge))*join*corridor_edge
 
 func mountains(parent: Node3D) -> void:
 	var noise := FastNoiseLite.new()
 	noise.seed=4108
 	noise.frequency=0.065
-	var step_size := 4.0 if OS.has_feature("mobile") else 1.5
+	var step_size := 6.0 if OS.has_feature("mobile") else 2.0
 	var nx := int(300.0/step_size)
 	var nz := int(88.0/step_size)
 	var heights := PackedFloat32Array()
@@ -104,7 +105,7 @@ func mountains(parent: Node3D) -> void:
 	var node := MeshInstance3D.new()
 	node.name="ValoriaRockyMountains"
 	node.mesh=st.commit()
-	var mat := material("rock_wall_09",Color(0.76,0.80,0.79),0.11)
+	var mat := material("rock_wall_09",Color(0.92,0.94,0.91),0.24)
 	mat.cull_mode=BaseMaterial3D.CULL_DISABLED
 	node.material_override=mat
 	parent.add_child(node)
@@ -205,7 +206,7 @@ func landscape_props(parent: Node3D) -> void:
 
 # Sample the same triangles as the visible mountain, including mobile's coarser grid.
 func mountain_surface(x: float, z: float, noise: FastNoiseLite) -> float:
-	var step := 4.0 if OS.has_feature("mobile") else 1.5
+	var step := 6.0 if OS.has_feature("mobile") else 2.0
 	var end_x := -150.0+floorf(300.0/step)*step
 	var end_z := -188.0+floorf(88.0/step)*step
 	if x < -150.0 or x >= end_x or z < -188.0 or z >= end_z:
@@ -481,11 +482,13 @@ func valley_height(x: float, z: float) -> float:
 	var fall := smoothstep(0.0,70.0,outer)
 	var detail := sin(x*0.055)*cos(z*0.048)*0.45
 	var hill := 18.0 * smoothstep(0.0,1.0,clampf((-z-45.0)/40.0,0.0,1.0)) * (1.0-smoothstep(19.0,42.0+18.0*smoothstep(85.0,125.0,-z),absf(x))) * (1.0-smoothstep(155.0,185.0,-z))
-	return -5.8*fall + detail*fall*(1.0-fall) + hill
+	var road_weight := 1.0-smoothstep(12.0,30.0,absf(x))
+	var road_rise := 18.0*smoothstep(45.0,85.0,-z)+30.0*smoothstep(85.0,205.0,-z)
+	return lerpf(-5.8*fall + detail*fall*(1.0-fall) + hill, road_rise, road_weight*smoothstep(45.0,85.0,-z))
 
 func build_walkable_terrain(ground: StaticBody3D) -> void:
-	var step := 5.0
-	var count := 120
+	var step := 10.0 if OS.has_feature("mobile") else 5.0
+	var count := int(600.0/step)
 	var extent := 300.0
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
@@ -505,8 +508,11 @@ func build_walkable_terrain(ground: StaticBody3D) -> void:
 	var terrain := MeshInstance3D.new()
 	terrain.name = "RealValleyMesh"
 	terrain.mesh = mesh
-	var grass := material("grass_ground",Color(0.73,0.79,0.66),0.22)
-	grass.normal_scale = 0.12
+	var grass := material("grass_ground",Color(0.82,1.0,0.70),0.45)
+	grass.normal_scale = 0.24
+	if OS.has_feature("mobile"):
+		grass.normal_enabled = false
+		grass.roughness_texture = null
 	terrain.material_override = grass
 	ground.add_child(terrain)
 	var collision := CollisionShape3D.new()
