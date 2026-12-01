@@ -205,7 +205,7 @@ func hide_house_vegetation(model: Node3D, holder: Node3D, total: AABB) -> void:
 		var hidden_count := 0
 		for surface in range(part.mesh.get_surface_count()):
 			var mat := part.get_active_material(surface)
-			var surface_named := house_vegetation_name(part.mesh.surface_get_name(surface)) if part.mesh is ArrayMesh else false
+			var surface_named := house_vegetation_name((part.mesh as ArrayMesh).surface_get_name(surface)) if part.mesh is ArrayMesh else false
 			if mat != null:
 				surface_named = surface_named or house_vegetation_name(mat.resource_name)
 			if surface_named or (compact and low and house_green_material(mat)):
