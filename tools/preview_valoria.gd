@@ -58,14 +58,14 @@ func capture():
 		quit(1)
 		return
 	var query := PhysicsRayQueryParameters3D.create(Vector3(125,10,115),Vector3(125,-9,115))
-	var hit := world.get_world_3d().direct_space_state.intersect_ray(query)
+	var hit: Dictionary = world.get_world_3d().direct_space_state.intersect_ray(query)
 	if hit.is_empty() or hit.get("collider") != terrain or hit["position"].y > -1.0 or hit["position"].y < -8.0:
 		push_error("Walkable valley raycast failed: "+str(hit))
 		quit(1)
 		return
 	print("VALORIA VALLEY COLLISION PASS ",hit["position"])
 	var grass_query := PhysicsRayQueryParameters3D.create(Vector3(7,5,8),Vector3(7,-2,8))
-	var grass_hit := world.get_world_3d().direct_space_state.intersect_ray(grass_query)
+	var grass_hit: Dictionary = world.get_world_3d().direct_space_state.intersect_ray(grass_query)
 	if grass_hit.is_empty() or grass_hit.get("collider") != terrain:
 		push_error("Grass plaza collision failed: "+str(grass_hit))
 		quit(1)
