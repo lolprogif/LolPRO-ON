@@ -16,17 +16,17 @@ func material(asset: String, tint: Color, tiling: float) -> StandardMaterial3D:
 	var mat := StandardMaterial3D.new()
 	mat.albedo_color = tint
 	mat.roughness = 0.92
-	mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS if OS.has_feature("mobile") else BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 	mat.uv1_triplanar = true
 	mat.uv1_world_triplanar = true
 	mat.uv1_scale = Vector3.ONE * tiling
 	mat.albedo_texture = texture_for(asset,"albedo")
-	var normal := texture_for(asset,"normal")
+	var normal: Texture2D = null if OS.has_feature("mobile") else texture_for(asset,"normal")
 	if normal != null:
 		mat.normal_enabled = true
 		mat.normal_texture = normal
 		mat.normal_scale = 0.24
-	var rough := texture_for(asset,"rough")
+	var rough: Texture2D = null if OS.has_feature("mobile") else texture_for(asset,"rough")
 	if rough != null: mat.roughness_texture = rough
 	materials[key] = mat
 	return mat
@@ -165,6 +165,8 @@ func place_model(parent: Node3D, file: String, label: String, pos: Vector3, dime
 	for item in model.find_children("*","MeshInstance3D",true,false):
 		var mesh := item as MeshInstance3D
 		if mesh.mesh == null: continue
+		if OS.has_feature("mobile"):
+			mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		var bounds: AABB = (holder.global_transform.affine_inverse()*mesh.global_transform)*mesh.get_aabb()
 		merged = merged.merge(bounds) if found else bounds
 		found = true
@@ -248,8 +250,8 @@ func build_mountain_waterfall(parent: Node3D,x: float,side: int) -> void:
 	var fall_z := peak_z + 1.5
 	var source := Vector3(x,peak_y+0.5,fall_z)
 	var base := Vector3(x,valley_height(x,-99.0)+0.12,-99.0)
-	var rows := 64
-	var columns := 12
+	var rows := 24 if OS.has_feature("mobile") else 64
+	var columns := 4 if OS.has_feature("mobile") else 12
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	for row in range(rows):
@@ -270,12 +272,13 @@ func build_mountain_waterfall(parent: Node3D,x: float,side: int) -> void:
 	water.mesh = st.commit()
 	var mat := ShaderMaterial.new()
 	mat.shader = preload("res://assets/valoria_waterfall.gdshader")
+	mat.set_shader_parameter("mobile_light",OS.has_feature("mobile"))
 	water.material_override = mat
 	water.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	water.set_meta("source_point",source)
 	water.set_meta("base_point",base)
 	parent.add_child(water)
-	add_waterfall_mist(parent,base)
+	if not OS.has_feature("mobile"): add_waterfall_mist(parent,base)
 	print("VALORIA WATERFALL ",side," vertical source=",source," base=",base)
 
 func add_waterfall_mist(parent: Node3D, base: Vector3) -> void:
@@ -351,7 +354,7 @@ func temple_beam(parent: Node3D, a: Vector3, b: Vector3, radius: float, mat: Mat
 	mesh.top_radius = radius
 	mesh.bottom_radius = radius
 	mesh.height = delta.length()
-	mesh.radial_segments = 6
+	mesh.radial_segments = 4 if OS.has_feature("mobile") else 6
 	beam.mesh = mesh
 	beam.material_override = mat
 	parent.add_child(beam)
@@ -372,8 +375,8 @@ func roof_point(side: int, s: float, t: float, width: float, depth: float, rise:
 func own_roof(parent: Node3D, y: float, width: float, depth: float, rise: float, tile: Material, edge: Material, ridge: Material) -> void:
 	var surface := SurfaceTool.new()
 	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var along := 16
-	var up := 8
+	var along := 8 if OS.has_feature("mobile") else 16
+	var up := 4 if OS.has_feature("mobile") else 8
 	var base := Vector3(0,y,0)
 	for side in range(4):
 		for i in range(along):

@@ -43,11 +43,14 @@ def main():
                 folder = OUT / quality
                 folder.mkdir(parents=True, exist_ok=True)
                 for kind in ("albedo","normal","rough"):
+                    if quality == "mobile" and kind != "albedo":
+                        continue
                     if kind not in maps:
                         print("Optional map unavailable:", asset, kind)
                         continue
                     im = maps[kind].copy()
-                    im.thumbnail((limit,limit), Image.Resampling.LANCZOS)
+                    size = 512 if quality == "mobile" and asset in ("medieval_wood","grey_roof_01","stone_block_wall") else limit
+                    im.thumbnail((size,size), Image.Resampling.LANCZOS)
                     im.save(folder / (asset+"_"+kind+".jpg"), quality=92 if kind=="normal" else 88, subsampling=0 if kind=="normal" else 2)
     print("Valoria PBR textures prepared")
 

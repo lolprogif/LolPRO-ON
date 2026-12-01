@@ -145,7 +145,11 @@ func _ready():
 	graphics_sun = sun
 	var graphics_config := ConfigFile.new()
 	graphics_config.load("user://graphics.cfg")
-	apply_graphics(int(graphics_config.get_value("graphics","quality",1 if OS.has_feature("mobile") else 2)))
+	var initial_quality := int(graphics_config.get_value("graphics","quality",1 if OS.has_feature("mobile") else 2))
+	# One-time mobile migration from old Ultra settings; user can change again.
+	if OS.has_feature("mobile") and not bool(graphics_config.get_value("graphics","mobile_optimized",false)):
+		initial_quality = mini(initial_quality,1)
+	apply_graphics(initial_quality)
 	var ground := StaticBody3D.new()
 	ground.name = "ValoriaTerrain"
 	add_child(ground)
@@ -2148,6 +2152,7 @@ func castle_stone(color: Color) -> StandardMaterial3D:
 	return mat
 
 func temple_light(pos: Vector3, tint: Color, energy: float, reach: float):
+	if OS.has_feature("mobile") and pos.x != 0.0: return
 	var light := OmniLight3D.new()
 	light.light_color = tint
 	light.light_energy = energy
@@ -2564,7 +2569,8 @@ func cast_spell(index: int, actor: Node3D = null, apply_damage: bool = true) -> 
 func apply_graphics(quality: int) -> void:
 	graphics_quality = clampi(quality,0,3)
 	var q := graphics_quality
-	graphics_sun.shadow_enabled = q >= 1
+	var mobile := OS.has_feature("mobile")
+	graphics_sun.shadow_enabled = q >= (2 if mobile else 1)
 	graphics_sun.directional_shadow_max_distance = [25.0,45.0,80.0,120.0][q]
 	graphics_sun.light_color = Color(1.0,0.93,0.81)
 	graphics_sun.light_energy = 1.15
@@ -2577,9 +2583,18 @@ func apply_graphics(quality: int) -> void:
 	graphics_environment.adjustment_contrast = 1.08
 	graphics_environment.adjustment_saturation = 1.10
 	apply_map_atmosphere()
-	get_viewport().msaa_3d = [Viewport.MSAA_DISABLED,Viewport.MSAA_DISABLED,Viewport.MSAA_2X,Viewport.MSAA_4X][q]
+	if mobile:
+		# Render 3D at lower resolution without scaling the HUD.
+		get_viewport().scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
+		get_viewport().scaling_3d_scale = [0.55,0.70,0.85,1.0][q]
+		get_viewport().msaa_3d = Viewport.MSAA_2X if q == 3 else Viewport.MSAA_DISABLED
+		Engine.max_fps = 30 if q <= 1 else 60
+		graphics_sun.directional_shadow_max_distance = [20.0,30.0,45.0,65.0][q]
+	else:
+		get_viewport().msaa_3d = [Viewport.MSAA_DISABLED,Viewport.MSAA_DISABLED,Viewport.MSAA_2X,Viewport.MSAA_4X][q]
 	var cfg := ConfigFile.new()
 	cfg.set_value("graphics","quality",q)
+	if mobile: cfg.set_value("graphics","mobile_optimized",true)
 	cfg.save("user://graphics.cfg")
 
 func apply_map_atmosphere() -> void:

@@ -22,18 +22,19 @@ var pending := {}
 var primed := {}
 const RATE := 16000
 # PCM16 mono at 16 kHz. Keep wire protocol compatible with current server.
-const PREBUFFER := 4800
-const MOBILE_PREBUFFER := 6400
-const MAX_PENDING := 16000
+const PREBUFFER := 2400
+const MOBILE_PREBUFFER := 3200
+const MAX_PENDING := 11200
 const SEND_INTERVAL := 0.05
 const MAX_SEND_BYTES := 12000
 const MAX_OUTGOING_BYTES := 32000
-const PLAY_AHEAD := 8000
-const MOBILE_PLAY_AHEAD := 11200
+const PLAY_AHEAD := 4800
+const MOBILE_PLAY_AHEAD := 6400
 const FADE_FRAMES := 160
 var last_samples := {}
 var last_packet_ms := {}
 var rebuffer_count := {}
+var stable_packets := {}
 var fade_remaining := {}
 var mic_dc := 0.0
 var output_bus := -1
@@ -67,6 +68,7 @@ func _ready():
 			last_samples.clear()
 			last_packet_ms.clear()
 			rebuffer_count.clear()
+			stable_packets.clear()
 			fade_remaining.clear())
 	var slider := HSlider.new()
 	slider.max_value = 1.0
@@ -275,6 +277,10 @@ func received(result: int, code: int, _headers: PackedStringArray, body: PackedB
 			queue = queue.slice(queue.size()-MAX_PENDING*2)
 		pending[id] = queue
 		last_packet_ms[id] = Time.get_ticks_msec()
+		stable_packets[id] = int(stable_packets.get(id,0))+1
+		if int(stable_packets[id]) >= 40:
+			rebuffer_count[id] = maxi(0,int(rebuffer_count.get(id,0))-1)
+			stable_packets[id] = 0
 		label_status.text = "Falando: "+name_text
 func pump_audio():
 	var mobile := OS.has_feature("mobile")
@@ -301,20 +307,24 @@ func pump_audio():
 			last_samples.erase(id)
 			last_packet_ms.erase(id)
 			rebuffer_count.erase(id)
+			stable_packets.erase(id)
 			fade_remaining.erase(id)
 			continue
 		# When a gap is imminent, fade to zero and re-prime rather than
 		# replaying isolated tiny bursts (the repeated thump on mobile).
 		if primed.get(id,false) and buffered < FADE_FRAMES and queue.is_empty():
 			primed[id] = false
-			rebuffer_count[id] = int(rebuffer_count.get(id,0))+1
+			if silence_ms < 250:
+				rebuffer_count[id] = mini(4,int(rebuffer_count.get(id,0))+1)
+				stable_packets[id] = 0
 		if not primed.get(id,false):
-			if queue.size() >= target*2 or (not queue.is_empty() and silence_ms > 400):
+			var adaptive_target := target+int(rebuffer_count.get(id,0))*640
+			if queue.size() >= adaptive_target*2 or (not queue.is_empty() and silence_ms > 230):
 				primed[id] = true
 				fade_remaining[id] = FADE_FRAMES
 			else:
 				# Feed continuous silence so the audio driver never starves.
-				var pad := mini(available,maxi(0,1600-buffered))
+				var pad := mini(available,maxi(0,640-buffered))
 				if pad > 0:
 					var quiet := PackedVector2Array()
 					quiet.resize(pad)
@@ -325,7 +335,7 @@ func pump_audio():
 					if playback.push_buffer(quiet):
 						last_samples[id] = quiet[pad-1].x
 				continue
-		var count := mini(int(queue.size()/2.0),mini(available,maxi(0,ahead-buffered)))
+		var count := mini(int(queue.size()/2.0),mini(available,maxi(0,ahead+int(rebuffer_count.get(id,0))*640-buffered)))
 		if count <= 0: continue
 		var frames := PackedVector2Array()
 		frames.resize(count)

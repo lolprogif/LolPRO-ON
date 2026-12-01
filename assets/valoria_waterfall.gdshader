@@ -1,5 +1,6 @@
 shader_type spatial;
 render_mode unshaded, cull_disabled, blend_mix, shadows_disabled;
+uniform bool mobile_light = false;
 float hash21(vec2 p) {
 	return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);
 }
@@ -11,7 +12,7 @@ float noise2(vec2 p) {
 void fragment() {
 	float t=TIME*0.8;
 	float w=noise2(vec2(UV.x*8.0,UV.y*9.0-t*3.0));
-	float fine=noise2(vec2(UV.x*42.0+w*1.5,UV.y*15.0-t*7.0));
+	float fine=mobile_light ? w : noise2(vec2(UV.x*42.0+w*1.5,UV.y*15.0-t*7.0));
 	float streak=noise2(vec2(UV.x*19.0+0.2*w,UV.y*5.0-t*2.5));
 	float foam=smoothstep(0.23,0.82,streak*0.55+fine*0.45);
 	float edge=smoothstep(0.0,0.17,UV.x)*smoothstep(0.0,0.17,1.0-UV.x);
