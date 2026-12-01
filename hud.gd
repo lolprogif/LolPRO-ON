@@ -487,6 +487,9 @@ func open_update_panel() -> void:
 	check_for_updates()
 
 func check_for_updates() -> void:
+	if OS.has_feature("android"):
+		get_node("/root/AndroidUpdater").check(true)
+		return
 	if update_req.get_http_client_status() != HTTPClient.STATUS_DISCONNECTED or update_download_active:
 		return
 	if is_instance_valid(update_status):
