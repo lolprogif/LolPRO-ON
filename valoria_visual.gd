@@ -272,7 +272,41 @@ func build_mountain_waterfall(parent: Node3D,x: float,side: int) -> void:
 	water.set_meta("source_point",waterfall_point(x,start_z,noise))
 	water.set_meta("base_point",waterfall_point(x,end_z,noise))
 	parent.add_child(water)
+	add_waterfall_mist(parent,water.get_meta("base_point"))
 	print("VALORIA WATERFALL ",side," crest=",peak_y," start=",water.get_meta("source_point")," base=",water.get_meta("base_point"))
+
+func add_waterfall_mist(parent: Node3D, base: Vector3) -> void:
+	var mist := CPUParticles3D.new()
+	mist.name = "WaterfallImpactMist"
+	mist.amount = 48 if OS.has_feature("mobile") else 120
+	mist.lifetime = 2.8
+	mist.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+	mist.emission_box_extents = Vector3(2.1,0.25,1.2)
+	mist.direction = Vector3.UP
+	mist.spread = 75.0
+	mist.gravity = Vector3(0,-0.35,0)
+	mist.initial_velocity_min = 0.8
+	mist.initial_velocity_max = 2.6
+	mist.scale_amount_min = 0.5
+	mist.scale_amount_max = 1.8
+	var quad := QuadMesh.new()
+	quad.size = Vector2(2.0,2.0)
+	var mat := StandardMaterial3D.new()
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	var gradient := Gradient.new()
+	gradient.colors = PackedColorArray([Color(0.8,0.9,1.0,0.25),Color(0.8,0.9,1.0,0.0)])
+	var tex := GradientTexture2D.new()
+	tex.gradient = gradient
+	tex.fill = GradientTexture2D.FILL_RADIAL
+	tex.fill_from = Vector2(0.5,0.5)
+	tex.fill_to = Vector2(1.0,0.5)
+	mat.albedo_texture = tex
+	quad.material = mat
+	mist.mesh = quad
+	parent.add_child(mist)
+	mist.position = base + Vector3(0,0.4,0)
 
 func lantern_housing(parent: Node3D, pos: Vector3) -> void:
 	var metal := StandardMaterial3D.new()
@@ -486,4 +520,4 @@ func build_walkable_terrain(ground: StaticBody3D) -> void:
 	apron.material_override = grass
 	apron.position.y = -5.86
 	ground.add_child(apron)
-	print("VALORIA WALKABLE TERRAIN: 278m playable, 600m terrain, matching slope collision")
+	print("VALORIA WALKABLE TERRAIN: 598m playable, 600m terrain, matching slope collision")
