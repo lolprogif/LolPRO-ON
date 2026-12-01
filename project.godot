@@ -3,6 +3,9 @@ config_version=5
 config/name="LolPRO-ON"
 config/version="0.9"
 run/main_scene="res://Login.tscn"
+[autoload]
+AndroidUpdater="*res://android_updater.gd"
+
 [rendering]
 renderer/rendering_method="gl_compatibility"
 renderer/rendering_method.mobile="gl_compatibility"
