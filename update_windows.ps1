@@ -53,8 +53,24 @@ try {
   Expand-Archive -Path $zip -DestinationPath $tmp -Force
   $source = $tmp
   $nested = Get-ChildItem $tmp -Directory | Select-Object -First 1
-  if ($nested -and -not (Test-Path (Join-Path $tmp $ExeName))) {
+  if ($nested -and -not (Test-Path (Join-Path $tmp $ExeName)) -and -not (Test-Path (Join-Path $tmp "delta.json"))) {
     $source = $nested.FullName
+  }
+  # Reconstruct the new executable before modifying the installed game.
+  $deltaManifest = Join-Path $source "delta.json"
+  if (Test-Path -LiteralPath $deltaManifest) {
+    $delta = Get-Content -LiteralPath $deltaManifest -Raw | ConvertFrom-Json
+    $oldExe = Join-Path $InstallDir $ExeName
+    $newExe = Join-Path $source $ExeName
+    $deltaTool = Get-ChildItem (Join-Path $source "delta-tool") -Filter xdelta3.exe -Recurse | Select-Object -First 1
+    if (-not $deltaTool -or (Get-FileHash -LiteralPath $oldExe -Algorithm SHA256).Hash -ne $delta.base_sha256) {
+      throw "A base nao corresponde ao pacote incremental. Abra o jogo e atualize novamente para baixar o pacote completo."
+    }
+    & $deltaTool.FullName -d -s $oldExe (Join-Path $source "game.xdelta") $newExe
+    if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $newExe) -or (Get-FileHash -LiteralPath $newExe -Algorithm SHA256).Hash -ne $delta.target_sha256) {
+      throw "Falha ao reconstruir ou verificar o executavel incremental."
+    }
+    Remove-Item -LiteralPath $deltaManifest, (Join-Path $source "game.xdelta"), (Join-Path $source "delta-tool") -Recurse -Force
   }
   if (-not (Test-Path (Join-Path $source $ExeName))) {
     throw "O executavel principal nao foi encontrado no pacote."
@@ -67,13 +83,31 @@ try {
 
   # Nunca substitui banco local de contas, arquivos de usuario ou configuracoes.
   $protected = @("accounts.sqlite3", "user", "userdata", "saves", "config")
-  Get-ChildItem $source -Force | Where-Object { $protected -notcontains $_.Name.ToLowerInvariant() } | ForEach-Object {
+  # Keep the previous executable until the replacement is in place.
+  $installedExe = Join-Path $InstallDir $ExeName
+  $backupExe = "$installedExe.update-backup"
+  Get-ChildItem $source -Force | Where-Object { $protected -notcontains $_.Name.ToLowerInvariant() -and $_.Name -ne $ExeName } | ForEach-Object {
     Copy-Item $_.FullName -Destination $InstallDir -Recurse -Force
   }
+  if (Test-Path -LiteralPath $backupExe) { Remove-Item -LiteralPath $backupExe -Force }
+  Move-Item -LiteralPath $installedExe -Destination $backupExe
+  try {
+    Copy-Item -LiteralPath (Join-Path $source $ExeName) -Destination $installedExe -Force
+  } catch {
+    if (Test-Path -LiteralPath $installedExe) { Remove-Item -LiteralPath $installedExe -Force }
+    Move-Item -LiteralPath $backupExe -Destination $installedExe -Force
+    throw
+  }
+  Remove-Item -LiteralPath $backupExe -Force -ErrorAction SilentlyContinue
 
   Remove-Item $zip -Force -ErrorAction SilentlyContinue
   Start-Process -FilePath (Join-Path $InstallDir $ExeName) -WorkingDirectory $InstallDir
-} catch {
+ } catch {
+  if ($ZipPath -like "*-patch.zip") {
+    # Reject this patch on the next attempt and reopen the unmodified game.
+    try { [IO.File]::WriteAllText("$ZipPath.rejected", "retry full package") } catch {}
+    try { Start-Process -FilePath (Join-Path $InstallDir $ExeName) -WorkingDirectory $InstallDir } catch {}
+  }
   Add-Content -Path $log -Value ("{0} - {1}" -f (Get-Date -Format o), $_)
   # Abre um console visivel somente em caso de falha no atualizador.
   try {

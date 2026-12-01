@@ -119,6 +119,10 @@ var update_download_req := HTTPRequest.new()
 var update_download_path := ""
 var update_latest := ""
 var update_download_active := false
+const WindowsDownload = preload("res://windows_download.gd")
+var windows_download = WindowsDownload.new()
+var windows_choice: Dictionary = {}
+var windows_using_curl := false
 var update_status: Label
 var update_progress: ProgressBar
 const UPDATE_MANIFEST := "https://raw.githubusercontent.com/lolprogif/LolPRO-ON/main/latest.json"
@@ -139,7 +143,8 @@ func _ready():
 	update_req.timeout = 20
 	update_req.request_completed.connect(update_manifest_done)
 	add_child(update_download_req)
-	update_download_req.timeout = 300
+	update_download_req.timeout = 0
+	update_download_req.use_threads = true
 	update_download_req.request_completed.connect(update_download_done)
 	root = Control.new()
 	add_child(root)
@@ -495,7 +500,7 @@ func check_for_updates() -> void:
 		return
 	if is_instance_valid(update_status):
 		update_status.text = "Verificando atualizações..."
-	var err := update_req.request(UPDATE_MANIFEST, ["Cache-Control: no-cache"])
+	var err := update_req.request(UPDATE_MANIFEST + "?t=" + str(Time.get_unix_time_from_system()), ["Cache-Control: no-cache"])
 	if err != OK and is_instance_valid(update_status):
 		update_status.text = "Não foi possível consultar as atualizações."
 
@@ -522,7 +527,11 @@ func update_manifest_done(result: int, code: int, _headers: PackedStringArray, b
 		update_status.text = "A versão %s foi encontrada, mas o pacote ainda não foi publicado." % latest
 		return
 	if OS.get_name() == "Windows":
-		start_windows_update(download_url, latest)
+		windows_choice = WindowsDownload.choose(manifest, current_version, latest)
+		if windows_choice.is_empty():
+			update_status.text = "Endereço de atualização inválido."
+			return
+		start_windows_update(str(windows_choice.url), latest)
 	elif OS.has_feature("android"):
 		update_status.text = "Versão %s encontrada. Abrindo o APK; confirme a instalação." % latest
 		OS.shell_open(download_url)
@@ -534,17 +543,19 @@ func start_windows_update(download_url: String, latest: String) -> void:
 	if update_download_active:
 		return
 	update_latest = latest
-	update_download_path = OS.get_user_data_dir().path_join("LolPRO-ON-update.zip")
-	if FileAccess.file_exists(update_download_path):
-		DirAccess.remove_absolute(update_download_path)
+	update_download_path = str(windows_choice.path)
 	if is_instance_valid(update_progress):
 		update_progress.visible = true
 		update_progress.value = 0
 	if is_instance_valid(update_status):
 		update_status.text = "Baixando a versão %s... 0%%" % latest
 	update_download_active = true
+	windows_using_curl = windows_download.start(download_url, update_download_path, int(windows_choice.size))
+	if windows_using_curl:
+		return
+	# Fallback for Windows versions without curl: download the selected ZIP normally.
 	update_download_req.download_file = update_download_path
-	var err := update_download_req.request(download_url, ["Cache-Control: no-cache"])
+	var err := update_download_req.request(download_url)
 	if err != OK:
 		update_download_active = false
 		update_download_req.download_file = ""
@@ -553,13 +564,14 @@ func start_windows_update(download_url: String, latest: String) -> void:
 
 func update_download_done(result: int, code: int, _headers: PackedStringArray, _body: PackedByteArray) -> void:
 	update_download_active = false
+	windows_using_curl = false
 	update_download_req.download_file = ""
 	if result != HTTPRequest.RESULT_SUCCESS or code != 200 or not FileAccess.file_exists(update_download_path):
 		if is_instance_valid(update_status):
 			update_status.text = "Falha no download. O jogo continua aberto."
 		return
 	var file := FileAccess.open(update_download_path, FileAccess.READ)
-	if file == null or file.get_length() < 1024:
+	if file == null or file.get_length() < 1024 or (int(windows_choice.get("size", 0)) > 0 and file.get_length() != int(windows_choice.size)):
 		if is_instance_valid(update_status):
 			update_status.text = "Pacote incompleto ou inválido. O jogo continua aberto."
 		return
@@ -1112,14 +1124,19 @@ func _process(_delta):
 		rifle_crosshair.queue_redraw()
 	update_monster_target()
 	if update_download_active:
-		var total := update_download_req.get_body_size()
-		var received := update_download_req.get_downloaded_bytes()
-		if total > 0:
-			var percent := clampf(float(received) / float(total) * 100.0, 0.0, 99.0)
-			if is_instance_valid(update_progress):
-				update_progress.value = percent
-			if is_instance_valid(update_status):
-				update_status.text = "Baixando a versão %s... %d%%" % [update_latest, int(percent)]
+		var total: int = int(windows_choice.get("size", 0)) if windows_using_curl else update_download_req.get_body_size()
+		var received: int = windows_download.size_on_disk() if windows_using_curl else update_download_req.get_downloaded_bytes()
+		if total > 0 and is_instance_valid(update_progress):
+			update_progress.value = clampf(float(received) / float(total) * 100.0, 0.0, 99.0)
+		if is_instance_valid(update_status):
+			var kind := "Incremental" if bool(windows_choice.get("patch", false)) else "Completa"
+			update_status.text = "%s v%s • %s" % [kind, update_latest, windows_download.describe(received, total)]
+		if windows_using_curl:
+			var download_result: int = windows_download.poll()
+			if download_result == 0:
+				update_download_done(HTTPRequest.RESULT_SUCCESS, 200, PackedStringArray(), PackedByteArray())
+			elif download_result > 0:
+				update_download_done(HTTPRequest.RESULT_CANT_CONNECT, 0, PackedStringArray(), PackedByteArray())
 	if is_instance_valid(pet_model) and pet_model.visible:
 		var target: Vector3 = world.player.global_position + world.player.global_transform.basis * Vector3(1.2,1.0,1.0)
 		if pet_model.global_position.distance_to(target) > 12.0:
@@ -1547,3 +1564,6 @@ func _input(event):
 		var pointer: Vector2 = root.get_local_mouse_position() if event is InputEventMouseMotion else root.get_global_transform_with_canvas().affine_inverse() * event.position
 		p.position = (pointer-drag_offset).clamp(Vector2.ZERO,Vector2(maxf(0,root.size.x-p.size.x),maxf(0,root.size.y-p.size.y)))
 		get_viewport().set_input_as_handled()
+
+func _exit_tree() -> void:
+	windows_download.stop()

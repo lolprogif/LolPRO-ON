@@ -11,6 +11,10 @@ var update_download_req := HTTPRequest.new()
 var update_download_path := ""
 var update_latest := ""
 var update_download_active := false
+const WindowsDownload = preload("res://windows_download.gd")
+var windows_download = WindowsDownload.new()
+var windows_choice: Dictionary = {}
+var windows_using_curl := false
 const FloatingPanel = preload("res://floating_panel.gd")
 var update_progress_box: PanelContainer
 var download_progress: ProgressBar
@@ -54,7 +58,8 @@ func _ready():
 	update_req.timeout = 20
 	update_req.request_completed.connect(update_manifest_done)
 	add_child(update_download_req)
-	update_download_req.timeout = 300
+	update_download_req.timeout = 0
+	update_download_req.use_threads = true
 	update_download_req.request_completed.connect(update_download_done)
 
 	var bg := ColorRect.new()
@@ -312,7 +317,7 @@ func check_for_updates():
 		return
 	if update_req.get_http_client_status() != HTTPClient.STATUS_DISCONNECTED or update_download_active: return
 	status.text = "Verificando atualizações..."
-	var err := update_req.request(UPDATE_MANIFEST, ["Cache-Control: no-cache"])
+	var err := update_req.request(UPDATE_MANIFEST + "?t=" + str(Time.get_unix_time_from_system()), ["Cache-Control: no-cache"])
 	if err != OK: status.text = "Não foi possível consultar as atualizações."
 
 func update_manifest_done(result: int, code: int, _headers: PackedStringArray, body: PackedByteArray):
@@ -335,7 +340,11 @@ func update_manifest_done(result: int, code: int, _headers: PackedStringArray, b
 		status.text = "Nova versão %s encontrada, mas o pacote ainda não foi publicado." % latest
 		return
 	if OS.get_name() == "Windows":
-		start_windows_update(download_url, latest)
+		windows_choice = WindowsDownload.choose(manifest, CURRENT_VERSION, latest)
+		if windows_choice.is_empty():
+			status.text = "Endereço de atualização inválido."
+			return
+		start_windows_update(str(windows_choice.url), latest)
 	elif OS.has_feature("android"):
 		status.text = "Nova versão %s encontrada. Abrindo o download; confirme a instalação do APK." % latest
 		OS.shell_open(download_url)
@@ -347,14 +356,18 @@ func start_windows_update(download_url: String, latest: String):
 	if update_download_active:
 		return
 	update_latest = latest
-	update_download_path = OS.get_user_data_dir().path_join("LolPRO-ON-update.zip")
+	update_download_path = str(windows_choice.path)
 	update_progress_box.visible = true
 	download_progress.value = 0
 	update_progress_label.text = "Baixando v%s... 0%%" % latest
 	status.text = "Baixando a atualização. Você pode continuar nesta tela."
 	update_download_active = true
+	windows_using_curl = windows_download.start(download_url, update_download_path, int(windows_choice.size))
+	if windows_using_curl:
+		return
+	# Fallback for Windows versions without curl: download the selected ZIP normally.
 	update_download_req.download_file = update_download_path
-	var err := update_download_req.request(download_url, ["Cache-Control: no-cache"])
+	var err := update_download_req.request(download_url)
 	if err != OK:
 		update_download_active = false
 		update_progress_label.text = "Falha ao iniciar o download."
@@ -363,13 +376,14 @@ func start_windows_update(download_url: String, latest: String):
 
 func update_download_done(result: int, code: int, _headers: PackedStringArray, _body: PackedByteArray):
 	update_download_active = false
+	windows_using_curl = false
 	update_download_req.download_file = ""
 	if result != HTTPRequest.RESULT_SUCCESS or code != 200 or not FileAccess.file_exists(update_download_path):
 		update_progress_label.text = "Falha no download. Tente novamente."
 		status.text = "A atualização não foi baixada. O jogo continua aberto."
 		return
 	var file := FileAccess.open(update_download_path, FileAccess.READ)
-	if file == null or file.get_length() < 1024:
+	if file == null or file.get_length() < 1024 or (int(windows_choice.get("size", 0)) > 0 and file.get_length() != int(windows_choice.size)):
 		update_progress_label.text = "Pacote inválido."
 		status.text = "O arquivo recebido está incompleto. O jogo continua aberto."
 		return
@@ -407,11 +421,19 @@ func find_server():
 	status.text = "Procurando servidor na rede local..."
 func _process(delta):
 	if update_download_active:
-		var total := update_download_req.get_body_size()
-		var received := update_download_req.get_downloaded_bytes()
-		if total > 0:
+		var total: int = int(windows_choice.get("size", 0)) if windows_using_curl else update_download_req.get_body_size()
+		var received: int = windows_download.size_on_disk() if windows_using_curl else update_download_req.get_downloaded_bytes()
+		if total > 0 and is_instance_valid(download_progress):
 			download_progress.value = clampf(float(received) / float(total) * 100.0, 0.0, 99.0)
-			update_progress_label.text = "Baixando v%s... %d%%" % [update_latest, int(download_progress.value)]
+		if is_instance_valid(update_progress_label):
+			var kind := "Incremental" if bool(windows_choice.get("patch", false)) else "Completa"
+			update_progress_label.text = "%s v%s • %s" % [kind, update_latest, windows_download.describe(received, total)]
+		if windows_using_curl:
+			var download_result: int = windows_download.poll()
+			if download_result == 0:
+				update_download_done(HTTPRequest.RESULT_SUCCESS, 200, PackedStringArray(), PackedByteArray())
+			elif download_result > 0:
+				update_download_done(HTTPRequest.RESULT_CANT_CONNECT, 0, PackedStringArray(), PackedByteArray())
 	if loading:
 		var values := []
 		var state := ResourceLoader.load_threaded_get_status("res://World.tscn",values)
@@ -1108,3 +1130,6 @@ func clear_saved_login():
 	settings.set_value("login","remember_user",false)
 	settings.set_value("login","username","")
 	settings.save("user://login.cfg")
+
+func _exit_tree() -> void:
+	windows_download.stop()

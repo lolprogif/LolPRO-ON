@@ -54,7 +54,7 @@ jobs:
         run: |
           & "$env:GODOT_EXE" --headless --editor --path . --import
           if ($LASTEXITCODE -ne 0) { throw "Falha na importação" }
-          foreach ($script in @("world.gd","network.gd","voice.gd","touch.gd","spell_system.gd","login.gd")) {
+          foreach ($script in @("world.gd","network.gd","voice.gd","touch.gd","spell_system.gd","login.gd","hud.gd","windows_download.gd")) {
             $log = & "$env:GODOT_EXE" --headless --path . --script "res://$script" --check-only 2>&1 | Out-String
             $exitCode = $LASTEXITCODE
             Write-Host $log
@@ -121,6 +121,11 @@ jobs:
         shell: pwsh
         run: Compress-Archive -Path build/* -DestinationPath LolPRO-ON-Windows.zip -Force
 
+      - name: Gerar e verificar pacote incremental Windows
+        if: github.event_name != 'pull_request'
+        shell: pwsh
+        run: ./tools/build_windows_delta.ps1 -Version $env:APP_VERSION
+
       - name: Publicar Release Windows e atualizar manifesto
         if: github.event_name != 'pull_request'
         shell: pwsh
@@ -137,6 +142,11 @@ jobs:
           }
           if ($LASTEXITCODE -ne 0) { throw "Falha ao publicar a Release do Windows." }
           $assetUrl = "https://github.com/$env:GITHUB_REPOSITORY/releases/download/$tag/LolPRO-ON-Windows.zip"
+          $patch = $null
+          if (Test-Path windows-patch-info.json) {
+            gh release upload $tag LolPRO-ON-Windows-patch.zip --clobber
+            if ($LASTEXITCODE -eq 0) { $patch = Get-Content windows-patch-info.json -Raw | ConvertFrom-Json }
+          }
           $saved = $false
           for ($attempt = 1; $attempt -le 8; $attempt++) {
             $current = gh api "repos/$env:GITHUB_REPOSITORY/contents/latest.json" | ConvertFrom-Json
@@ -144,6 +154,8 @@ jobs:
               app = "LolPRO-ON"
               version = $env:APP_VERSION
               windows_url = $assetUrl
+              windows_size = (Get-Item LolPRO-ON-Windows.zip).Length
+              windows_patch = $patch
               android_url = ""
               status = "published"
             }
