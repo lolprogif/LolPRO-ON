@@ -22,14 +22,14 @@ var pending := {}
 var primed := {}
 const RATE := 16000
 # PCM16 mono at 16 kHz. Keep wire protocol compatible with current server.
-const PREBUFFER := 2400
-const MOBILE_PREBUFFER := 3200
+const PREBUFFER := 800
+const MOBILE_PREBUFFER := 1280
 const MAX_PENDING := 11200
 const SEND_INTERVAL := 0.05
 const MAX_SEND_BYTES := 12000
 const MAX_OUTGOING_BYTES := 32000
-const PLAY_AHEAD := 4800
-const MOBILE_PLAY_AHEAD := 6400
+const PLAY_AHEAD := 3200
+const MOBILE_PLAY_AHEAD := 4000
 const FADE_FRAMES := 160
 var last_samples := {}
 var last_packet_ms := {}
@@ -37,7 +37,9 @@ var rebuffer_count := {}
 var stable_packets := {}
 var fade_remaining := {}
 var mic_dc := 0.0
-var output_bus := -1
+var last_receive_ms := 0
+var busy_since := 0
+var online_before := false
 var outgoing_pcm := PackedByteArray()
 var playback_capacity := {}
 var permission_deadline := 0
@@ -114,20 +116,6 @@ func _ready():
 	mic.bus = "VoiceCapture"
 	mic.stream = AudioStreamMicrophone.new()
 	add_child(mic)
-	# A dedicated output bus prevents combined voices from clipping Master.
-	AudioServer.add_bus()
-	output_bus = AudioServer.bus_count-1
-	AudioServer.set_bus_name(output_bus,"VoicePlayback")
-	AudioServer.set_bus_send(output_bus,"Master")
-	var compressor := AudioEffectCompressor.new()
-	compressor.threshold = -12.0
-	compressor.ratio = 4.0
-	compressor.attack_us = 1000.0
-	compressor.release_ms = 120.0
-	AudioServer.add_bus_effect(output_bus,compressor)
-	var limiter := AudioEffectLimiter.new()
-	limiter.ceiling_db = -2.0
-	AudioServer.add_bus_effect(output_bus,limiter)
 func refresh_mic_icon():
 	if not is_instance_valid(quick_mic): return
 	var svg := '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32"><g fill="none" stroke="%s" stroke-width="2.5" stroke-linecap="round"><rect x="12" y="3" width="8" height="17" rx="4"/><path d="M8 15v2a8 8 0 0 0 16 0v-2M16 25v4M11 29h10"/>%s</g></svg>' % ["#55dd88" if enabled else "#ff6666", "" if enabled else '<path d="M4 4l24 24"/>']
@@ -191,7 +179,28 @@ func _process(delta):
 	input_peak = move_toward(input_peak,0.0,delta*1.5)
 	if not net.cloud_active:
 		if enabled or awaiting_permission: stop_mic()
+		if online_before:
+			req.cancel_request()
+			busy = false
+			last_voice_ok = 0
+			for speaker in speakers.values():
+				speaker.stop()
+				speaker.queue_free()
+			speakers.clear()
+			pending.clear()
+			primed.clear()
+			playback_capacity.clear()
+			last_packet_ms.clear()
+			last_samples.clear()
+			fade_remaining.clear()
+			rebuffer_count.clear()
+			stable_packets.clear()
+		online_before = false
 		return
+	online_before = true
+	if busy and Time.get_ticks_msec()-busy_since > 4000:
+		req.cancel_request()
+		busy = false
 	if awaiting_permission and OS.get_name() == "Android":
 		if OS.get_granted_permissions().has("android.permission.RECORD_AUDIO"):
 			start_mic()
@@ -199,6 +208,8 @@ func _process(delta):
 			awaiting_permission = false
 			label_status.text = "Microfone sem autorização"
 	if listening: pump_audio()
+	if listening and Time.get_ticks_msec()-last_receive_ms > 2500 and last_voice_ok > 0 and Time.get_ticks_msec()-last_voice_ok < 2500:
+		label_status.text = ("Microfone ligado" if enabled else "Microfone desligado")+" • voz conectada • alcance 20 m"
 	if enabled: collect_microphone()
 	if not enabled and not listening: return
 	elapsed += delta
@@ -208,8 +219,9 @@ func _process(delta):
 	var bytes := outgoing_pcm.slice(0,mini(outgoing_pcm.size(),MAX_SEND_BYTES)) if enabled else PackedByteArray()
 	var payload := {"token":net.cloud_token,"audio":Marshalls.raw_to_base64(bytes) if not bytes.is_empty() else ""}
 	busy = req.request(net.cloud_url+"/voice",["Content-Type: application/json"],HTTPClient.METHOD_POST,JSON.stringify(payload)) == OK
-	if busy and not bytes.is_empty():
-		outgoing_pcm = outgoing_pcm.slice(bytes.size())
+	if busy:
+		busy_since = Time.get_ticks_msec()
+		if not bytes.is_empty(): outgoing_pcm = outgoing_pcm.slice(bytes.size())
 
 func collect_microphone():
 	var available := capture.get_frames_available()
@@ -228,7 +240,7 @@ func collect_microphone():
 		mono /= float(finish-start)
 		# Remove low-frequency/DC impulses and reserve headroom.
 		mic_dc += 0.025*(mono-mic_dc)
-		mono = clampf((mono-mic_dc)*0.82,-0.85,0.85)
+		mono = clampf((mono-mic_dc)*1.2,-0.85,0.85)
 		input_peak = maxf(input_peak,absf(mono))
 		var val := int(mono*32767.0)
 		outgoing_pcm.append(val & 255)
@@ -260,15 +272,14 @@ func received(result: int, code: int, _headers: PackedStringArray, body: PackedB
 			stream.mix_rate = RATE
 			stream.buffer_length = 1.0
 			player.stream = stream
-			player.bus = "VoicePlayback"
+			player.bus = "Master"
 			add_child(player)
 			player.play()
 			speakers[id] = player
 			var playback := player.get_stream_playback() as AudioStreamGeneratorPlayback
 			if playback != null: playback_capacity[id] = playback.get_frames_available()
 		var speaker: AudioStreamPlayer = speakers[id]
-		# Keep speaker output below clipping, especially on phones.
-		speaker.volume_db = linear_to_db(maxf(volume*0.72,0.0001))
+		speaker.volume_db = linear_to_db(maxf(volume,0.0001))
 		var raw := Marshalls.base64_to_raw(str(packet.get("audio","")))
 		if raw.is_empty() or raw.size()%2 != 0: continue
 		var queue: PackedByteArray = pending.get(id,PackedByteArray())
@@ -277,6 +288,7 @@ func received(result: int, code: int, _headers: PackedStringArray, body: PackedB
 			queue = queue.slice(queue.size()-MAX_PENDING*2)
 		pending[id] = queue
 		last_packet_ms[id] = Time.get_ticks_msec()
+		last_receive_ms = Time.get_ticks_msec()
 		stable_packets[id] = int(stable_packets.get(id,0))+1
 		if int(stable_packets[id]) >= 40:
 			rebuffer_count[id] = maxi(0,int(rebuffer_count.get(id,0))-1)
@@ -288,77 +300,56 @@ func pump_audio():
 	var ahead := MOBILE_PLAY_AHEAD if mobile else PLAY_AHEAD
 	for id in speakers.keys():
 		var speaker: AudioStreamPlayer = speakers[id]
-		var playback := speaker.get_stream_playback() as AudioStreamGeneratorPlayback
-		if playback == null: continue
+		if not is_instance_valid(speaker): continue
 		var queue: PackedByteArray = pending.get(id,PackedByteArray())
-		var available := playback.get_frames_available()
-		var capacity := int(playback_capacity.get(id,available))
-		if capacity <= 0:
-			capacity = available
-			playback_capacity[id] = capacity
-		var buffered := maxi(0,capacity-available)
 		var silence_ms := Time.get_ticks_msec()-int(last_packet_ms.get(id,0))
-		if silence_ms > 15000 and queue.is_empty() and not primed.get(id,false):
+		if silence_ms > 15000 and queue.is_empty():
+			speaker.stop()
 			speaker.queue_free()
 			speakers.erase(id)
 			pending.erase(id)
 			primed.erase(id)
 			playback_capacity.erase(id)
-			last_samples.erase(id)
 			last_packet_ms.erase(id)
+			last_samples.erase(id)
 			rebuffer_count.erase(id)
 			stable_packets.erase(id)
 			fade_remaining.erase(id)
 			continue
-		# When a gap is imminent, fade to zero and re-prime rather than
-		# replaying isolated tiny bursts (the repeated thump on mobile).
-		if primed.get(id,false) and buffered < FADE_FRAMES and queue.is_empty():
+		if not speaker.playing:
+			speaker.play()
+			playback_capacity.erase(id)
 			primed[id] = false
-			if silence_ms < 250:
-				rebuffer_count[id] = mini(4,int(rebuffer_count.get(id,0))+1)
-				stable_packets[id] = 0
+		var playback := speaker.get_stream_playback() as AudioStreamGeneratorPlayback
+		if playback == null: continue
+		var available := playback.get_frames_available()
+		if available <= 0: continue
+		# Available capacity may be observed before the driver has started.
+		# Track its maximum rather than assuming the first observation is full.
+		var capacity := maxi(available,int(playback_capacity.get(id,0)))
+		playback_capacity[id] = capacity
+		var buffered := maxi(0,capacity-available)
+		if buffered == 0 and queue.is_empty(): primed[id] = false
 		if not primed.get(id,false):
-			var adaptive_target := target+int(rebuffer_count.get(id,0))*640
-			if queue.size() >= adaptive_target*2 or (not queue.is_empty() and silence_ms > 230):
-				primed[id] = true
-				fade_remaining[id] = FADE_FRAMES
-			else:
-				# Feed continuous silence so the audio driver never starves.
-				var pad := mini(available,maxi(0,640-buffered))
-				if pad > 0:
-					var quiet := PackedVector2Array()
-					quiet.resize(pad)
-					var last := float(last_samples.get(id,0.0))
-					for i in range(pad):
-						var value := last*maxf(0.0,1.0-float(i+1)/FADE_FRAMES)
-						quiet[i] = Vector2(value,value)
-					if playback.push_buffer(quiet):
-						last_samples[id] = quiet[pad-1].x
-				continue
-		var count := mini(int(queue.size()/2.0),mini(available,maxi(0,ahead+int(rebuffer_count.get(id,0))*640-buffered)))
+			# Play short words too; never wait indefinitely for a full packet.
+			if queue.size() < target*2 and (queue.is_empty() or silence_ms < 100): continue
+			primed[id] = true
+			fade_remaining[id] = 48
+		var count := mini(int(queue.size()/2.0),mini(available,maxi(0,ahead-buffered)))
 		if count <= 0: continue
 		var frames := PackedVector2Array()
 		frames.resize(count)
 		var fade := int(fade_remaining.get(id,0))
-		var last := float(last_samples.get(id,0.0))
-		var tail := queue.size()/2.0 <= count and silence_ms > 250
-		for i in range(count):
-			var sample := float(queue.decode_s16(i*2))/32768.0
-			sample = clampf(sample,-0.9,0.9)
+		for n in range(count):
+			var sample := clampf(float(queue.decode_s16(n*2))/32768.0,-0.9,0.9)
 			if fade > 0:
-				sample *= 1.0-float(fade)/FADE_FRAMES
+				sample *= 1.0-float(fade)/48.0
 				fade -= 1
-			if tail:
-				sample *= minf(1.0,float(count-i-1)/FADE_FRAMES)
-			frames[i] = Vector2(sample,sample)
-			last = sample
+			frames[n] = Vector2(sample,sample)
 		if playback.push_buffer(frames):
 			pending[id] = queue.slice(count*2)
 			fade_remaining[id] = fade
-			last_samples[id] = last
 func _exit_tree():
 	mic.stop()
-	if output_bus >= 0 and output_bus < AudioServer.bus_count:
-		AudioServer.remove_bus(output_bus)
 	if bus_index >= 0 and bus_index < AudioServer.bus_count:
 		AudioServer.remove_bus(bus_index)
