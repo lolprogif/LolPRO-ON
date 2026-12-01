@@ -139,6 +139,83 @@ func roof_details(parent: Node3D, y: float, width: float, depth: float) -> void:
 
 # Fit imported meshes to a bounded world-space footprint; no collision or gameplay
 # scripts are added by these decorative resources. Preserve original materials.
+# Some decorative trees are baked into the imported Japanese house scene.
+# Only filter vegetation in that asset, never the terrain or the temple.
+var house_vegetation_materials: Dictionary = {}
+
+func house_vegetation_name(value: String) -> bool:
+	var clean := value.to_lower()
+	for sep in ["-", ".", " ", "/", ":"]:
+		clean = clean.replace(sep,"_")
+	for part in clean.split("_",false):
+		for word in ["tree","sakura","bonsai","foliage","leaves","leaf","bush","shrub","vegetation","branch","trunk","plant"]:
+			if part.begins_with(word):
+				return true
+	return false
+
+func house_green(c: Color) -> bool:
+	return c.g > 0.08 and c.g > c.r * 1.18 and c.g > c.b * 1.12
+
+func house_green_material(mat: Material) -> bool:
+	if not mat is BaseMaterial3D:
+		return false
+	var standard := mat as BaseMaterial3D
+	var key := standard.get_instance_id()
+	if house_vegetation_materials.has(key):
+		return bool(house_vegetation_materials[key])
+	var green := house_green(standard.albedo_color)
+	if not green and standard.albedo_texture != null:
+		var image := standard.albedo_texture.get_image()
+		if image != null and not image.is_empty():
+			if not image.is_compressed() or image.decompress() == OK:
+				var count := 0
+				var green_count := 0
+				for y in range(9):
+					for x in range(9):
+						var c := image.get_pixel(mini(image.get_width()-1,int((float(x)+0.5)*image.get_width()/9.0)),mini(image.get_height()-1,int((float(y)+0.5)*image.get_height()/9.0))) * standard.albedo_color
+						if c.a < 0.2: continue
+						count += 1
+						if house_green(c): green_count += 1
+				green = count > 0 and float(green_count)/float(count) >= 0.75
+	house_vegetation_materials[key] = green
+	return green
+
+func hide_house_vegetation(model: Node3D, holder: Node3D, total: AABB) -> void:
+	var invisible := StandardMaterial3D.new()
+	invisible.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	invisible.albedo_color = Color(0,0,0,0)
+	invisible.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	for item in model.find_children("*","MeshInstance3D",true,false):
+		var part := item as MeshInstance3D
+		if part.mesh == null: continue
+		var named := house_vegetation_name(part.mesh.resource_name)
+		var ancestor: Node = part
+		while ancestor != null and ancestor != model:
+			named = named or house_vegetation_name(str(ancestor.name))
+			ancestor = ancestor.get_parent()
+		if named:
+			part.hide()
+			part.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			print("VALORIA REMOVED HOUSE TREE ",part.name)
+			continue
+		var bounds: AABB = (holder.global_transform.affine_inverse()*part.global_transform)*part.get_aabb()
+		# Color fallback only for small, low, separate decorative meshes.
+		var compact := bounds.size.x < total.size.x*0.65 and bounds.size.z < total.size.z*0.65 and bounds.size.y < total.size.y*0.70
+		var low := bounds.end.y < total.position.y+total.size.y*0.78
+		var hidden_count := 0
+		for surface in range(part.mesh.get_surface_count()):
+			var mat := part.get_active_material(surface)
+			var surface_named := house_vegetation_name(part.mesh.surface_get_name(surface)) if part.mesh is ArrayMesh else false
+			if mat != null:
+				surface_named = surface_named or house_vegetation_name(mat.resource_name)
+			if surface_named or (compact and low and house_green_material(mat)):
+				part.set_surface_override_material(surface,invisible)
+				hidden_count += 1
+				print("VALORIA REMOVED HOUSE VEGETATION ",part.name," surface ",surface)
+		if hidden_count == part.mesh.get_surface_count() and hidden_count > 0:
+			part.hide()
+			part.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
 func place_model(parent: Node3D, file: String, label: String, pos: Vector3, dimensions: Vector3, yaw: float = 0.0, stretch: bool = false) -> Node3D:
 	var path := "res://"+file
 	if not ResourceLoader.exists(path):
@@ -190,6 +267,8 @@ func place_model(parent: Node3D, file: String, label: String, pos: Vector3, dime
 			ratios[axis] = factor
 	var fitted := ratios if stretch else Vector3.ONE*factor
 	print("VALORIA PROP ",label," bounds=",merged," scale=",fitted)
+	if file == "japanese_house.glb":
+		hide_house_vegetation(model,holder,merged)
 	pivot.scale = fitted
 	pivot.position = -Vector3(merged.get_center().x,merged.position.y,merged.get_center().z)*fitted
 	holder.position = pos
