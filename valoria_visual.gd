@@ -555,6 +555,12 @@ func build_own_temple(parent: Node3D) -> void:
 # Flat plaza, shops and portal coordinates stay unchanged. The outskirts slope
 # down gently into a valley instead of ending at the old square platform.
 func valley_height(x: float, z: float) -> float:
+	# Continue the high castle hill behind the playable boundary and merge
+	# it smoothly into the distant grassy valley. The castle and road inside
+	# the existing map retain their exact elevations.
+	if z < -300.0:
+		var blend := smoothstep(0.0,180.0,-300.0-z)
+		return lerpf(valley_height(x,-300.0),-5.8,blend)
 	var outer := maxf(absf(x)-44.0,maxf(z-86.0,-z-190.0))
 	var fall := smoothstep(0.0,70.0,outer)
 	var detail := sin(x*0.055)*cos(z*0.048)*0.45
@@ -565,14 +571,14 @@ func valley_height(x: float, z: float) -> float:
 
 func build_walkable_terrain(ground: StaticBody3D) -> void:
 	var step := 10.0 if OS.has_feature("mobile") else 5.0
-	var count := int(600.0/step)
-	var extent := 300.0
+	var count_x := int(600.0/step)
+	var count_z := int(780.0/step)
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	for iz in range(count):
-		for ix in range(count):
-			var x := -extent+float(ix)*step
-			var z := -extent+float(iz)*step
+	for iz in range(count_z):
+		for ix in range(count_x):
+			var x := -300.0+float(ix)*step
+			var z := -480.0+float(iz)*step
 			var a := Vector3(x,valley_height(x,z),z)
 			var b := Vector3(x+step,valley_height(x+step,z),z)
 			var c := Vector3(x,valley_height(x,z+step),z+step)
@@ -606,7 +612,7 @@ func build_walkable_terrain(ground: StaticBody3D) -> void:
 	apron.material_override = grass
 	apron.position.y = -5.86
 	ground.add_child(apron)
-	print("VALORIA WALKABLE TERRAIN: 598m playable, 600m terrain, matching slope collision")
+	print("VALORIA WALKABLE TERRAIN: 598m playable, continuous 600x780m terrain with castle hill extension")
 
 # Simple collision for major architectural pieces; decorative details are visual only.
 func castle_block(parent: Node3D, pos: Vector3, size: Vector3, mat: Material, solid: bool = true) -> MeshInstance3D:

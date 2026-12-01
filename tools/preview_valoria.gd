@@ -75,6 +75,22 @@ func capture():
 		quit(1)
 		return
 	print("VALORIA GRASS PLAZA PASS ",grass_hit["position"])
+	# Check that the rear of the hill has real geometry rather than a sky gap.
+	var previous_height := 100.0
+	for z in [-320.0,-350.0,-390.0,-430.0,-470.0]:
+		var hill_query := PhysicsRayQueryParameters3D.create(Vector3(0,110,z),Vector3(0,-10,z))
+		var hill_hit: Dictionary = world.get_world_3d().direct_space_state.intersect_ray(hill_query)
+		if hill_hit.is_empty() or hill_hit.get("collider") != terrain:
+			push_error("Missing castle hillside at "+str(z))
+			quit(1)
+			return
+		var y: float = hill_hit["position"].y
+		if y > previous_height+0.1 or absf(y-world.valoria_visual.valley_height(0,z)) > 0.5:
+			push_error("Castle hillside discontinuity at "+str(z)+" "+str(y))
+			quit(1)
+			return
+		previous_height = y
+	print("VALORIA CASTLE HILL CONTINUOUS PASS")
 	world.player.position=Vector3(0,0.1,-2)
 	world.player.rotation.y=PI
 	var cam := Camera3D.new()
@@ -83,7 +99,7 @@ func capture():
 	cam.fov=64.0
 	root.size=Vector2i(1280,720)
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path("res://preview-valoria"))
-	var shots := [[Vector3(0,3.0,6),Vector3(0,6.0,-34),"01-templo"],[Vector3(16,5,5),Vector3(0,6,-34),"02-praca"],[Vector3(125,4,115),Vector3(0,2,0),"03-vale-jogavel"],[Vector3(0,3,5),Vector3(0,2,70),"04-praca-verde-sem-bloco"],[Vector3(15,10,-72),Vector3(54,24,-141),"05-cachoeira-lateral"]]
+	var shots := [[Vector3(0,3.0,6),Vector3(0,6.0,-34),"01-templo"],[Vector3(16,5,5),Vector3(0,6,-34),"02-praca"],[Vector3(125,4,115),Vector3(0,2,0),"03-vale-jogavel"],[Vector3(0,3,5),Vector3(0,2,70),"04-praca-verde-sem-bloco"],[Vector3(15,10,-72),Vector3(54,24,-141),"05-cachoeira-lateral"],[Vector3(125,28,-345),Vector3(0,48,-290),"06-morro-castelo-lateral"]]
 	for shot in shots:
 		cam.global_position=shot[0]
 		cam.look_at(shot[1])
