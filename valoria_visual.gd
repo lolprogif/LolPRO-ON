@@ -702,16 +702,10 @@ func castle_spire(parent: Node3D, pos: Vector3, radius: float, height: float, ma
 	parent.add_child(node)
 	node.position = pos
 
-func castle_tower(parent: Node3D, x: float, z: float, width: float, height: float, stone: Material, gold: Material, roof: Material, glow: Material) -> void:
+func castle_tower(parent: Node3D, x: float, z: float, width: float, height: float, stone: Material) -> void:
+	# Flat stone tower tops, without pointed roofs, gold spires or glowing windows.
 	castle_block(parent,Vector3(x,height*0.5,z),Vector3(width,height,width),stone)
-	castle_block(parent,Vector3(x,height-0.35,z),Vector3(width+0.65,0.55,width+0.65),gold,false)
-	castle_block(parent,Vector3(x,height+0.35,z),Vector3(width+1.0,0.5,width+1.0),stone,false)
-	castle_spire(parent,Vector3(x,height+width*0.60,z),width*0.84,width*1.12,roof)
-	castle_spire(parent,Vector3(x,height+width*1.25,z),0.32,width*0.32,gold)
-	for level in range(2):
-		var y := height*(0.48+0.29*float(level))
-		castle_block(parent,Vector3(x,y,z+width*0.5+0.03),Vector3(0.85,2.25,0.15),gold,false)
-		castle_block(parent,Vector3(x,y,z+width*0.5+0.13),Vector3(0.58,1.85,0.08),glow,false)
+	castle_block(parent,Vector3(x,height+0.25,z),Vector3(width+0.65,0.5,width+0.65),stone,false)
 
 func build_hill_castle(parent: Node3D) -> void:
 	var castle := Node3D.new()
@@ -721,20 +715,13 @@ func build_hill_castle(parent: Node3D) -> void:
 	castle.position = Vector3(0,68.5,-277)
 	var stone := material("stone_block_wall",Color(0.93,0.93,0.96),0.38)
 	var gold := solid_material(Color(0.78,0.51,0.17),0.42,0.35)
-	var roof := material("grey_roof_01",Color(0.20,0.27,0.42),0.45)
-	var blue := solid_material(Color(0.035,0.12,0.38))
 	var glow := solid_material(Color(1.0,0.66,0.24))
 	glow.emission_enabled = true
 	glow.emission = Color(1.0,0.55,0.12)
 	glow.emission_energy_multiplier = 1.5
-	var crystal := solid_material(Color(0.12,0.66,1.0),0.25)
-	crystal.emission_enabled = true
-	crystal.emission = Color(0.10,0.52,1.0)
-	crystal.emission_energy_multiplier = 1.6
 	var paving := material("stone_tiles",Color(0.87,0.87,0.89),0.24)
 	if OS.has_feature("mobile"):
 		stone.normal_enabled = false
-		roof.normal_enabled = false
 		paving.normal_enabled = false
 	# Deep foundation follows the site without altering the terrain mesh.
 	castle_block(castle,Vector3(0,-15.0,-1),Vector3(52,30,30),stone)
@@ -753,17 +740,10 @@ func build_hill_castle(parent: Node3D) -> void:
 	for side in [-1.0,1.0]:
 		var sign_x := float(side)
 		castle_block(castle,Vector3(sign_x*14,5.5,12),Vector3(20,10.6,2.0),stone)
-		castle_block(castle,Vector3(sign_x*14,11.0,12),Vector3(20,0.4,2.25),gold,false)
 		castle_block(castle,Vector3(sign_x*24,5.5,-1),Vector3(2,10.6,26),stone)
-		castle_block(castle,Vector3(sign_x*24,11.0,-1),Vector3(2.25,0.4,26),gold,false)
 		for depth in [-12.0,12.0]:
-			castle_tower(castle,sign_x*23,float(depth),5.0,18.0 if float(depth)>0.0 else 15.0,stone,gold,roof,glow)
-		for i in range(4):
-			castle_block(castle,Vector3(sign_x*(6.5+float(i)*4.1),11.8,12),Vector3(1.7,1.4,2.0),stone,false)
-		# Royal banners and warm entrance panels.
-		castle_block(castle,Vector3(sign_x*10,6.5,13.06),Vector3(2.8,5.5,0.16),blue,false)
-		castle_block(castle,Vector3(sign_x*10,6.8,13.17),Vector3(0.45,2.5,0.1),gold,false)
-		castle_block(castle,Vector3(sign_x*10,7.4,13.18),Vector3(1.4,0.4,0.1),gold,false)
+			castle_tower(castle,sign_x*23,float(depth),5.0,18.0 if float(depth)>0.0 else 15.0,stone)
+		# Keep only the entrance arch and its warm lamps.
 		castle_block(castle,Vector3(sign_x*4.2,4.4,12),Vector3(1.4,8.4,2.5),stone)
 		castle_block(castle,Vector3(sign_x*4.2,4.4,13.35),Vector3(0.4,8.2,0.25),gold,false)
 		castle_block(castle,Vector3(sign_x*6,2.8,13.2),Vector3(0.7,1.6,0.32),glow,false)
@@ -786,11 +766,9 @@ func build_hill_castle(parent: Node3D) -> void:
 	castle_block(castle,Vector3(0,5.5,-14),Vector3(46,10.6,2),stone)
 	# Central fantasy palace rises behind the open courtyard.
 	for side in [-1.0,1.0]:
-		castle_tower(castle,float(side)*7.5,-9.5,5.5,23.0,stone,gold,roof,glow)
+		castle_tower(castle,float(side)*7.5,-9.5,5.5,23.0,stone)
 	castle_block(castle,Vector3(0,9.0,-9.5),Vector3(10,17.6,7.0),stone)
-	castle_tower(castle,0,-10,7.5,31.0,stone,gold,roof,glow)
-	castle_block(castle,Vector3(0,24.0,-6.17),Vector3(2.7,8.0,0.25),gold,false)
-	castle_block(castle,Vector3(0,24.0,-5.99),Vector3(1.8,7.0,0.20),crystal,false)
+	castle_tower(castle,0,-10,7.5,31.0,stone)
 	print("VALORIA: hill fantasy castle built at ",castle.position)
 
 # Open-ended rock tunnel, following the existing grassy terrain.
