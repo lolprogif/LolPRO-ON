@@ -288,6 +288,9 @@ func submit_registration():
 	send("register", {"username":register_user.text, "email":register_email.text, "password":register_password.text})
 
 func check_for_updates():
+	if OS.has_feature("android"):
+		get_node("/root/AndroidUpdater").check(true)
+		return
 	if update_req.get_http_client_status() != HTTPClient.STATUS_DISCONNECTED or update_download_active: return
 	status.text = "Verificando atualizações..."
 	var err := update_req.request(UPDATE_MANIFEST, ["Cache-Control: no-cache"])
