@@ -46,6 +46,7 @@ var shortcut_equip_target: Button
 var shortcut_remove_target: Button
 var shortcut_last_touch_ms := -1000
 
+const FloatingPanel = preload("res://floating_panel.gd")
 var drag_panel: Control
 var drag_offset := Vector2.ZERO
 var root: Control
@@ -909,22 +910,24 @@ func window(n: String, sz: Vector2, right := false) -> VBoxContainer:
 	l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	l.mouse_filter = Control.MOUSE_FILTER_STOP
 	l.mouse_default_cursor_shape = Control.CURSOR_MOVE
-	l.gui_input.connect(func(event):
-		if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
-			if event.pressed:
-				drag_panel = p
-				drag_offset = root.get_local_mouse_position()-p.position
-				p.move_to_front()
-			else: drag_panel = null
-			l.accept_event()
-		elif event is InputEventScreenTouch:
-			if event.pressed:
-				drag_panel = p
-				drag_offset = root.get_global_transform_with_canvas().affine_inverse() * l.get_global_transform_with_canvas() * event.position-p.position
-				p.move_to_front()
-			else:
-				drag_panel = null
-			l.accept_event())
+	var adjustable := n in ["Inventário","Opções"]
+	if not adjustable:
+		l.gui_input.connect(func(event):
+			if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+				if event.pressed:
+					drag_panel = p
+					drag_offset = root.get_local_mouse_position()-p.position
+					p.move_to_front()
+				else: drag_panel = null
+				l.accept_event()
+			elif event is InputEventScreenTouch:
+				if event.pressed:
+					drag_panel = p
+					drag_offset = root.get_global_transform_with_canvas().affine_inverse() * l.get_global_transform_with_canvas() * event.position-p.position
+					p.move_to_front()
+				else:
+					drag_panel = null
+				l.accept_event())
 	button(h,"×",func(): p.hide())
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -936,8 +939,19 @@ func window(n: String, sz: Vector2, right := false) -> VBoxContainer:
 	var v := VBoxContainer.new()
 	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.add_child(v)
-	p.resized.connect(func(): scroll.custom_minimum_size.y = maxf(40.0,minf(sz.y-48.0,root.size.y-180.0)))
-	scroll.custom_minimum_size.y = maxf(40.0,minf(sz.y-48.0,root.size.y-180.0))
+	if adjustable:
+		scroll.custom_minimum_size = Vector2(0,40)
+		var grip := Label.new()
+		grip.text = "Redimensionar  ◢"
+		grip.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		grip.custom_minimum_size.y = 26
+		outer.add_child(grip)
+		var adjust := FloatingPanel.new()
+		p.add_child(adjust)
+		adjust.configure(p,l,grip,n,Vector2(240,160))
+	else:
+		p.resized.connect(func(): scroll.custom_minimum_size.y = maxf(40.0,minf(sz.y-48.0,root.size.y-180.0)))
+		scroll.custom_minimum_size.y = maxf(40.0,minf(sz.y-48.0,root.size.y-180.0))
 	windows[n] = p
 	p.hide()
 	return v
@@ -1150,7 +1164,7 @@ func make_inventory_slot(parent: Node, dims: Vector2) -> Button:
 	return slot
 
 func build_new_inventory() -> void:
-	var inv := window("Inventário",Vector2(374,490),true)
+	var inv := window("Inventário",Vector2(480,560),true)
 	var panel: PanelContainer = windows["Inventário"]
 	panel.add_theme_stylebox_override("panel",style(Color("120e0a"),Color("c9a461")))
 	var heading := label(inv,"◆  INVENTÁRIO  ◆")

@@ -2,6 +2,7 @@ extends Node
 # Android-only updater. The OS download service survives scene changes and process restarts.
 const MANIFEST := "https://raw.githubusercontent.com/lolprogif/LolPRO-ON/main/latest.json"
 const PREFIX := "https://github.com/lolprogif/LolPRO-ON/releases/download/v"
+const FloatingPanel = preload("res://floating_panel.gd")
 const STATE := "user://android_update.cfg"
 const MIME := "application/vnd.android.package-archive"
 var bridge
@@ -65,6 +66,9 @@ func _make_ui() -> void:
 	panel.offset_bottom = -10
 	var box := VBoxContainer.new()
 	panel.add_child(box)
+	var heading := Label.new()
+	heading.text = "ATUALIZAÇÃO  •  Arraste para mover"
+	box.add_child(heading)
 	status = Label.new()
 	status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	box.add_child(status)
@@ -84,6 +88,14 @@ func _make_ui() -> void:
 		else:
 			OS.shell_open("https://lolprogif.github.io/LolPRO-ON/"))
 	box.add_child(fallback)
+	var grip := Label.new()
+	grip.text = "Redimensionar  ◢"
+	grip.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	grip.custom_minimum_size.y = 28
+	box.add_child(grip)
+	var adjust := FloatingPanel.new()
+	panel.add_child(adjust)
+	adjust.configure(panel,heading,grip,"atualizacao",Vector2(260,100))
 	panel.hide()
 
 func _show(message: String, can_retry: bool = false) -> void:

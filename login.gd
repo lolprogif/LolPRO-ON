@@ -11,7 +11,9 @@ var update_download_req := HTTPRequest.new()
 var update_download_path := ""
 var update_latest := ""
 var update_download_active := false
-var update_progress_box: VBoxContainer
+const FloatingPanel = preload("res://floating_panel.gd")
+var update_progress_box: PanelContainer
+var download_progress: ProgressBar
 var update_progress_label: Label
 var remember_user: CheckBox
 var create_window: Window
@@ -185,27 +187,44 @@ func _ready():
 	update_button.custom_minimum_size.y = 40
 	v.add_child(update_button)
 	update_button.pressed.connect(check_for_updates)
-	update_progress_box = VBoxContainer.new()
+	update_progress_box = PanelContainer.new()
 	update_progress_box.visible = false
 	add_child(update_progress_box)
-	update_progress_box.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
-	update_progress_box.offset_left = 24
-	update_progress_box.offset_right = -24
-	update_progress_box.offset_top = -58
+	update_progress_box.z_index = 30
+	update_progress_box.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
+	update_progress_box.offset_left = -280
+	update_progress_box.offset_right = 280
+	update_progress_box.offset_top = -138
 	update_progress_box.offset_bottom = -12
+	var download_box := VBoxContainer.new()
+	update_progress_box.add_child(download_box)
+	var download_header := Label.new()
+	download_header.text = "ATUALIZAÇÃO  •  Arraste para mover"
+	download_box.add_child(download_header)
 	update_progress_label = Label.new()
+	update_progress_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	update_progress_label.text = "Preparando atualização... 0%"
-	update_progress_box.add_child(update_progress_label)
-	progress = ProgressBar.new()
-	progress.min_value = 0
-	progress.max_value = 100
-	progress.value = 0
-	progress.show_percentage = true
+	download_box.add_child(update_progress_label)
+	download_progress = ProgressBar.new()
+	download_progress.min_value = 0
+	download_progress.max_value = 100
+	download_progress.value = 0
+	download_progress.show_percentage = true
+	download_progress.custom_minimum_size.y = 22
+	download_progress.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	var fill := StyleBoxFlat.new()
 	fill.bg_color = Color("00aaff")
 	fill.set_corner_radius_all(6)
-	progress.add_theme_stylebox_override("fill", fill)
-	update_progress_box.add_child(progress)
+	download_progress.add_theme_stylebox_override("fill", fill)
+	download_box.add_child(download_progress)
+	var download_grip := Label.new()
+	download_grip.text = "Redimensionar  ◢"
+	download_grip.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	download_grip.custom_minimum_size.y = 24
+	download_box.add_child(download_grip)
+	var adjust := FloatingPanel.new()
+	update_progress_box.add_child(adjust)
+	adjust.configure(update_progress_box,download_header,download_grip,"atualizacao",Vector2(260,110))
 
 	var download_button := Button.new()
 	download_button.text = "Baixar jogo / Download"
@@ -330,7 +349,7 @@ func start_windows_update(download_url: String, latest: String):
 	update_latest = latest
 	update_download_path = OS.get_user_data_dir().path_join("LolPRO-ON-update.zip")
 	update_progress_box.visible = true
-	progress.value = 0
+	download_progress.value = 0
 	update_progress_label.text = "Baixando v%s... 0%%" % latest
 	status.text = "Baixando a atualização. Você pode continuar nesta tela."
 	update_download_active = true
@@ -355,7 +374,7 @@ func update_download_done(result: int, code: int, _headers: PackedStringArray, _
 		status.text = "O arquivo recebido está incompleto. O jogo continua aberto."
 		return
 	file.close()
-	progress.value = 100
+	download_progress.value = 100
 	update_progress_label.text = "Download concluído • 100%%. Aplicando atualização..."
 	var exe_path := OS.get_executable_path()
 	var install_dir := exe_path.get_base_dir()
@@ -391,8 +410,8 @@ func _process(delta):
 		var total := update_download_req.get_body_size()
 		var received := update_download_req.get_downloaded_bytes()
 		if total > 0:
-			progress.value = clampf(float(received) / float(total) * 100.0, 0.0, 99.0)
-			update_progress_label.text = "Baixando v%s... %d%%" % [update_latest, int(progress.value)]
+			download_progress.value = clampf(float(received) / float(total) * 100.0, 0.0, 99.0)
+			update_progress_label.text = "Baixando v%s... %d%%" % [update_latest, int(download_progress.value)]
 	if loading:
 		var values := []
 		var state := ResourceLoader.load_threaded_get_status("res://World.tscn",values)
@@ -499,7 +518,7 @@ func done(result: int,code: int,_headers: PackedStringArray,body: PackedByteArra
 func show_selection(items: Array, legacy: String):
 	login_layout.hide()
 	get_node("LoginWallpaper").show()
-	update_progress_box.hide()
+	update_progress_box.visible = update_download_active
 	slot_names.clear()
 	slot_profiles.clear()
 	for item in items:
@@ -513,6 +532,7 @@ func show_selection(items: Array, legacy: String):
 	add_child(selection)
 	selection.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	selection.mouse_filter = Control.MOUSE_FILTER_PASS
+	update_progress_box.move_to_front()
 
 	# Escurece o cenário existente sem esconder a arte de fundo.
 	var shade := ColorRect.new()
