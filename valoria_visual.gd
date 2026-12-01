@@ -103,6 +103,7 @@ func mountains(parent: Node3D) -> void:
 	mat.cull_mode=BaseMaterial3D.CULL_DISABLED
 	node.material_override=mat
 	parent.add_child(node)
+	node.create_trimesh_collision()
 
 func roof_details(parent: Node3D, y: float, width: float, depth: float) -> void:
 	var tile := material("grey_roof_01",Color(0.82,0.85,0.89),0.65)
@@ -235,31 +236,24 @@ func build_mountain_waterfall(parent: Node3D,x: float,side: int) -> void:
 		if h>peak_y:
 			peak_y=h
 			peak_z=z
-	# A short run over the crest makes the start emerge from the rock.
-	var start_z := maxf(-186.0,peak_z-3.0)
-	var end_z := -100.0
-	var rows := 128
-	var columns := 8
+	# Independent falling water, placed in front of the mountain face.
+	var fall_z := -99.0
+	var source := Vector3(x,peak_y+0.5,fall_z)
+	var base := Vector3(x,valley_height(x,fall_z)+0.12,fall_z+0.8)
+	var rows := 64
+	var columns := 12
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var points := PackedVector3Array()
-	var tex := PackedVector2Array()
-	for row in range(rows+1):
-		var t := float(row)/rows
-		var z := lerpf(start_z,end_z,t)
-		var center_x := x+float(side)*1.0*sin(t*PI)*t
-		var width := lerpf(3.6,5.0,t)*(0.72+0.28*sin(t*PI))
-		for col in range(columns+1):
-			var u := float(col)/columns
-			var px := center_x+(u-0.5)*width
-			points.append(waterfall_point(px,z,noise))
-			tex.append(Vector2(u,t))
 	for row in range(rows):
 		for col in range(columns):
-			var i := row*(columns+1)+col
-			for idx in [i,i+1,i+columns+1,i+1,i+columns+2,i+columns+1]:
-				st.set_uv(tex[idx])
-				st.add_vertex(points[idx])
+			for offset in [Vector2i(0,0),Vector2i(1,0),Vector2i(0,1),Vector2i(1,0),Vector2i(1,1),Vector2i(0,1)]:
+				var t := float(row+offset.y)/rows
+				var u := float(col+offset.x)/columns
+				var p := source.lerp(base,t)
+				p.x += (u-0.5)*lerpf(4.0,6.2,t)
+				p.z += sin(u*PI)*0.7+sin(u*19.0+t*12.0)*0.12
+				st.set_uv(Vector2(u,t))
+				st.add_vertex(p)
 	st.index()
 	st.generate_normals()
 	var water := MeshInstance3D.new()
@@ -269,11 +263,20 @@ func build_mountain_waterfall(parent: Node3D,x: float,side: int) -> void:
 	mat.shader = preload("res://assets/valoria_waterfall.gdshader")
 	water.material_override = mat
 	water.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	water.set_meta("source_point",waterfall_point(x,start_z,noise))
-	water.set_meta("base_point",waterfall_point(x,end_z,noise))
+	water.set_meta("source_point",source)
+	water.set_meta("base_point",base)
 	parent.add_child(water)
-	add_waterfall_mist(parent,water.get_meta("base_point"))
-	print("VALORIA WATERFALL ",side," crest=",peak_y," start=",water.get_meta("source_point")," base=",water.get_meta("base_point"))
+	add_waterfall_mist(parent,base)
+	# A rock lip connects the vertical drop to the mountain rather than leaving a floating source.
+	var lip := MeshInstance3D.new()
+	var rock := BoxMesh.new()
+	rock.size = Vector3(7.0,2.0,absf(fall_z-peak_z)+2.0)
+	lip.mesh = rock
+	lip.material_override = material("rock_wall_09",Color(0.76,0.80,0.79),0.11)
+	parent.add_child(lip)
+	lip.position = Vector3(x,source.y-1.2,(fall_z+peak_z)*0.5)
+	lip.create_trimesh_collision()
+	print("VALORIA WATERFALL ",side," vertical source=",source," base=",base)
 
 func add_waterfall_mist(parent: Node3D, base: Vector3) -> void:
 	var mist := CPUParticles3D.new()
