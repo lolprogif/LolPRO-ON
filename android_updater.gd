@@ -154,7 +154,7 @@ func _manifest_done(result: int, code: int, _headers: PackedStringArray, body: P
 func _start_download() -> void:
 	var Uri = bridge.wrap("android.net.Uri")
 	var Request = bridge.wrap("android.app.DownloadManager$Request")
-	var job = Request.Request(Uri.parse(url))
+	var job = Request.new(Uri.parse(url))
 	if job == null:
 		_show("Não foi possível preparar o APK.", true)
 		return
@@ -190,7 +190,7 @@ func _poll() -> void:
 	if download_id < 0 or manager == null:
 		return
 	var Query = bridge.wrap("android.app.DownloadManager$Query")
-	var query = Query.Query()
+	var query = Query.new()
 	query.setFilterById(PackedInt64Array([download_id]))
 	var cursor = manager.query(query)
 	if cursor == null:
@@ -228,7 +228,7 @@ func _open_installer() -> void:
 		permission_opened = true
 		_show("Autorize o LolPRO-ON a instalar apps e volte ao jogo. Depois toque em Instalar.", true)
 		action.text = "Instalar"
-		var settings = Intent.Intent()
+		var settings = Intent.new()
 		settings.setAction("android.settings.MANAGE_UNKNOWN_APP_SOURCES")
 		settings.setData(Uri.parse("package:" + str(activity.getPackageName())))
 		activity.startActivity(settings)
@@ -238,7 +238,7 @@ func _open_installer() -> void:
 		_show("APK não disponível para instalação.", true)
 		installer_opened = true
 		return
-	var intent = Intent.Intent()
+	var intent = Intent.new()
 	intent.setAction("android.intent.action.VIEW")
 	intent.setDataAndType(apk_uri, MIME)
 	intent.addFlags(1)
