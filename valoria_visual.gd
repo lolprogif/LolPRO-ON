@@ -109,7 +109,7 @@ func mountains(parent: Node3D) -> void:
 	node.material_override=mat
 	parent.add_child(node)
 	node.create_trimesh_collision()
-	build_mountain_tunnel(parent,mat)
+	# Keep the grassy mountain corridor open to the sky.
 
 func roof_details(parent: Node3D, y: float, width: float, depth: float) -> void:
 	var tile := material("grey_roof_01",Color(0.82,0.85,0.89),0.65)
