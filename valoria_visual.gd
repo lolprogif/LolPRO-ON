@@ -188,6 +188,7 @@ func place_model(parent: Node3D, file: String, label: String, pos: Vector3, dime
 	return holder
 
 func landscape_props(parent: Node3D) -> void:
+	build_hill_castle(parent)
 	# Trees live outside the central walkable road, in the same locations on PC and mobile.
 	for side in [-1.0,1.0]:
 		for i in range(2):
@@ -481,7 +482,8 @@ func valley_height(x: float, z: float) -> float:
 	var outer := maxf(absf(x)-44.0,maxf(z-86.0,-z-190.0))
 	var fall := smoothstep(0.0,70.0,outer)
 	var detail := sin(x*0.055)*cos(z*0.048)*0.45
-	return -5.8*fall + detail*fall*(1.0-fall)
+	var hill := 18.0 * smoothstep(0.0,1.0,clampf((-z-45.0)/40.0,0.0,1.0)) * (1.0-smoothstep(19.0,42.0,absf(x))) * (1.0-smoothstep(100.0,125.0,-z))
+	return -5.8*fall + detail*fall*(1.0-fall) + hill
 
 func build_walkable_terrain(ground: StaticBody3D) -> void:
 	var step := 5.0
@@ -524,3 +526,46 @@ func build_walkable_terrain(ground: StaticBody3D) -> void:
 	apron.position.y = -5.86
 	ground.add_child(apron)
 	print("VALORIA WALKABLE TERRAIN: 598m playable, 600m terrain, matching slope collision")
+
+func castle_block(parent: Node3D, pos: Vector3, size: Vector3, mat: Material) -> void:
+	var node := MeshInstance3D.new()
+	var mesh := BoxMesh.new()
+	mesh.size = size
+	node.mesh = mesh
+	node.material_override = mat
+	parent.add_child(node)
+	node.position = pos
+	node.create_trimesh_collision()
+
+func build_hill_castle(parent: Node3D) -> void:
+	var castle := Node3D.new()
+	castle.name = "HillCastle"
+	parent.add_child(castle)
+	castle.position = Vector3(0,18,-92)
+	var stone := material("stone_block_wall",Color(0.76,0.77,0.79),0.38)
+	for side in [-1.0,1.0]:
+		var x: float = float(side)*15.0
+		castle_block(castle,Vector3(x,4,0),Vector3(2,8,12),stone)
+		castle_block(castle,Vector3(float(side)*9.0,4,6),Vector3(12,8,2),stone)
+		for depth in [-6.0,6.0]:
+			var z: float = float(depth)
+			var tower := MeshInstance3D.new()
+			var cylinder := CylinderMesh.new()
+			cylinder.top_radius = 3.0
+			cylinder.bottom_radius = 3.4
+			cylinder.height = 15.0
+			cylinder.radial_segments = 20
+			tower.mesh = cylinder
+			tower.material_override = stone
+			castle.add_child(tower)
+			tower.position = Vector3(x,7.5,z)
+			tower.create_trimesh_collision()
+			for i in range(8):
+				var angle := TAU*float(i)/8.0
+				castle_block(castle,Vector3(x+cos(angle)*2.5,15.6,z+sin(angle)*2.5),Vector3(1.3,1.2,1.3),stone)
+		for i in range(5):
+			castle_block(castle,Vector3(float(side)*(4.0+float(i)*2.2),8.6,6),Vector3(1.1,1.2,2),stone)
+	castle_block(castle,Vector3(0,4,-6),Vector3(30,8,2),stone)
+	castle_block(castle,Vector3(0,7,6),Vector3(6,2,2),stone)
+	for i in range(13):
+		castle_block(castle,Vector3(-13.2+float(i)*2.2,8.6,-6),Vector3(1.1,1.2,2),stone)
