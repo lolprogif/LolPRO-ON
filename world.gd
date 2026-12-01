@@ -70,8 +70,8 @@ func update_admin_noclip(delta: float) -> void:
 		player.position.x = clampf(player.position.x,BOSS_CENTER.x-BOSS_HALF+1.0,BOSS_CENTER.x+BOSS_HALF-1.0)
 		player.position.z = clampf(player.position.z,BOSS_CENTER.z-BOSS_HALF+1.0,BOSS_CENTER.z+BOSS_HALF-1.0)
 	else:
-		player.position.x = clampf(player.position.x,-149.0,149.0)
-		player.position.z = clampf(player.position.z,-149.0,149.0)
+		player.position.x = clampf(player.position.x,-299.0,299.0)
+		player.position.z = clampf(player.position.z,-299.0,299.0)
 	player.position.y = clampf(player.position.y,-5.0,149.0)
 	if Vector2(motion.x,motion.z).length() > 0.01:
 		player.rotation.y = atan2(motion.x,motion.z)

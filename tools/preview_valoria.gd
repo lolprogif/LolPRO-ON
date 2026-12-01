@@ -75,6 +75,24 @@ func capture():
 		quit(1)
 		return
 	print("VALORIA GRASS PLAZA PASS ",grass_hit["position"])
+	# Sample a walkable route through the mountain corridor to the castle.
+	var prior_y: float = world.valoria_visual.valley_height(0.0,-50.0)
+	for i in range(1,41):
+		var road_z := -50.0-float(i)*5.0
+		var height: float = world.valoria_visual.valley_height(0.0,road_z)
+		if absf(height-prior_y)>3.6:
+			push_error("Castle approach too steep at "+str(road_z))
+			quit(1)
+			return
+		var road_query := PhysicsRayQueryParameters3D.create(Vector3(0,height+3.0,road_z),Vector3(0,height-3.0,road_z))
+		var road_hit: Dictionary = world.get_world_3d().direct_space_state.intersect_ray(road_query)
+		if road_hit.is_empty():
+			push_error("Castle approach collision missing at "+str(road_z))
+			quit(1)
+			return
+		prior_y=height
+	print("VALORIA CASTLE APPROACH PASS")
+
 	# Check that the rear of the hill has real geometry rather than a sky gap.
 	var previous_height := 100.0
 	for z in [-320.0,-350.0,-390.0,-430.0,-470.0]:
@@ -99,7 +117,7 @@ func capture():
 	cam.fov=64.0
 	root.size=Vector2i(1280,720)
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path("res://preview-valoria"))
-	var shots := [[Vector3(0,3.0,6),Vector3(0,6.0,-34),"01-templo"],[Vector3(16,5,5),Vector3(0,6,-34),"02-praca"],[Vector3(125,4,115),Vector3(0,2,0),"03-vale-jogavel"],[Vector3(0,3,5),Vector3(0,2,70),"04-praca-verde-sem-bloco"],[Vector3(15,10,-72),Vector3(54,24,-141),"05-cachoeira-lateral"],[Vector3(125,28,-345),Vector3(0,48,-290),"06-morro-castelo-lateral"]]
+	var shots := [[Vector3(0,3.0,6),Vector3(0,6.0,-34),"01-templo"],[Vector3(16,5,5),Vector3(0,6,-34),"02-praca"],[Vector3(125,4,115),Vector3(0,2,0),"03-vale-jogavel"],[Vector3(0,3,5),Vector3(0,2,70),"04-praca-verde-sem-bloco"],[Vector3(15,10,-72),Vector3(54,24,-141),"05-cachoeira-lateral"],[Vector3(125,28,-345),Vector3(0,48,-290),"06-morro-castelo-lateral"],[Vector3(0,55,-220),Vector3(0,76,-277),"07-entrada-castelo"]]
 	for shot in shots:
 		cam.global_position=shot[0]
 		cam.look_at(shot[1])

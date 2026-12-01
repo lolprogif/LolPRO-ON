@@ -564,10 +564,15 @@ func valley_height(x: float, z: float) -> float:
 	var outer := maxf(absf(x)-44.0,maxf(z-86.0,-z-190.0))
 	var fall := smoothstep(0.0,70.0,outer)
 	var detail := sin(x*0.055)*cos(z*0.048)*0.45
-	var hill := 18.0 * smoothstep(0.0,1.0,clampf((-z-45.0)/40.0,0.0,1.0)) * (1.0-smoothstep(19.0,42.0+18.0*smoothstep(85.0,125.0,-z),absf(x))) * (1.0-smoothstep(155.0,185.0,-z))
-	var road_weight := 1.0-smoothstep(12.0,30.0+38.0*smoothstep(150.0,250.0,-z),absf(x))
-	var road_rise := 18.0*smoothstep(45.0,85.0,-z)+30.0*smoothstep(85.0,205.0,-z)+20.0*smoothstep(205.0,285.0,-z)
-	return lerpf(-5.8*fall + detail*fall*(1.0-fall) + hill, road_rise, road_weight*smoothstep(45.0,85.0,-z))
+	# Broad hillside, not an abrupt narrow strip. Keep the summit level
+	# beneath the castle and use a gentle road to its existing entrance.
+	var rise := 18.0*smoothstep(45.0,95.0,-z)
+	rise += 30.0*smoothstep(95.0,205.0,-z)
+	rise += 20.3*smoothstep(205.0,263.0,-z)
+	var shoulder := lerpf(64.0,180.0,smoothstep(95.0,260.0,-z))
+	var width := lerpf(16.0,36.0,smoothstep(190.0,250.0,-z))
+	var road_weight := (1.0-smoothstep(width,shoulder,absf(x)))*smoothstep(40.0,50.0,-z)
+	return lerpf(-5.8*fall + detail*fall*(1.0-fall),rise,road_weight)
 
 func build_walkable_terrain(ground: StaticBody3D) -> void:
 	var step := 10.0 if OS.has_feature("mobile") else 5.0
