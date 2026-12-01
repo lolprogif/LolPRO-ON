@@ -198,12 +198,7 @@ func place_model(parent: Node3D, file: String, label: String, pos: Vector3, dime
 
 func landscape_props(parent: Node3D) -> void:
 	build_hill_castle(parent)
-	# Trees live outside the central walkable road, in the same locations on PC and mobile.
 	for side in [-1.0,1.0]:
-		for i in range(2):
-			var x: float = float(side)*(15.5+float(i)*7.5)
-			var z := -24.0-float(i)*15.0
-			place_model(parent,"cherry_blossom_trees.glb","ValoriaSakura"+str(int(side))+"_"+str(i),Vector3(x,0,z),Vector3(8.0,7.5,8.0),float(side)*0.65)
 		build_mountain_waterfall(parent,float(side)*54.0,int(side))
 
 # Sample the same triangles as the visible mountain, including mobile's coarser grid.

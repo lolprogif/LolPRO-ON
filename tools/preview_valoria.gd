@@ -21,7 +21,7 @@ func capture():
 		push_error("Original temple failed to build")
 		quit(1)
 		return
-	for expected in ["ValoriaHouse"+str(-1)+"_0","ValoriaSakura"+str(-1)+"_0","ValoriaMountainFall"+str(-1)]:
+	for expected in ["ValoriaHouse"+str(-1)+"_0","ValoriaMountainFall"+str(-1)]:
 		if not is_instance_valid(world.get_node_or_null(expected)):
 			push_error("Missing imported visual: "+expected)
 			quit(1)
@@ -32,6 +32,10 @@ func capture():
 			quit(1)
 			return
 	for node in world.get_children():
+		if str(node.name).begins_with("ValoriaSakura"):
+			push_error("Tree still present: "+str(node.name))
+			quit(1)
+			return
 		if str(node.name).begins_with("ValoriaStoneLantern"):
 			push_error("Freestanding lantern still present: "+str(node.name))
 			quit(1)
