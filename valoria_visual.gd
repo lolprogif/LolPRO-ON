@@ -238,9 +238,9 @@ func build_mountain_waterfall(parent: Node3D,x: float,side: int) -> void:
 			peak_y=h
 			peak_z=z
 	# Independent falling water, placed in front of the mountain face.
-	var fall_z := -99.0
+	var fall_z := peak_z + 1.5
 	var source := Vector3(x,peak_y+0.5,fall_z)
-	var base := Vector3(x,valley_height(x,fall_z)+0.12,fall_z+0.8)
+	var base := Vector3(x,valley_height(x,-99.0)+0.12,-99.0)
 	var rows := 64
 	var columns := 12
 	var st := SurfaceTool.new()
@@ -251,6 +251,7 @@ func build_mountain_waterfall(parent: Node3D,x: float,side: int) -> void:
 				var t := float(row+offset.y)/rows
 				var u := float(col+offset.x)/columns
 				var p := source.lerp(base,t)
+				p.y = maxf(p.y,mountain_surface(p.x,p.z,noise)+0.35)
 				p.x += (u-0.5)*lerpf(4.0,6.2,t)
 				p.z += sin(u*PI)*0.7+sin(u*19.0+t*12.0)*0.12
 				st.set_uv(Vector2(u,t))
@@ -268,15 +269,6 @@ func build_mountain_waterfall(parent: Node3D,x: float,side: int) -> void:
 	water.set_meta("base_point",base)
 	parent.add_child(water)
 	add_waterfall_mist(parent,base)
-	# A rock lip connects the vertical drop to the mountain rather than leaving a floating source.
-	var lip := MeshInstance3D.new()
-	var rock := BoxMesh.new()
-	rock.size = Vector3(7.0,2.0,absf(fall_z-peak_z)+2.0)
-	lip.mesh = rock
-	lip.material_override = material("rock_wall_09",Color(0.76,0.80,0.79),0.11)
-	parent.add_child(lip)
-	lip.position = Vector3(x,source.y-1.2,(fall_z+peak_z)*0.5)
-	lip.create_trimesh_collision()
 	print("VALORIA WATERFALL ",side," vertical source=",source," base=",base)
 
 func add_waterfall_mist(parent: Node3D, base: Vector3) -> void:
