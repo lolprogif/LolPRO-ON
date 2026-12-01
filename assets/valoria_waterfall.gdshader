@@ -44,17 +44,21 @@ void fragment() {
 		if (!mobile_light) {
 			fine=noise2(vec2(UV.x*66.0+strands*1.2,UV.y*20.0-t*9.0));
 		}
-		float foam=smoothstep(0.25,0.78,strands*0.6+fine*0.4);
-		float impact=smoothstep(0.79,1.0,UV.y);
-		foam=max(foam,impact*0.64);
-		float entry=smoothstep(0.0,0.035,UV.y);
+		// Broken, moving whitewater rather than uniform parallel stripes.
+		float churn=noise2(vec2(UV.x*13.0+0.7*broad,UV.y*34.0-t*8.0));
+		float foam=smoothstep(0.32,0.82,strands*0.30+fine*0.30+churn*0.40);
+		float spring=1.0-smoothstep(0.015,0.17,UV.y);
+		float impact=max(smoothstep(0.79,1.0,UV.y),COLOR.r);
+		float froth=smoothstep(0.20,0.65,churn*0.68+broad*0.32);
+		foam=max(foam,max(spring,impact)*mix(0.50,1.0,froth));
+		float entry=smoothstep(0.0,0.012,UV.y);
 		float exit_fade=1.0-smoothstep(0.965,1.0,UV.y);
-		ALBEDO=mix(vec3(0.12,0.30,0.36),vec3(0.82,0.89,0.93),foam);
-		NORMAL_MAP=vec3(0.5+(strands-0.5)*0.55,0.5+(fine-0.5)*0.32,1.0);
+		ALBEDO=mix(vec3(0.12,0.30,0.36),vec3(0.93,0.96,0.98),foam);
+		NORMAL_MAP=vec3(0.5+(strands-0.5)*0.30,0.5+(churn-0.5)*0.38,1.0);
 		NORMAL_MAP_DEPTH=0.85;
 		ROUGHNESS=mix(0.16,0.62,foam);
 		SPECULAR=0.63;
-		EMISSION=vec3(0.13,0.17,0.20)*foam;
+		EMISSION=vec3(0.19,0.21,0.23)*foam;
 		ALPHA=edge*entry*exit_fade*mix(0.48,0.95,max(foam,fresnel*0.45));
 	}
 }

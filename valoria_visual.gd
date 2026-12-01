@@ -328,15 +328,16 @@ func build_mountain_waterfall(parent: Node3D,x: float,side: int) -> void:
 	var columns := 4 if OS.has_feature("mobile") else 12
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var impacts := PackedFloat32Array()
+	for row in range(rows+1):
+		impacts.append(waterfall_impact_weight(source,base,float(row)/rows,noise))
 	for row in range(rows):
 		for col in range(columns):
 			for offset in [Vector2i(0,0),Vector2i(1,0),Vector2i(0,1),Vector2i(1,0),Vector2i(1,1),Vector2i(0,1)]:
 				var t := float(row+offset.y)/rows
 				var u := float(col+offset.x)/columns
-				var p := source.lerp(base,t)
-				p.y = maxf(p.y,mountain_surface(p.x,p.z,noise)+0.35)
-				p.x += (u-0.5)*lerpf(4.0,6.2,t)
-				p.z += sin(u*PI)*0.7+sin(u*19.0+t*12.0)*0.12
+				var p := waterfall_sheet_point(source,base,t,u,noise)
+				st.set_color(Color(impacts[row+offset.y],0.0,0.0,1.0))
 				st.set_uv(Vector2(u,t))
 				st.add_vertex(p)
 	st.index()
@@ -353,9 +354,78 @@ func build_mountain_waterfall(parent: Node3D,x: float,side: int) -> void:
 	water.set_meta("source_point",source)
 	water.set_meta("base_point",base)
 	parent.add_child(water)
+	var spring := waterfall_sheet_point(source,base,0.045,0.5,noise)
+	add_waterfall_spray(parent,spring,"WaterfallSpringSpray"+str(side))
+	# At most two additional emitters, on the strongest separated bends.
+	var max_sprays := 1 if OS.has_feature("mobile") else 2
+	var last_spray := -1.0
+	var sprays := 0
+	for i in range(3,rows-2):
+		var t := float(i)/rows
+		if t>0.16 and t<0.88 and impacts[i]>0.45 and t-last_spray>0.16 and sprays<max_sprays:
+			add_waterfall_spray(parent,waterfall_sheet_point(source,base,t,0.5,noise),"WaterfallRockSpray"+str(side)+"_"+str(sprays))
+			last_spray=t
+			sprays+=1
 	build_waterfall_runoff(parent,base,side)
+	add_waterfall_spray(parent,Vector3(base.x,waterfall_ground_surface(base.x,base.z)+0.18,base.z),"WaterfallBaseSpray"+str(side))
 	add_waterfall_mist(parent,Vector3(base.x,waterfall_ground_surface(base.x,base.z)+0.18,base.z))
 	print("VALORIA WATERFALL ",side," vertical source=",source," base=",base)
+
+
+# Use the same coordinates for the waterfall mesh and its whitewater emitters.
+func waterfall_sheet_point(source: Vector3, base: Vector3, t: float, u: float, noise: FastNoiseLite) -> Vector3:
+	var p := source.lerp(base,t)
+	p.y = maxf(p.y,mountain_surface(p.x,p.z,noise)+0.35)
+	p.x += (u-0.5)*lerpf(4.0,6.2,t)
+	p.z += sin(u*PI)*0.7+sin(u*19.0+t*12.0)*0.12
+	return p
+
+func waterfall_impact_weight(source: Vector3, base: Vector3, t: float, noise: FastNoiseLite) -> float:
+	var a := waterfall_sheet_point(source,base,maxf(0.0,t-0.035),0.5,noise)
+	var b := waterfall_sheet_point(source,base,t,0.5,noise)
+	var c := waterfall_sheet_point(source,base,minf(1.0,t+0.035),0.5,noise)
+	var incoming := (b-a).normalized()
+	var outgoing := (c-b).normalized()
+	# Whitewater accumulates when the flow changes direction at a rock ledge.
+	return smoothstep(0.10,0.62,(incoming-outgoing).length())*(1.0-smoothstep(0.90,1.0,t))*smoothstep(0.04,0.10,t)
+
+func add_waterfall_spray(parent: Node3D, point: Vector3, label: String) -> void:
+	var mobile := OS.has_feature("mobile")
+	var spray := CPUParticles3D.new()
+	spray.name = label
+	spray.amount = 12 if mobile else 48
+	spray.lifetime = 0.8
+	spray.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+	spray.emission_box_extents = Vector3(1.35,0.16,0.35)
+	spray.direction = Vector3(0,0.75,0.65).normalized()
+	spray.spread = 65.0
+	spray.gravity = Vector3(0,-4.0,0)
+	spray.initial_velocity_min = 1.1
+	spray.initial_velocity_max = 3.1
+	spray.scale_amount_min = 0.65
+	spray.scale_amount_max = 1.45
+	var quad := QuadMesh.new()
+	quad.size = Vector2(0.24,0.24)
+	var mat := StandardMaterial3D.new()
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	var gradient := Gradient.new()
+	gradient.colors = PackedColorArray([Color(0.98,0.99,1.0,0.9),Color(0.94,0.98,1.0,0.0)])
+	var tex := GradientTexture2D.new()
+	tex.width = 32
+	tex.height = 32
+	tex.gradient = gradient
+	tex.fill = GradientTexture2D.FILL_RADIAL
+	tex.fill_from = Vector2(0.5,0.5)
+	tex.fill_to = Vector2(1.0,0.5)
+	mat.albedo_texture = tex
+	quad.material = mat
+	spray.mesh = quad
+	spray.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	parent.add_child(spray)
+	spray.position = point+Vector3(0,0.12,0.4)
+	spray.emitting = true
 
 
 # Follow the actual walkable terrain triangles so the water does not float
