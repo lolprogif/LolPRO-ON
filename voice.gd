@@ -292,18 +292,29 @@ func pump_audio():
 			playback_capacity[id] = capacity
 		var buffered := maxi(0,capacity-available)
 		var silence_ms := Time.get_ticks_msec()-int(last_packet_ms.get(id,0))
+		if silence_ms > 15000 and queue.is_empty() and not primed.get(id,false):
+			speaker.queue_free()
+			speakers.erase(id)
+			pending.erase(id)
+			primed.erase(id)
+			playback_capacity.erase(id)
+			last_samples.erase(id)
+			last_packet_ms.erase(id)
+			rebuffer_count.erase(id)
+			fade_remaining.erase(id)
+			continue
 		# When a gap is imminent, fade to zero and re-prime rather than
 		# replaying isolated tiny bursts (the repeated thump on mobile).
 		if primed.get(id,false) and buffered < FADE_FRAMES and queue.is_empty():
 			primed[id] = false
 			rebuffer_count[id] = int(rebuffer_count.get(id,0))+1
 		if not primed.get(id,false):
-			if queue.size() >= target*2 or (queue.size() >= RATE/5*2 and silence_ms > 400):
+			if queue.size() >= target*2 or (not queue.is_empty() and silence_ms > 400):
 				primed[id] = true
 				fade_remaining[id] = FADE_FRAMES
 			else:
 				# Feed continuous silence so the audio driver never starves.
-				var pad := mini(available,maxi(0,320-buffered))
+				var pad := mini(available,maxi(0,1600-buffered))
 				if pad > 0:
 					var quiet := PackedVector2Array()
 					quiet.resize(pad)
@@ -335,16 +346,6 @@ func pump_audio():
 			pending[id] = queue.slice(count*2)
 			fade_remaining[id] = fade
 			last_samples[id] = last
-		if silence_ms > 15000 and queue.is_empty() and buffered < 400:
-			speaker.queue_free()
-			speakers.erase(id)
-			pending.erase(id)
-			primed.erase(id)
-			playback_capacity.erase(id)
-			last_samples.erase(id)
-			last_packet_ms.erase(id)
-			rebuffer_count.erase(id)
-			fade_remaining.erase(id)
 func _exit_tree():
 	mic.stop()
 	if output_bus >= 0 and output_bus < AudioServer.bus_count:
