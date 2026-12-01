@@ -89,6 +89,9 @@ func mountains(parent: Node3D) -> void:
 		for ix in range(nx):
 			var x := -150.0+ix*step_size
 			var z := -188.0+iz*step_size
+			# Reserve a continuous walkable corridor through the mountain.
+			if x < 12.0 and x+step_size > -12.0:
+				continue
 			var i := iz*(nx+1)+ix
 			var a := Vector3(x,heights[i],z)
 			var b := Vector3(x+step_size,heights[i+1],z)
@@ -106,6 +109,7 @@ func mountains(parent: Node3D) -> void:
 	node.material_override=mat
 	parent.add_child(node)
 	node.create_trimesh_collision()
+	build_mountain_tunnel(parent,mat)
 
 func roof_details(parent: Node3D, y: float, width: float, depth: float) -> void:
 	var tile := material("grey_roof_01",Color(0.82,0.85,0.89),0.65)
@@ -563,3 +567,43 @@ func build_hill_castle(parent: Node3D) -> void:
 	castle_block(castle,Vector3(0,7,6),Vector3(6,2,2),stone)
 	for i in range(13):
 		castle_block(castle,Vector3(-13.2+float(i)*2.2,8.6,-6),Vector3(1.1,1.2,2),stone)
+
+# Open-ended rock tunnel, following the existing grassy terrain.
+func build_mountain_tunnel(parent: Node3D, rock: Material) -> void:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var segments := 16
+	var rows := 44
+	for row in range(rows):
+		for col in range(segments):
+			for offset in [Vector2i(0,0),Vector2i(1,0),Vector2i(0,1),Vector2i(1,0),Vector2i(1,1),Vector2i(0,1)]:
+				var z := -188.0+88.0*float(row+offset.y)/rows
+				var angle := PI*float(col+offset.x)/segments
+				var x := cos(angle)*15.0
+				var y := valley_height(x,z)-0.4+sin(angle)*13.0
+				st.add_vertex(Vector3(x,y,z))
+	st.index()
+	st.generate_normals()
+	var tunnel := MeshInstance3D.new()
+	tunnel.name = "ValoriaWalkableRockTunnel"
+	tunnel.mesh = st.commit()
+	tunnel.material_override = rock
+	parent.add_child(tunnel)
+	tunnel.create_trimesh_collision()
+	# Warm lights at the entrances and along the passage, without blocking it.
+	var glow := solid_material(Color("ffae54"))
+	glow.emission_enabled = true
+	glow.emission = Color("ff8b35")
+	for z in [-102.0,-130.0,-158.0,-186.0]:
+		for side in [-1.0,1.0]:
+			var x := float(side)*9.0
+			var base := Vector3(x,valley_height(x,float(z)),float(z))
+			lantern_piece(parent,base+Vector3(0,0.8,0),Vector3(0.8,1.6,0.8),rock)
+			lantern_piece(parent,base+Vector3(0,1.75,0),Vector3(0.45,0.35,0.45),glow)
+			var light := OmniLight3D.new()
+			light.light_color = Color("ffae54")
+			light.light_energy = 1.8
+			light.omni_range = 13.0
+			light.shadow_enabled = false
+			parent.add_child(light)
+			light.position = base+Vector3(0,2.1,0)
