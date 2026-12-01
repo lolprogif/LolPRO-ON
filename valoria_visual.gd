@@ -341,6 +341,7 @@ func build_mountain_waterfall(parent: Node3D,x: float,side: int) -> void:
 				st.add_vertex(p)
 	st.index()
 	st.generate_normals()
+	st.generate_tangents()
 	var water := MeshInstance3D.new()
 	water.name = "ValoriaMountainFall"+str(side)
 	water.mesh = st.commit()
@@ -352,23 +353,73 @@ func build_mountain_waterfall(parent: Node3D,x: float,side: int) -> void:
 	water.set_meta("source_point",source)
 	water.set_meta("base_point",base)
 	parent.add_child(water)
-	if not OS.has_feature("mobile"): add_waterfall_mist(parent,base)
+	build_waterfall_runoff(parent,base,side)
+	add_waterfall_mist(parent,Vector3(base.x,waterfall_ground_surface(base.x,base.z)+0.18,base.z))
 	print("VALORIA WATERFALL ",side," vertical source=",source," base=",base)
+
+
+# Follow the actual walkable terrain triangles so the water does not float
+# above the hillside or disappear inside the coarser Android terrain.
+func waterfall_ground_surface(x: float, z: float) -> float:
+	var step := 10.0 if OS.has_feature("mobile") else 5.0
+	var bx := -300.0+floorf((x+300.0)/step)*step
+	var bz := -480.0+floorf((z+480.0)/step)*step
+	var u := (x-bx)/step
+	var t := (z-bz)/step
+	var a := valley_height(bx,bz)
+	var b := valley_height(bx+step,bz)
+	var c := valley_height(bx,bz+step)
+	var d := valley_height(bx+step,bz+step)
+	if u+t<=1.0:
+		return a+(b-a)*u+(c-a)*t
+	return d+(c-d)*(1.0-u)+(b-d)*(1.0-t)
+
+func build_waterfall_runoff(parent: Node3D, base: Vector3, side: int) -> void:
+	# Shallow runoff, separate from the grassy central road and collision.
+	var mobile := OS.has_feature("mobile")
+	var rows := 20 if mobile else 48
+	var columns := 6 if mobile else 14
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for row in range(rows):
+		for col in range(columns):
+			for offset in [Vector2i(0,0),Vector2i(1,0),Vector2i(0,1),Vector2i(1,0),Vector2i(1,1),Vector2i(0,1)]:
+				var t := float(row+offset.y)/rows
+				var u := float(col+offset.x)/columns
+				var width := lerpf(7.0,4.5,t)+sin(t*PI)*2.0
+				var x := base.x+float(side)*(t*8.0+sin(t*PI)*2.0)+(u-0.5)*width
+				var z := base.z-0.8+t*33.0
+				var y := waterfall_ground_surface(x,z)+0.18
+				st.set_uv(Vector2(u,t))
+				st.add_vertex(Vector3(x,y,z))
+	st.index()
+	st.generate_normals()
+	st.generate_tangents()
+	var runoff := MeshInstance3D.new()
+	runoff.name = "ValoriaWaterRunoff"+str(side)
+	runoff.mesh = st.commit()
+	var mat := ShaderMaterial.new()
+	mat.shader = preload("res://assets/valoria_waterfall.gdshader")
+	mat.set_shader_parameter("mobile_light",mobile)
+	mat.set_shader_parameter("river_surface",true)
+	runoff.material_override = mat
+	runoff.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	parent.add_child(runoff)
 
 func add_waterfall_mist(parent: Node3D, base: Vector3) -> void:
 	var mist := CPUParticles3D.new()
 	mist.name = "WaterfallImpactMist"
-	mist.amount = 48 if OS.has_feature("mobile") else 120
-	mist.lifetime = 2.8
+	mist.amount = 18 if OS.has_feature("mobile") else 100
+	mist.lifetime = 1.8 if OS.has_feature("mobile") else 2.6
 	mist.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
 	mist.emission_box_extents = Vector3(2.1,0.25,1.2)
 	mist.direction = Vector3.UP
 	mist.spread = 75.0
 	mist.gravity = Vector3(0,-0.35,0)
 	mist.initial_velocity_min = 0.8
-	mist.initial_velocity_max = 2.6
+	mist.initial_velocity_max = 3.4
 	mist.scale_amount_min = 0.5
-	mist.scale_amount_max = 1.8
+	mist.scale_amount_max = 1.5 if OS.has_feature("mobile") else 2.0
 	var quad := QuadMesh.new()
 	quad.size = Vector2(2.0,2.0)
 	var mat := StandardMaterial3D.new()
