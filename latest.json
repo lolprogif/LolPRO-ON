@@ -1,7 +1,13 @@
 {
-  "android_url": "https://github.com/lolprogif/LolPRO-ON/releases/download/v0.9.1583/LolPRO-ON.apk",
+  "windows_patch": {
+    "size": 371507,
+    "base": "0.9.1578",
+    "url": "https://github.com/lolprogif/LolPRO-ON/releases/download/v0.9.1583/LolPRO-ON-Windows-patch.zip"
+  },
+  "version": "0.9.1583",
+  "windows_size": 933802480,
   "status": "published",
-  "version": "0.9.1578",
-  "app": "LolPRO-ON",
-  "windows_url": "https://github.com/lolprogif/LolPRO-ON/releases/download/v0.9.1578/LolPRO-ON-Windows.zip"
+  "android_url": "https://github.com/lolprogif/LolPRO-ON/releases/download/v0.9.1583/LolPRO-ON.apk",
+  "windows_url": "https://github.com/lolprogif/LolPRO-ON/releases/download/v0.9.1583/LolPRO-ON-Windows.zip",
+  "app": "LolPRO-ON"
 }
