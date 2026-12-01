@@ -149,7 +149,7 @@ jobs:
           set -o pipefail
           godot --headless --editor --import 2>&1 | tee import.log
           if grep -E "SCRIPT ERROR|Parse Error|Failed to load script" import.log; then exit 1; fi
-          for script in world.gd network.gd voice.gd touch.gd spell_system.gd login.gd; do
+          for script in world.gd network.gd voice.gd touch.gd spell_system.gd login.gd android_updater.gd; do
             godot --headless --path . --script "res://$script" --check-only 2>&1 | tee script-check.log
             if grep -E "SCRIPT ERROR|Parse Error|Failed to load script" script-check.log; then exit 1; fi
           done

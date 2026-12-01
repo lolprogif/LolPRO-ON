@@ -30,6 +30,7 @@ func _ready() -> void:
 	request = HTTPRequest.new()
 	add_child(request)
 	request.timeout = 20
+	request.use_threads = true
 	request.request_completed.connect(_manifest_done)
 	if Engine.has_singleton("AndroidRuntime"):
 		var runtime = Engine.get_singleton("AndroidRuntime")
@@ -107,6 +108,9 @@ func _newer(a: String, b: String) -> bool:
 func check(manual: bool = true) -> void:
 	if not OS.has_feature("android") or request == null:
 		return
+	if download_id < 0:
+		action.text = "Tentar novamente"
+		bar.value = 0
 	if download_id >= 0:
 		_show("Verificando download existente...")
 		installer_opened = false
@@ -117,7 +121,7 @@ func check(manual: bool = true) -> void:
 		return
 	if manual:
 		_show("Verificando atualização...")
-	if request.request(MANIFEST, ["Cache-Control: no-cache"]) != OK and manual:
+	if request.request(MANIFEST+"?t="+str(Time.get_unix_time_from_system()), ["Cache-Control: no-cache"]) != OK and manual:
 		_show("Não foi possível verificar a atualização.", true)
 
 func _manifest_done(result: int, code: int, _headers: PackedStringArray, body: PackedByteArray) -> void:
@@ -154,16 +158,28 @@ func _manifest_done(result: int, code: int, _headers: PackedStringArray, body: P
 func _start_download() -> void:
 	var Uri = bridge.wrap("android.net.Uri")
 	var Request = bridge.wrap("android.app.DownloadManager$Request")
-	var job = Request.new(Uri.parse(url))
-	if job == null:
-		_show("Não foi possível preparar o APK.", true)
+	# Nested Java classes use their binary class name as constructor.
+	var apk_uri = Uri.parse(url)
+	if apk_uri == null or bridge.get_exception() != null:
+		_show("Endereço do APK inválido.", true)
+		return
+	var job = Request.call("DownloadManager$Request", apk_uri)
+	if job == null or bridge.get_exception() != null:
+		_show_java_error("Não foi possível preparar o APK")
 		return
 	job.setTitle("LolPRO-ON " + target)
 	job.setDescription("Atualização do jogo")
 	job.setMimeType(MIME)
 	job.setNotificationVisibility(0)
 	job.setDestinationInExternalFilesDir(activity, "Download", "LolPRO-ON-" + target + ".apk")
-	download_id = int(manager.enqueue(job))
+	if bridge.get_exception() != null:
+		_show_java_error("Falha ao preparar a pasta do APK")
+		return
+	var queued = manager.enqueue(job)
+	if queued == null or bridge.get_exception() != null:
+		_show_java_error("Falha ao iniciar download interno")
+		return
+	download_id = int(queued)
 	if bridge.get_exception() != null or download_id <= 0:
 		download_id = -1
 		_show("Falha ao iniciar download interno.", true)
@@ -190,11 +206,17 @@ func _poll() -> void:
 	if download_id < 0 or manager == null:
 		return
 	var Query = bridge.wrap("android.app.DownloadManager$Query")
-	var query = Query.new()
+	var query = Query.call("DownloadManager$Query")
+	if query == null or bridge.get_exception() != null:
+		_show_java_error("Não foi possível preparar a consulta do download")
+		return
 	query.setFilterById(PackedInt64Array([download_id]))
+	if bridge.get_exception() != null:
+		_show_java_error("Não foi possível filtrar o download")
+		return
 	var cursor = manager.query(query)
-	if cursor == null:
-		_show("Não foi possível consultar o download.", true)
+	if cursor == null or bridge.get_exception() != null:
+		_show_java_error("Não foi possível consultar o download")
 		return
 	if not cursor.moveToFirst():
 		cursor.close()
@@ -204,10 +226,11 @@ func _poll() -> void:
 	var state := int(cursor.getInt(cursor.getColumnIndexOrThrow("status")))
 	var received := int(cursor.getLong(cursor.getColumnIndexOrThrow("bytes_so_far")))
 	var total := int(cursor.getLong(cursor.getColumnIndexOrThrow("total_size")))
+	var reason := int(cursor.getInt(cursor.getColumnIndexOrThrow("reason")))
 	cursor.close()
 	if state == 16:
 		_clear_download()
-		_show("Falha no download. Tente novamente.", true)
+		_show("Falha no download (Android: %d). Tente novamente." % reason, true)
 	elif state == 8:
 		bar.value = 100
 		if not installer_opened and not permission_opened and get_window().has_focus():
@@ -228,17 +251,27 @@ func _open_installer() -> void:
 		permission_opened = true
 		_show("Autorize o LolPRO-ON a instalar apps e volte ao jogo. Depois toque em Instalar.", true)
 		action.text = "Instalar"
-		var settings = Intent.new()
+		var settings = Intent.Intent()
+		if settings == null or bridge.get_exception() != null:
+			permission_opened = false
+			_show_java_error("Não foi possível abrir a autorização")
+			return
 		settings.setAction("android.settings.MANAGE_UNKNOWN_APP_SOURCES")
 		settings.setData(Uri.parse("package:" + str(activity.getPackageName())))
 		activity.startActivity(settings)
+		if bridge.get_exception() != null:
+			permission_opened = false
+			_show_java_error("Não foi possível abrir a autorização")
 		return
 	var apk_uri = manager.getUriForDownloadedFile(download_id)
 	if apk_uri == null:
 		_show("APK não disponível para instalação.", true)
 		installer_opened = true
 		return
-	var intent = Intent.new()
+	var intent = Intent.Intent()
+	if intent == null or bridge.get_exception() != null:
+		_show_java_error("Não foi possível preparar o instalador")
+		return
 	intent.setAction("android.intent.action.VIEW")
 	intent.setDataAndType(apk_uri, MIME)
 	intent.addFlags(1)
@@ -247,7 +280,17 @@ func _open_installer() -> void:
 	action.text = "Instalar novamente"
 	activity.startActivity(intent)
 	if bridge.get_exception() != null:
-		_show("Não foi possível abrir o instalador. Use a alternativa abaixo.", true)
+		_show_java_error("Não foi possível abrir o instalador")
+
+func _show_java_error(message: String) -> void:
+	var error = bridge.get_exception()
+	if error != null:
+		var detail := str(error.toString())
+		push_warning("AndroidUpdater: "+message+" | "+detail)
+		_show(message+". "+detail.left(180), true)
+	else:
+		push_warning("AndroidUpdater: "+message)
+		_show(message+". Tente novamente.", true)
 
 func _retry() -> void:
 	if download_id >= 0:
