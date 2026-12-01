@@ -917,7 +917,7 @@ func window(n: String, sz: Vector2, right := false) -> VBoxContainer:
 		elif event is InputEventScreenTouch:
 			if event.pressed:
 				drag_panel = p
-				drag_offset = event.position-p.position
+				drag_offset = root.get_global_transform_with_canvas().affine_inverse() * l.get_global_transform_with_canvas() * event.position-p.position
 				p.move_to_front()
 			else:
 				drag_panel = null
@@ -927,6 +927,9 @@ func window(n: String, sz: Vector2, right := false) -> VBoxContainer:
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
 	outer.add_child(scroll)
+	scroll.scroll_deadzone = 8
+	var bar := scroll.get_v_scroll_bar()
+	bar.custom_minimum_size.x = 20.0
 	var v := VBoxContainer.new()
 	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.add_child(v)
@@ -1524,6 +1527,6 @@ func _input(event):
 		var old_size := p.size
 		p.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
 		p.size = old_size
-		var pointer: Vector2 = root.get_local_mouse_position() if event is InputEventMouseMotion else event.position
-		p.position = (pointer-drag_offset).clamp(Vector2.ZERO,Vector2(maxf(0,root.size.x-p.size.x),maxf(0,root.size.y-32)))
+		var pointer: Vector2 = root.get_local_mouse_position() if event is InputEventMouseMotion else root.get_global_transform_with_canvas().affine_inverse() * event.position
+		p.position = (pointer-drag_offset).clamp(Vector2.ZERO,Vector2(maxf(0,root.size.x-p.size.x),maxf(0,root.size.y-p.size.y)))
 		get_viewport().set_input_as_handled()
