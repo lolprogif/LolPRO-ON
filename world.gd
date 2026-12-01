@@ -16,6 +16,71 @@ var brute_attack_index := 0
 var current := ""
 var admin_animation_until: int = 0
 var admin_run_percent: float = 100.0
+var admin_owner_authorized := false
+var admin_console_open := false
+var admin_noclip := false
+var nc_saved_layer: int = 1
+var nc_saved_mask: int = 1
+var nc_start_position := Vector3.ZERO
+
+func set_admin_noclip(enabled: bool) -> bool:
+	if enabled and (OS.has_feature("mobile") or not admin_owner_authorized or not is_instance_valid(net) or not net.cloud_active or net.health <= 0):
+		return false
+	if enabled == admin_noclip: return true
+	admin_noclip = enabled
+	player.velocity = Vector3.ZERO
+	click_moving = false
+	auto_attack = false
+	jumping = false
+	end_touch_attack()
+	mouse_attack_active = false
+	if enabled:
+		nc_saved_layer = player.collision_layer
+		nc_saved_mask = player.collision_mask
+		nc_start_position = player.global_position
+		player.collision_layer = 0
+		player.collision_mask = 0
+	else:
+		# Avoid restoring collision while embedded in a wall or mountain.
+		var capsule := CapsuleShape3D.new()
+		capsule.height = 1.70
+		capsule.radius = 0.33
+		var query := PhysicsShapeQueryParameters3D.new()
+		query.shape = capsule
+		query.transform = Transform3D(Basis.IDENTITY,player.global_position+Vector3(0,0.93,0))
+		query.collision_mask = nc_saved_mask
+		query.exclude = [player.get_rid()]
+		if player.global_position.y < -5.0 or not get_world_3d().direct_space_state.intersect_shape(query,1).is_empty():
+			player.global_position = nc_start_position
+			pivot.position = player.position + Vector3(0,1.5,0)
+		player.collision_layer = nc_saved_layer
+		player.collision_mask = nc_saved_mask
+	return true
+
+func update_admin_noclip(delta: float) -> void:
+	var motion := Vector3.ZERO
+	if not admin_console_open and not get_viewport().gui_get_focus_owner() is LineEdit:
+		motion = Vector3(float(Input.is_physical_key_pressed(KEY_D))-float(Input.is_physical_key_pressed(KEY_A)),float(Input.is_physical_key_pressed(KEY_SPACE))-float(Input.is_physical_key_pressed(KEY_CTRL)),float(Input.is_physical_key_pressed(KEY_S))-float(Input.is_physical_key_pressed(KEY_W)))
+	motion = motion.normalized().rotated(Vector3.UP,yaw)
+	var speed := clampf(8.0 * admin_run_percent / 100.0,0.0,150.0)
+	if Input.is_physical_key_pressed(KEY_SHIFT): speed = minf(speed * 3.0,200.0)
+	player.global_position += motion * speed * delta
+	# Match the online server's existing accepted coordinate limits.
+	if current_map == "bosses":
+		player.position.x = clampf(player.position.x,BOSS_CENTER.x-BOSS_HALF+1.0,BOSS_CENTER.x+BOSS_HALF-1.0)
+		player.position.z = clampf(player.position.z,BOSS_CENTER.z-BOSS_HALF+1.0,BOSS_CENTER.z+BOSS_HALF-1.0)
+	else:
+		player.position.x = clampf(player.position.x,-149.0,149.0)
+		player.position.z = clampf(player.position.z,-149.0,149.0)
+	player.position.y = clampf(player.position.y,-5.0,149.0)
+	if Vector2(motion.x,motion.z).length() > 0.01:
+		player.rotation.y = atan2(motion.x,motion.z)
+	animate("Running" if Vector2(motion.x,motion.z).length() > 0.01 else "Idle")
+	pivot.position = pivot.position.lerp(player.position+Vector3(0,1.5,0),1.0-exp(-12.0*delta))
+	pivot.rotation = Vector3(pitch,yaw,0)
+	camera.position.z = lerpf(camera.position.z,distance,1.0-exp(-12.0*delta))
+	rifle_crosshair_on_target = false
+
 
 func set_admin_run_percent(value: float) -> void:
 	if is_finite(value) and value >= 0.0:
@@ -1044,6 +1109,7 @@ func rotate_camera_drag(relative: Vector2, sensitivity: float = 1.0) -> void:
 	pivot.rotation = Vector3(pitch,yaw,0)
 
 func _input(event):
+	if admin_console_open: return
 	if not camera_mouse_pending: return
 	if Input.mouse_mode != Input.MOUSE_MODE_VISIBLE or (is_instance_valid(net) and net.cloud_active and net.health <= 0):
 		camera_mouse_pending = false
@@ -1068,6 +1134,15 @@ func _input(event):
 		get_viewport().set_input_as_handled()
 
 func _unhandled_input(event):
+	if admin_console_open: return
+	if admin_noclip:
+		if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED: rotate_camera_drag(event.relative)
+		if event is InputEventMouseButton and event.pressed:
+			if event.button_index == MOUSE_BUTTON_RIGHT or event.button_index == MOUSE_BUTTON_MIDDLE:
+				Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED else Input.MOUSE_MODE_CAPTURED
+			elif event.button_index == MOUSE_BUTTON_WHEEL_UP: distance = maxf(2.0,distance-0.5)
+			elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN: distance = minf(12.0,distance+0.5)
+		return
 	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_R:
 		var focused := get_viewport().gui_get_focus_owner()
 		if not focused is LineEdit and not focused is TextEdit and rifle_mode.is_equipped(models.get("Avatar")):
@@ -1144,6 +1219,12 @@ func select_remote_at(screen_pos: Vector2, approach: bool = false) -> bool:
 		hud.show_target_menu(str(net.remotes[best_id].get("name","Jogador")))
 	return true
 func _physics_process(delta):
+	if admin_noclip:
+		if not admin_owner_authorized or not is_instance_valid(net) or not net.cloud_active or net.health <= 0:
+			set_admin_noclip(false)
+		else:
+			update_admin_noclip(delta)
+			return
 	attack_cooldown = maxf(0.0, attack_cooldown - delta)
 	if rifle_mode.reloading():
 		var armed_bot: Node3D = models.get("Avatar")
@@ -1171,9 +1252,9 @@ func _physics_process(delta):
 		update_attack_aim(models.get("Avatar"),false,delta)
 		return
 	var focused: LineEdit = get_viewport().gui_get_focus_owner() as LineEdit
-	var typing: bool = false
+	var typing: bool = admin_console_open
 	if is_instance_valid(focused):
-		typing = focused.is_visible_in_tree() and focused.editable
+		typing = typing or (focused.is_visible_in_tree() and focused.editable)
 		if not typing:
 			focused.release_focus()
 	var direction := Vector3(float(Input.is_physical_key_pressed(KEY_D))-float(Input.is_physical_key_pressed(KEY_A)),0,float(Input.is_physical_key_pressed(KEY_S))-float(Input.is_physical_key_pressed(KEY_W)))
@@ -2484,6 +2565,7 @@ func travel_to_map(destination: String) -> void:
 	bot_combo_serial += 1
 	attack_anim_until = 0
 	attack_cooldown = 0.0
+	if admin_noclip: set_admin_noclip(false)
 	current_map = next_map
 	apply_map_atmosphere()
 	if is_instance_valid(zombie_arena): zombie_arena.clear()
